@@ -45,7 +45,7 @@ files_in : Hash commit -&gt; u32</pre>
 <p>Your compiler's flags go after <code>--</code>. The exit code is 0 when nothing is found, 1 when something is, and 2 when a file can't be read.</p>
 
 <h2>5. Compile</h2>
-<p>Add <code>src/cbelt.c</code> to your build, and two flags that stop the program at an index past the end:</p>
+<p>Add <code>src/cbelt.c</code> to your build. With Clang, two flags stop the program at an index past the end:</p>
 <pre>clang -std=c11 -fsanitize=bounds -fsanitize-trap=bounds src/notes.c src/cbelt.c</pre>
 
 <h2>Unsafe code</h2>

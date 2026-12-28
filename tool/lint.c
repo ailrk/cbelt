@@ -85,7 +85,7 @@ internal char const *heap_instead(String8 name) {
     static char const *const names[] = { "malloc", "calloc", "realloc", "free" };
     for (u32 i = 0; i < ArrayCount(names); i++)
         if (Str8Match(name, Str8C(names[i])))
-            return ": an arena, HeapNew and HeapFree, or CBELT_HEAP_ARRAY";
+            return ": an arena, HeapNew and HeapRelease, or CBELT_HEAP_ARRAY";
     return "";
 }
 

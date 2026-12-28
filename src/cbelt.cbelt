@@ -8,3 +8,11 @@ is_space : u8 -> b32
 str8_fv : Arena 'r ptr -> char const ptr -> va_list -> String8 'r
 buf_take : Buf 'r ptr -> usize -> u8 ptr 'r
 need : String8 'a -> usize -> usize -> unit
+memory_size : usize -> size_t
+os_map : unit ptr static option -> usize -> int -> unit ptr static option
+os_reserve : usize -> unit ptr static option
+os_back : unit ptr -> usize -> unit
+os_give_back : unit ptr -> usize -> b32
+os_release : unit ptr -> usize -> unit
+arena_back : Arena 'r ptr -> usize -> unit
+aligned_block : usize -> unit ptr static

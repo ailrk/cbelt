@@ -40,7 +40,7 @@ i32 pop(List *l) {
         return 0;
     i32 value = n->value;
     l->head = n->next;
-    HeapFree(n);
+    HeapRelease(n);
     return value;
 }
 void pop_early(List *l) {
@@ -48,7 +48,7 @@ void pop_early(List *l) {
     if (!n)
         return;
     l->head = 0;
-    HeapFree(n);       // expect: own
+    HeapRelease(n);       // expect: own
 }
 void pop_leaky(List *l) {
     Node *n = l->head;

@@ -79,7 +79,7 @@ usize room_for(u32 size) {
 <ul>
 <li><code>Make</code> creates something of a given size. <code>Push</code> adds one more.</li>
 <li>Memory is zeroed, unless the name says <code>NoZero</code>.</li>
-<li><code>Release</code> gives up an arena. <code>Free</code> is for <code>HeapNew</code>.</li>
+<li><code>Release</code> gives up what you own: an arena, or something on the heap.</li>
 <li><code>Of</code> makes a view of something and copies nothing.</li>
 </ul>
 <p>The full list, with comments, is <a href="https://github.com/ailrk/cbelt/blob/master/include/cbelt.h">cbelt.h</a>. </p>

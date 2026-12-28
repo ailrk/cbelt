@@ -361,7 +361,7 @@ static b32 undo(Sketch *s) {
         return 0;
     s-&gt;last = stroke-&gt;before;
     PointsRelease(&amp;stroke-&gt;points);
-    HeapFree(stroke);
+    HeapRelease(stroke);
     return 1;
 }
 

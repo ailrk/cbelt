@@ -17,7 +17,7 @@
  * How things are named:
  *   Make      something of a given size, zeroed; Push puts one more into what is there
  *   NoZero    old contents are in it. Without the word it is zeroed
- *   Release   gives up an arena, or what has one; Free is only for HeapNew
+ *   Release   gives up what you own: an arena, what has one, something on the heap
  *   Of        looks at what is there already, and copies nothing
  *   PushArray, PushStruct, ArenaPush: onto the arena they are given
  *
@@ -48,14 +48,25 @@ typedef i32 b32;
 /* COUNTED(n): the pointer has n elements, n being a field of the same
  * struct, declared before it (clang wants that order). With
  * -fsanitize=bounds, indexing the field past n traps. Nothing where the
- * compiler doesn't know it. */
-#ifdef __has_attribute
+ * compiler doesn't know it.
+ *
+ * Not with GCC, unless CBELT_GCC_COUNTED is defined: GCC 16.2 calls f twice in
+ * f().str, if str has a count. Who defines it has to write String8 s = f(); s.str */
+#if defined(__has_attribute) && (defined(__clang__) || defined(CBELT_GCC_COUNTED))
 #if __has_attribute(counted_by)
-#define COUNTED(n) __attribute__((counted_by(n)))
+#define COUNTED(n)   __attribute__((counted_by(n)))
+#define CBELT_COUNTS 1 /* the compiler knows the counts */
 #endif
 #endif
 #ifndef COUNTED
 #define COUNTED(n)
+#endif
+
+/* how a format string is read: gcc for Windows would take the old Microsoft one */
+#if defined(__MINGW32__) && !defined(__clang__)
+#define CBELT_PRINTF gnu_printf
+#else
+#define CBELT_PRINTF printf
 #endif
 
 /* Ends the program with a message. The hook, if set, is called first: it
@@ -74,7 +85,8 @@ _Noreturn void CbeltDie(char const *msg);
 
 /* ---- arenas ----
  * A linear allocator over one big reservation of address space. The system
- * backs only the pages that are touched, so reserve generously. Lifetimes
+ * backs only the pages that are touched, so reserve generously. A web page has
+ * nothing to reserve with: there a big one is cut down (ARENA_CUT in cbelt.c). Lifetimes
  * are which arena you push onto, and scratch scopes:
  *
  *     ArenaTemp t = ScratchGet(&out, 1);   // scratch that isn't `out`
@@ -89,7 +101,9 @@ typedef struct Arena {
     usize pos;
     usize cap;
     usize peak;   /* what lies above it, and above pos, was never written to: it is zero */
-    usize mapped; /* bytes from the system; 0: it is a small one, from malloc */
+    usize mapped; /* bytes reserved from the system; 0: it is from malloc */
+    usize backed; /* of those, what is memory already: on Windows it is asked for bit by bit */
+    usize ready;  /* pushes up to here need nothing from the system */
 } Arena;
 
 typedef struct ArenaTemp {
@@ -115,8 +129,8 @@ __attribute__((unused)) static inline void *ArenaPushCountNoZero(Arena *arena, u
     usize size, to = align < 8 ? 8 : align;
     usize start = (arena->pos + to - 1) & ~(to - 1);
     /* the base is aligned to 16 */
-    if (__builtin_expect(to <= 16 && !__builtin_mul_overflow(elem, count, &size) && start <= arena->cap &&
-                             size <= arena->cap - start,
+    if (__builtin_expect(to <= 16 && !__builtin_mul_overflow(elem, count, &size) && start <= arena->ready &&
+                             size <= arena->ready - start,
                          1)) {
         arena->pos = start + size;
         return arena->base + start;
@@ -240,9 +254,10 @@ void ScratchThreadFree(void); /* before a worker thread exits */
 /* is count_field the one that COUNTED names for the pointer? The compiler knows,
  * and there is nothing left of the question when it is optimized. An older clang
  * (21) knows it only of arrays at a struct's end: there it isn't asked */
-#ifdef __has_builtin
+#if defined(__has_builtin) && defined(CBELT_COUNTS)
 #if __has_builtin(__builtin_counted_by_ref) && (!defined(__clang__) || __clang_major__ >= 23)
 #define CbeltIsPair(pointer, count_field) ((void *)__builtin_counted_by_ref(pointer) == (void *)&(count_field))
+#define CBELT_KNOWS_PAIRS                 1
 #endif
 #endif
 #ifndef CbeltIsPair
@@ -314,7 +329,7 @@ void CbeltSort(void *v, usize count, usize size, CbeltOrder *order);
  * For what ends by itself, and not with an arena. Each thing has one owner: a
  * variable, or a field that is `own`.
  *     Node *n = HeapNew(Node);                      // zeroed
- *     HeapFree(n);
+ *     HeapRelease(n);
  * and arrays that grow, and move when they do:
  *     CBELT_HEAP_ARRAY(Ints, IntSlice, i32);        // after its slice
  *     Ints a = { 0 };
@@ -325,7 +340,7 @@ void CbeltSort(void *v, usize count, usize size, CbeltOrder *order);
  * With ArenaAlloc and CBELT_ARRAY's PushInPlace an array never moves. */
 #define HeapNew(T) ((T *)CbeltHeapNew(sizeof(T)))
 void *CbeltHeapNew(usize size);
-void HeapFree(void *p); /* 0 is fine */
+void HeapRelease(void *p); /* 0 is fine */
 void *CbeltHeapGrow(void *v, usize elem, usize *cap);
 #define CBELT_HEAP_ARRAY(Name, Slice, T)                                                                               \
     typedef struct {                                                                                                   \
@@ -343,7 +358,7 @@ void *CbeltHeapGrow(void *v, usize elem, usize *cap);
             a->count = count;                                                                                          \
     }                                                                                                                  \
     __attribute__((unused)) static inline void Name##Release(Name *a) {                                                \
-        HeapFree(a->v);                                                                                                \
+        HeapRelease(a->v);                                                                                             \
         *a = (Name){ 0 };                                                                                              \
     }                                                                                                                  \
     __attribute__((unused)) static inline Slice Name##View(Name a) {                                                   \
@@ -401,12 +416,12 @@ String8 Str8Eat(String8 *s, u8 sep);
 
 /* building. What is made has a NUL after it, not counted */
 void Str8ListPush(Arena *arena, String8List *list, String8 str);
-void Str8ListPushF(Arena *arena, String8List *list, char const *fmt, ...) __attribute__((format(printf, 3, 4)));
+void Str8ListPushF(Arena *arena, String8List *list, char const *fmt, ...) __attribute__((format(CBELT_PRINTF, 3, 4)));
 String8 Str8ListJoin(Arena *arena, String8List *list, String8 sep);
 String8 Str8Cat2(Arena *arena, String8 a, String8 b);
 String8 Str8Cat3(Arena *arena, String8 a, String8 b, String8 c);
 String8 Str8Copy(Arena *arena, String8 s);
-String8 Str8F(Arena *arena, char const *fmt, ...) __attribute__((format(printf, 2, 3)));
+String8 Str8F(Arena *arena, char const *fmt, ...) __attribute__((format(CBELT_PRINTF, 2, 3)));
 char *Str8CStr(Arena *arena, String8 s);
 
 /* paths, always with '/' */

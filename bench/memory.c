@@ -120,18 +120,18 @@ int main(void) {
     });
 
     puts("the heap");
-    BENCH("  HeapNew and HeapFree of a node", 1000000, {
+    BENCH("  HeapNew and HeapRelease of a node", 1000000, {
         Node *n = HeapNew(Node);
         g_sink = n;
-        HeapFree(n);
+        HeapRelease(n);
     });
     BENCH("  the same, 1000 of them alive", 1000000, {
         u32 at = (i * 7919u) % LIVE;
-        HeapFree(live[at]);
+        HeapRelease(live[at]);
         live[at] = HeapNew(Node);
     });
     for (u32 k = 0; k < LIVE; k++) {
-        HeapFree(live[k]);
+        HeapRelease(live[k]);
         live[k] = 0;
     }
     BENCH("  malloc and memset, 1000 of them alive", 1000000, {

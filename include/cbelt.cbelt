@@ -92,5 +92,5 @@ unsafe CbeltSort : 'a ptr -> usize -> usize -> ('a const ptr -> 'a const ptr -> 
 // zeroed, so it owns nothing yet. What is on the heap is declared a `heap type`, if
 // it has fields that are own
 CbeltHeapNew : usize -> own 'a ptr 's
-HeapFree : own 'a ptr option -> unit
+HeapRelease : own 'a ptr option -> unit
 unsafe CbeltHeapGrow : 'a ptr option -> usize -> usize ptr -> 'a ptr static

@@ -1,5 +1,8 @@
 /* The library itself is what safe code trusts, so all of it is unsafe. */
 #define _GNU_SOURCE /* MAP_ANONYMOUS, madvise */
+#ifdef __MINGW32__
+#define __USE_MINGW_ANSI_STDIO 1 /* a vsnprintf that says how much it needs */
+#endif
 #include "cbelt.h"
 #include "cbelt_lib.h"
 
@@ -10,10 +13,17 @@
 #include <stdlib.h>
 #include <string.h>
 
-#if !defined(__unix__) && !defined(__APPLE__)
-#error "cbelt: only POSIX systems for now"
-#endif
+#if defined(__EMSCRIPTEN__) || defined(__wasm__)
+#define CBELT_WEB 1
+#elif defined(_WIN32)
+#define WIN32_LEAN_AND_MEAN
+#define NOMINMAX
+#include <windows.h>
+#elif defined(__unix__) || defined(__APPLE__)
 #include <sys/mman.h>
+#else
+#error "cbelt: Linux, macOS, Windows and WebAssembly for now"
+#endif
 
 #ifdef CBELT_ASAN
 #include <sanitizer/asan_interface.h>
@@ -47,12 +57,106 @@ _Noreturn void CbeltDie(char const *msg) {
     abort();
 }
 
+/* malloc takes a size_t, which is 32 bits on the web */
+static size_t memory_size(usize size) {
+    if ((size_t)size != size)
+        CbeltDie("more memory than there can be");
+    return (size_t)size;
+}
+
+/* ---- the system's memory ----
+ * os_reserve gives room, os_back makes it memory, from a place that is a multiple of
+ * 64 KB. New memory is zero, and so is what os_give_back took, when it is had again. */
+
+#ifdef CBELT_WEB
+
+/* A page has 4 GB in all, and no room without memory behind it. So all arenas come from
+ * malloc, and a big one is cut to a size a page can afford: what is cut is had in full,
+ * used or not. Another cut: -D'ARENA_CUT(cap)=...' */
+#ifndef ARENA_CUT
+#define ARENA_CUT(cap) ((cap) <= MB(64) ? (cap) : Clamp(MB(32), (cap) / 128, MB(384)))
+#endif
+#ifndef SCRATCH_RESERVE
+#define SCRATCH_RESERVE MB(64)
+#endif
+#define ARENA_SMALL (~(usize)0) /* up to this much room an arena is from malloc: all */
+
+#define OS_BACK_STEP MB(1) /* nothing is ever backed: these are not reached */
+
+static void *os_reserve(usize size) {
+    (void)size;
+    return 0;
+}
+static void os_back(void *at, usize size) {
+    (void)at, (void)size;
+}
+static b32 os_give_back(void *at, usize size) {
+    (void)at, (void)size;
+    return 0;
+}
+static void os_release(void *mem, usize size) {
+    (void)mem, (void)size;
+}
+
+#elif defined(_WIN32)
+
+#define OS_BACK_STEP MB(1)
+
+static void *os_reserve(usize size) {
+    return VirtualAlloc(0, size, MEM_RESERVE, PAGE_NOACCESS);
+}
+static void os_back(void *at, usize size) {
+    if (!VirtualAlloc(at, size, MEM_COMMIT, PAGE_READWRITE))
+        CbeltDie("out of memory");
+}
+static b32 os_give_back(void *at, usize size) {
+    return VirtualFree(at, size, MEM_DECOMMIT) != 0;
+}
+static void os_release(void *mem, usize size) {
+    (void)size;
+    VirtualFree(mem, 0, MEM_RELEASE);
+}
+
+#else
+
+#define OS_BACK_STEP (~(usize)0) /* all of it at once: the system backs what is touched */
+
+static void *os_map(void *at, usize size, int more) {
+    int flags = MAP_PRIVATE | MAP_ANONYMOUS | more;
+#ifdef MAP_NORESERVE
+    flags |= MAP_NORESERVE;
+#endif
+    void *mem = mmap(at, size, PROT_READ | PROT_WRITE, flags, -1, 0);
+    return mem == MAP_FAILED ? 0 : mem;
+}
+static void *os_reserve(usize size) {
+    return os_map(0, size, 0);
+}
+static void os_back(void *at, usize size) {
+    (void)at, (void)size;
+}
+static b32 os_give_back(void *at, usize size) {
+#ifdef __linux__
+    return madvise(at, size, MADV_DONTNEED) == 0;
+#else
+    return os_map(at, size, MAP_FIXED) != 0; /* new pages in the place of the old ones */
+#endif
+}
+static void os_release(void *mem, usize size) {
+    munmap(mem, size);
+}
+
+#endif
+
 /* ---- arenas ---- */
 
 #define ARENA_HEADER  64
 #define SCRATCH_COUNT 2
 #ifndef SCRATCH_RESERVE
 #define SCRATCH_RESERVE GB(8) /* reserved, not used: the system backs only what is touched */
+#endif
+#ifndef ARENA_CUT
+#define ARENA_CUT(cap) (cap)
 #endif
 /* what an arena held for a while goes back to the system, but for this much */
 #define ARENA_GIVE_BACK MB(4)
@@ -62,7 +166,9 @@ _Static_assert(sizeof(Arena) <= ARENA_HEADER, "an arena's header fits before its
 static _Thread_local Arena *g_scratch[SCRATCH_COUNT];
 
 /* Up to this much room an arena is one block from malloc: the system is slow to ask */
+#ifndef ARENA_SMALL
 #define ARENA_SMALL KB(64)
+#endif
 
 /* Bigger ones that were released, for whoever wants one next, in any thread. Not with
  * ASan: there, what is used after its release is to be noticed */
@@ -70,6 +176,18 @@ static _Thread_local Arena *g_scratch[SCRATCH_COUNT];
 #define SPARE_MAPPED MB(16)  /* at least, so that one fits another's use */
 #define SPARE_USED   KB(256) /* what one may keep of the system's memory */
 static Arena *g_spare[SPARE_COUNT];
+
+/* from malloc, to 16 bytes */
+static void *aligned_block(usize size) {
+#ifdef CBELT_WEB
+    void *mem = aligned_alloc(16, memory_size(AlignUpPow2(size, (usize)16)));
+#else
+    void *mem = malloc(size);
+#endif
+    if (!mem)
+        CbeltDie("out of memory");
+    return mem;
+}
 
 static b32 spare_put(Arena *arena) {
     for (u32 i = 0; i < SPARE_COUNT; i++) {
@@ -89,7 +207,7 @@ static Arena *spare_take(usize total) {
         if (arena && arena->mapped >= total)
             return arena;
         if (arena && !spare_put(arena))
-            munmap(arena, arena->mapped);
+            os_release(arena, arena->mapped);
     }
     return 0;
 }
@@ -99,24 +217,38 @@ static void arena_give_back(Arena *arena, usize keep) {
     /* offsets from the block's start, which is page aligned; 64K: no page is bigger */
     usize from = AlignUpPow2(ARENA_HEADER + keep, (usize)KB(64));
     usize to = Min(AlignUpPow2(ARENA_HEADER + arena->peak, (usize)KB(64)), arena->mapped);
-    if (to <= from)
+    if (to <= from || !os_give_back((u8 *)arena + from, to - from))
         return;
-#ifdef __linux__
-    if (madvise((u8 *)arena + from, to - from, MADV_DONTNEED) == 0)
-        arena->peak = from - ARENA_HEADER;
+    arena->peak = from - ARENA_HEADER;
+#ifdef _WIN32
+    /* what was backed above `to` was never touched, and goes, too: so one number says it */
+    if (arena->backed > to)
+        os_give_back((u8 *)arena + to, arena->backed - to);
+    arena->backed = from;
+    arena->ready = Min(arena->ready, from - ARENA_HEADER);
 #endif
+}
+
+/* memory for all up to `end`, an offset from the base */
+static void arena_back(Arena *arena, usize end) {
+    usize want = AlignUpPow2(ARENA_HEADER + end, (usize)KB(64));
+    if (want - arena->backed < OS_BACK_STEP)
+        want = arena->backed + OS_BACK_STEP;
+    want = Min(want, arena->mapped);
+    os_back((u8 *)arena + arena->backed, want - arena->backed);
+    arena->backed = want;
+    arena->ready = Min(want - ARENA_HEADER, arena->cap);
 }
 
 Arena *ArenaAlloc(usize cap) {
     usize total;
+    cap = ARENA_CUT(cap);
     if (__builtin_add_overflow(cap, (usize)ARENA_HEADER, &total) || total > (usize)1 << 62)
         CbeltDie("an arena too big to reserve");
     Arena *arena = 0;
     if (cap <= ARENA_SMALL) {
-        arena = malloc(total);
-        if (!arena)
-            CbeltDie("out of memory");
-        arena->mapped = 0;
+        arena = aligned_block(total);
+        arena->mapped = arena->backed = 0;
         arena->peak = cap; /* who knows what is in it */
     } else {
         arena = spare_take(total);
@@ -125,20 +257,19 @@ Arena *ArenaAlloc(usize cap) {
         usize mapped = SPARE_MAPPED;
         while (mapped < total)
             mapped *= 2;
-        int flags = MAP_PRIVATE | MAP_ANONYMOUS;
-#ifdef MAP_NORESERVE
-        flags |= MAP_NORESERVE;
-#endif
-        void *mem = mmap(0, mapped, PROT_READ | PROT_WRITE, flags, -1, 0);
-        if (mem == MAP_FAILED)
+        arena = os_reserve(mapped);
+        if (!arena)
             CbeltDie("could not reserve memory for an arena");
-        arena = (Arena *)mem;
+        usize first = Min(OS_BACK_STEP, mapped);
+        os_back(arena, first);
         arena->mapped = mapped;
+        arena->backed = first;
         arena->peak = 0;
     }
     arena->base = (u8 *)arena + ARENA_HEADER;
     arena->pos = 0;
     arena->cap = cap;
+    arena->ready = arena->mapped ? Min(arena->backed - ARENA_HEADER, cap) : cap;
     /* only the start: shadow for gigabytes would be slow to fill. The rest is
      * poisoned a piece at a time, ahead of the pushes (arena_push) */
     Poison(arena->base, Min(cap, (usize)KB(64)));
@@ -161,7 +292,7 @@ void ArenaRelease(Arena *arena) {
         if (arena->peak <= SPARE_USED + KB(64) && spare_put(arena))
             return;
     }
-    munmap(arena, arena->mapped);
+    os_release(arena, arena->mapped);
 }
 
 static void *arena_push(Arena *arena, usize size, usize align, usize gap) {
@@ -176,6 +307,8 @@ static void *arena_push(Arena *arena, usize size, usize align, usize gap) {
     usize start = arena->pos + pad;
     usize end = start + size;
     usize next = end + Min(gap, arena->cap - end);
+    if (Unlikely(next > arena->ready))
+        arena_back(arena, next);
     u8 *mem = arena->base + start;
     Unpoison(mem, size);
     Poison(arena->base + end, Min(gap + KB(64), arena->cap - end));
@@ -269,13 +402,13 @@ void ScratchThreadFree(void) {
 /* ---- the heap ---- */
 
 void *CbeltHeapNew(usize size) {
-    void *p = calloc(1, size);
+    void *p = calloc(1, memory_size(size));
     if (!p)
         CbeltDie("out of memory");
     return p;
 }
 
-void HeapFree(void *p) {
+void HeapRelease(void *p) {
     free(p);
 }
 
@@ -283,7 +416,7 @@ void *CbeltHeapGrow(void *v, usize elem, usize *cap) {
     usize more = *cap ? *cap * 2 : 8, size;
     if (more < *cap || __builtin_mul_overflow(more, elem, &size))
         CbeltDie("an array too big for the heap");
-    void *grown = realloc(v, size);
+    void *grown = realloc(v, memory_size(size));
     if (!grown)
         CbeltDie("out of memory");
     *cap = more;
@@ -516,7 +649,8 @@ String8 Str8Copy(Arena *arena, String8 s) {
 }
 
 char *Str8CStr(Arena *arena, String8 s) {
-    return (char *)Str8Copy(arena, s).str;
+    String8 copy = Str8Copy(arena, s);
+    return (char *)copy.str;
 }
 
 String8 Str8PathJoin(Arena *arena, String8 a, String8 b) {

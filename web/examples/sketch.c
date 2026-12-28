@@ -30,7 +30,7 @@ static b32 undo(Sketch *s) {
         return 0;
     s->last = stroke->before;
     PointsRelease(&stroke->points);
-    HeapFree(stroke);
+    HeapRelease(stroke);
     return 1;
 }
 

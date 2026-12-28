@@ -7,13 +7,17 @@ typedef struct String8 String8;
 
 #define CBELT_UNSAFE "tests: break the rules on purpose, to see them caught"
 
+#ifndef NO_THREADS
 #include <pthread.h>
+#endif
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#if !defined(_WIN32) && !defined(__EMSCRIPTEN__)
 #include <sys/resource.h>
 #include <sys/wait.h>
 #include <unistd.h>
+#endif
 
 static u32 g_run, g_failed;
 #define Check(c)                                                                                                       \
@@ -30,8 +34,21 @@ CBELT_ARRAY(U32Array, U32Slice, u32);
 
 static volatile u64 g_sink;
 
-/* fn in a process of its own: did it end badly? */
-static b32 crashes(void (*fn)(void)) {
+/* What must end the program runs in a process of its own. Where there is no fork
+ * (Windows, the web), tests/unit_each.sh starts this program once for each: with a
+ * number it does only that one, and with `list` it says which there are */
+#if defined(_WIN32) || defined(__EMSCRIPTEN__)
+#define NO_FORK 1
+#endif
+typedef struct {
+    char const *name;
+    void (*fn)(void);
+    b32 is_fine;   /* it must not end the program */
+    b32 is_bounds; /* only where the compiler checks them */
+} Alone;
+
+#ifndef NO_FORK
+static b32 ends_badly(void (*fn)(void)) {
     fflush(stdout);
     pid_t pid = fork();
     if (pid == 0) {
@@ -46,6 +63,7 @@ static b32 crashes(void (*fn)(void)) {
         return 0;
     return !(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
+#endif
 
 /* read where the compiler can't see the index */
 __attribute__((noinline)) static u32 slice_at(U32Slice s, usize i) {
@@ -340,7 +358,7 @@ typedef struct {
     u32 n, m;
     u32 *numbers COUNTED(n);
 } Two;
-static void count_of_another(void) {
+__attribute__((unused)) static void count_of_another(void) {
     Two two = { 0 };
     MakeCounted(ArenaAlloc(MB(1)), two.numbers, two.m, 2);
 }
@@ -372,11 +390,11 @@ static void heap(void) {
     while (first) {
         Link *next = first->next;
         sum += first->n;
-        HeapFree(first);
+        HeapRelease(first);
         first = next;
     }
     Check(sum == 4950);
-    HeapFree(0);
+    HeapRelease(0);
     Heaps a = { 0 };
     for (u32 i = 0; i < 1000; i++)
         HeapsPush(&a, i);
@@ -455,6 +473,11 @@ static b32 all_are(u8 const *p, usize n, u8 byte) {
     return 1;
 }
 
+static u8 *str8_zeroed(Arena *arena, usize n) {
+    String8 s = Str8Make(arena, n); /* not Str8Make(...).str: see COUNTED */
+    return s.str;
+}
+
 static void arenas_are_zeroed(void) {
     enum {
         MANY = 6
@@ -492,7 +515,7 @@ static void arenas_are_zeroed(void) {
             wrong += *p != 0;
             *p = ~(u64)0;
         } else {
-            u8 *p = what % 3 == 0 ? PushArray(a[i], u8, n) : what % 3 == 1 ? ArenaPush(a[i], n) : Str8Make(a[i], n).str;
+            u8 *p = what % 3 == 0 ? PushArray(a[i], u8, n) : what % 3 == 1 ? ArenaPush(a[i], n) : str8_zeroed(a[i], n);
             wrong += !all_are(p, n, 0);
             memset(p, 0xAA, n);
         }
@@ -503,6 +526,34 @@ static void arenas_are_zeroed(void) {
             ArenaRelease(a[i]);
 }
 
+/* Pushes small and big up to the very end of one, twice, with some of it let go between:
+ * each byte can be written to and is zero at first */
+static void arenas_that_fill(void) {
+    enum {
+        FULL = 30
+    };
+    for (u32 round = 0; round < 2; round++) {
+        Arena *a = ArenaAlloc(MB(FULL) + 5);
+        usize wrong = 0;
+        for (u32 turn = 0; turn < 2; turn++) {
+            u32 state = round + turn + 1;
+            while (ArenaPos(a) < MB(FULL)) {
+                usize left = MB(FULL) + 5 - ArenaPos(a);
+                usize n = Min((usize)1 + junk_random(&state, junk_random(&state, 4) ? 5000 : MB(3)), left);
+                u8 *p = ArenaPushPackedNoZero(a, n, 1);
+                memset(p, 0x55, n);
+            }
+            wrong += ArenaPos(a) > MB(FULL) + 5;
+            ArenaPopTo(a, MB(turn));
+            u8 *p = PushArray(a, u8, MB(20));
+            wrong += !all_are(p, MB(20), 0);
+        }
+        Check(wrong == 0);
+        ArenaRelease(a);
+    }
+}
+
+#ifndef NO_THREADS
 /* arenas go from thread to thread, and each is one thread's at a time */
 static void *arenas_of_a_thread(void *arg) {
     u32 state = (u32)(usize)arg;
@@ -536,42 +587,79 @@ static void arenas_in_threads(void) {
     }
     Check(wrong == 0);
 }
+#endif
 
-int main(void) {
+#ifdef CBELT_COUNTS
+#define HAS_BOUNDS 1
+#else
+#define HAS_BOUNDS 0
+#endif
+static Alone const g_alone[] = {
+    { "match_to_the_end", match_to_the_end, 1, 0 },
+    { "as_many_paths_as_room", as_many_paths_as_room, 1, 0 },
+    { "pair_grown_on_shared", pair_grown_on_shared, 0, 0 },
+    { "grown_on_shared", grown_on_shared, 0, 0 },
+    { "moved_past_end", moved_past_end, 0, 0 },
+    { "put_past_end", put_past_end, 0, 0 },
+    { "in_range", in_range, 1, 0 },
+    { "count_wraps", count_wraps, 0, 0 },
+    { "size_wraps", size_wraps, 0, 0 },
+    { "arena_full", arena_full, 0, 0 },
+    { "buffer_too_small", buffer_too_small, 0, 0 },
+    { "array_of_other_size", array_of_other_size, 0, 0 },
+    { "count_too_big", count_too_big, 0, 0 },
+    { "scratch_conflicts", scratch_conflicts, 0, 0 },
+    { "heap_past_end", heap_past_end, 0, 1 },
+    { "match_past_end", match_past_end, 0, 1 },
+    { "more_paths_than_room", more_paths_than_room, 0, 1 },
+    { "counted_after", counted_after, 0, 1 },
+#ifdef CBELT_KNOWS_PAIRS
+    { "count_of_another", count_of_another, 0, 1 },
+#endif
+    { "slice_past_end", slice_past_end, 0, 1 },
+    { "string_past_end", string_past_end, 0, 1 },
+#ifdef ASAN
+    { "bare_pointer_into_next", bare_pointer_into_next, 0, 0 },
+    { "after_release", after_release, 0, 0 },
+    { "after_big_release", after_big_release, 0, 0 },
+#endif
+};
+
+int main(int argc, char **argv) {
+    u32 count = ArrayCount(g_alone);
+    if (argc == 2 && strcmp(argv[1], "list") == 0) {
+        for (u32 i = 0; i < count; i++)
+            if (HAS_BOUNDS || !g_alone[i].is_bounds)
+                printf("%u %s %s\n", i, g_alone[i].name, g_alone[i].is_fine ? "fine" : "ends");
+        return 0;
+    }
+    if (argc == 2) {
+        u32 which = (u32)atoi(argv[1]);
+        if (which < count)
+            g_alone[which].fn();
+        return 0;
+    }
+
     arenas_are_zeroed();
+    arenas_that_fill();
+#ifndef NO_THREADS
     arenas_in_threads();
+#endif
     heap();
-    Check(crashes(heap_past_end));
-    Check(crashes(match_past_end));
-    Check(!crashes(match_to_the_end));
-    Check(crashes(more_paths_than_room));
-    Check(!crashes(as_many_paths_as_room));
-    Check(crashes(counted_after));
-    Check(crashes(pair_grown_on_shared));
-    Check(crashes(count_of_another));
-    Check(crashes(grown_on_shared));
-    Check(crashes(moved_past_end));
-    Check(crashes(put_past_end));
     test_once();
     test_bytes();
     test_arena();
     test_slice();
     test_string();
-
-    Check(!crashes(in_range));
-    Check(crashes(slice_past_end));
-    Check(crashes(string_past_end));
-    Check(crashes(count_wraps));
-    Check(crashes(size_wraps));
-    Check(crashes(arena_full));
-    Check(crashes(buffer_too_small));
-    Check(crashes(array_of_other_size));
-    Check(crashes(count_too_big));
-    Check(crashes(scratch_conflicts));
-#ifdef ASAN
-    Check(crashes(bare_pointer_into_next));
-    Check(crashes(after_release));
-    Check(crashes(after_big_release));
+#ifndef NO_FORK
+    for (u32 i = 0; i < count; i++) {
+        if (!HAS_BOUNDS && g_alone[i].is_bounds)
+            continue;
+        b32 is_right = ends_badly(g_alone[i].fn) != g_alone[i].is_fine;
+        if (!is_right)
+            printf("%s\n", g_alone[i].name);
+        Check(is_right);
+    }
 #endif
     printf("%u checks, %u failed\n", g_run, g_failed);
     return g_failed != 0;

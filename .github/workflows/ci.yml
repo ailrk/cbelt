@@ -4,6 +4,9 @@
 #            with AddressSanitizer and UBSan, and cbelt on its own code
 #   site     the web site's examples, as cbelt finds them
 #   editor   the grammar's tests
+#   web      the library in WebAssembly, run in Node
+#   windows  the library on Windows, by Clang and by GCC
+#   macos    the library on macOS, with Apple's Clang
 name: ci
 
 on:
@@ -46,3 +49,41 @@ jobs:
       - uses: actions/checkout@v4
       - uses: cachix/install-nix-action@v31
       - run: nix develop -c just editor
+
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: cachix/install-nix-action@v31
+      - run: nix develop .#web -c just test-web
+
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { sys: CLANG64, cc: clang, package: mingw-w64-clang-x86_64-clang, bounds: "-fsanitize=bounds -fsanitize-trap=bounds" }
+          - { sys: MINGW64, cc: gcc, package: mingw-w64-x86_64-gcc, bounds: "" }
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: ${{ matrix.sys }}
+          update: true
+          install: ${{ matrix.package }}
+      - run: ${{ matrix.cc }} -std=c11 -Wall -Wextra -Iinclude ${{ matrix.bounds }} -O2 -g src/cbelt.c tests/unit.c -lpthread -o unit.exe
+      - run: bash tests/unit_each.sh ./unit.exe
+
+  macos:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: cc -std=c11 -Wall -Wextra -Iinclude -fsanitize=bounds -fsanitize-trap=bounds -O2 -g src/cbelt.c tests/unit.c -o unit
+      - run: ./unit

@@ -53,6 +53,9 @@ A slice names the field that holds its length:
   invariants, and C lets facts change behind the checker's back.
 - `u32 *p = s.v; p[i]` isn't caught at run time, so indexing a bare pointer is banned.
 - Clang needs the count declared before the pointer. That is why `String8` is `{size, str}`.
+- With GCC the counts are left out. GCC 16.2 calls `f` twice in `f().str`, at any level of
+  optimization, if `str` has a count. `-DCBELT_GCC_COUNTED` turns them on for code that
+  never writes that.
 - The count is raised before the element is written: `v[count++] = x` works, and
   `v[count] = x; count++` traps.
 
@@ -125,6 +128,11 @@ learnt is forgotten at a write, or at a call that could write.
 
 Arenas should be cheap enough for one small tree. `just bench` measures them next to `malloc`.
 
+- `ready` says how much of an arena can be used at once. On Windows memory is committed step
+  by step, and `ready` grows with it. Elsewhere it is all of it.
+- In WebAssembly nothing can be reserved, so every arena is from `malloc`, and a big one is
+  cut: above 64 MB to a 128th, between 32 and 384 MB. `ARENA_CUT` and `SCRATCH_RESERVE` can
+  be set when `cbelt.c` is compiled.
 - Up to 64 KB, an arena is one block from `malloc`.
 - Bigger ones are kept after their release and used again, up to 8 for all threads, each with
   about 256 KB of real memory. Asking the system again took 4 to 7 microseconds.
@@ -136,7 +144,7 @@ The price: in a normal build, using an arena after its release may read other da
 crashing. `cbelt lint` reports it, and with AddressSanitizer bigger arenas aren't used again.
 
 `HeapNew` is `calloc`. A pool would gain a few nanoseconds, and break when something from
-`malloc` is given to `HeapFree`.
+`malloc` is given to `HeapRelease`.
 
 ## Left out
 

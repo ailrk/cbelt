@@ -739,7 +739,7 @@ internal b32 give(Walk *w, CXCursor c, Spot s, String8 to, b32 moves, b32 is_raw
     b32 is_known = b_false;
     for (u32 i = 0; i < w->owner_count; i++)
         is_known |= is_at(&w->owners[i], s) && w->owners[i].is_heap;
-    CXType given = clang_getCursorType(strip_casts(c)); /* it is a void * to HeapFree */
+    CXType given = clang_getCursorType(strip_casts(c)); /* it is a void * to HeapRelease */
     CXType what = clang_getPointeeType(clang_getCanonicalType(given));
     b32 is_struct = what.kind == CXType_Record;
     is_known |= !is_struct || is_heap_type(w, Kind_NameBehind(w->l, given));
@@ -784,7 +784,7 @@ internal Owner *self_at(Walk *w, Spot s) {
     return 0;
 }
 
-/* HeapFree(n): what a field of n still owns would be lost */
+/* HeapRelease(n): what a field of n still owns would be lost */
 internal void look_at_left(Walk *w, CXCursor c, Spot s) {
     owners_at(w, s);
     for (u32 i = 0; i < w->owner_count; i++) {
@@ -799,7 +799,7 @@ internal void look_at_left(Walk *w, CXCursor c, Spot s) {
     }
 }
 
-/* is_raw: it is freed as it is (HeapFree), whatever type it has */
+/* is_raw: it is freed as it is (HeapRelease), whatever type it has */
 internal void give_to_call(Walk *w, CXCursor c, Spot s, String8 to, b32 is_raw, b32 none_is_fine) {
     if (is_raw)
         look_at_left(w, c, s);

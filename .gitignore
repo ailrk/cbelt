@@ -3,3 +3,4 @@ result
 result-*
 .cache/
 compile_commands.json
+core.*

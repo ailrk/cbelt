@@ -45,7 +45,7 @@ bool walk_next(Walker *w);
 void table_free(Table *t) {
     ArenaRelease(t->keys);
     EntriesRelease(&t->slots);
-    HeapFree(t);
+    HeapRelease(t);
 }
 //@ table_put : clears Table 'v 'k 'r ptr -> String8 'a -> unit ptr 'v -> unit
 void table_put(Table *t, String8 key, void *value) {

@@ -225,11 +225,11 @@ that is to last as long as the program is `ArenaForever`'s. A field may be own:
     List.head : own Node 'r ptr 'r option
 
     Node *n = HeapNew(Node);          // zeroed
-    HeapFree(n);
+    HeapRelease(n);
 
 - A thing on the heap has one owner, a variable or a field that is `own`. A `heap type`
   is itself on the heap whenever it is owned, besides what its fields own. So before
-  `HeapFree(n)` each of those is to be empty, given up or moved elsewhere.
+  `HeapRelease(n)` each of those is to be empty, given up or moved elsewhere.
 - `l->head = n->next` moves the rest of the list, and `n`, which came from `l->head`, is
   on its own then. Two variables that each own something have two things: `next` is
   good when `n` is freed. What only looks at something in the same `'r` is not.

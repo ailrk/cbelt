@@ -17,7 +17,7 @@
 <tbody>
 <tr><td><code>ScratchGet</code></td><td>work inside one function</td><td><code>ScratchRelease</code>, in the same function</td></tr>
 <tr><td><code>ArenaAlloc</code></td><td>many things that end together: a document, an index</td><td><code>ArenaRelease</code>, by whoever owns it</td></tr>
-<tr><td><code>HeapNew</code></td><td>one thing that ends by itself: a node, a handle</td><td><code>HeapFree</code>, by whoever owns it</td></tr>
+<tr><td><code>HeapNew</code></td><td>one thing that ends by itself: a node, a handle</td><td><code>HeapRelease</code>, by whoever owns it</td></tr>
 <tr><td><code>ArenaForever</code></td><td>what lasts as long as the program</td><td>never</td></tr>
 </tbody></table></div>
 <p>Use an arena when things end together.</p>
@@ -54,7 +54,7 @@ pop : clears List 'r ptr -&gt; i32</pre>
         return 0;
     i32 value = n-&gt;value;
     l-&gt;head = n-&gt;next;
-    HeapFree(n);
+    HeapRelease(n);
     return value;
 }</pre>
 <p>If you write <code>l-&gt;head = 0</code> instead of <code>l-&gt;head = n->next</code>, cbelt reports that <code>n-&gt;next</code> is lost.</p>
@@ -95,7 +95,7 @@ void client_remove(Clients *cs, ClientId id) {
 <tr><td>an arena made, 10 nodes put in it, and released</td><td>14–36 ns</td></tr>
 <tr><td>the same 10 nodes by <code>calloc</code> and <code>free</code></td><td>49 ns</td></tr>
 <tr><td>one node of 48 bytes pushed on an arena</td><td>1.2 ns</td></tr>
-<tr><td><code>HeapNew</code> and <code>HeapFree</code></td><td>5.9 ns</td></tr>
+<tr><td><code>HeapNew</code> and <code>HeapRelease</code></td><td>5.9 ns</td></tr>
 </tbody></table></div>
 <p>Measured on one Linux machine. Run <code>just bench</code> for yours.</p>
 </main>

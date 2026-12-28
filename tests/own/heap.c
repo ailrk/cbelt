@@ -21,16 +21,16 @@ void alone(b32 early) {
     if (early)
         return;                           // expect: own
     see(n);
-    HeapFree(n);
+    HeapRelease(n);
     see(n);                               // expect: own
-    HeapFree(n);                          // expect: own
+    HeapRelease(n);                          // expect: own
     HeapNew(i32);                         // expect: own
 }
 //@ alias : unit -> unit
 void alias(void) {
     i32 *n = HeapNew(i32);
     i32 const *looks = n;
-    HeapFree(n);
+    HeapRelease(n);
     see(looks);                           // expect: region
 }
 //@ gives : i32 -> own Node 's ptr 's
@@ -65,7 +65,7 @@ i32 pop(List *l) {
         return 0;
     i32 value = n->value;
     l->head = n->next;
-    HeapFree(n);
+    HeapRelease(n);
     return value;
 }
 //@ pop_loses : clears List 'r ptr -> unit
@@ -74,13 +74,13 @@ void pop_loses(List *l) {
     if (!n)
         return;
     l->head = 0;
-    HeapFree(n);                          // expect: own
+    HeapRelease(n);                          // expect: own
 }
 //@ pop_dangles : clears List 'r ptr -> unit
 void pop_dangles(List *l) {
     Node *n = l->head;
     if (n && !n->next)
-        HeapFree(n);
+        HeapRelease(n);
 } // expect: own
 //@ pop_silent : List 'r ptr -> unit
 void pop_silent(List *l) {
@@ -88,7 +88,7 @@ void pop_silent(List *l) {
     if (!n)
         return;
     l->head = n->next;
-    HeapFree(n);                          // expect: region
+    HeapRelease(n);                          // expect: region
 }
 //@ sum : List 'r ptr -> i32
 i32 sum(List *l) {
@@ -102,14 +102,14 @@ void list_free(Node *n) {
     while (n) {
         Node *next = n->next;
         n->next = 0;
-        HeapFree(n);
+        HeapRelease(n);
         n = next;
     }
 }
 //@ list_free_late : own Node 'r ptr option -> unit
 void list_free_late(Node *n) {
     while (n) {
-        HeapFree(n);                      // expect: own
+        HeapRelease(n);                      // expect: own
         n = n->next;                      // expect: own
     }
 }
@@ -122,7 +122,7 @@ void remove_second(List *l) {
     if (!n)
         return;
     first->next = n->next;
-    HeapFree(n);
+    HeapRelease(n);
     see(&first->value);
 }
 typedef struct Tree Tree;
@@ -139,14 +139,14 @@ void tree_free(Tree *t) {
         return;
     tree_free(t->left);
     tree_free(t->right);
-    HeapFree(t);
+    HeapRelease(t);
 }
 //@ tree_half : own Tree 'r ptr option -> unit
 void tree_half(Tree *t) {
     if (!t)
         return;
     tree_free(t->left);
-    HeapFree(t);                          // expect: own
+    HeapRelease(t);                          // expect: own
 }
 //@ two : i32 -> own Tree 's ptr 's
 Tree *two(i32 value) {
@@ -219,7 +219,7 @@ void second(List *l) {
         return;
     Node *n = first->next;
     first->next = n->next;                // expect: option
-    HeapFree(n);
+    HeapRelease(n);
 }
 
 CBELT_ARRAY(OnArena, IntSlice, i32);

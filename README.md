@@ -19,7 +19,8 @@ The guide is at <https://ailrk.github.io/cbelt/>.
 
 ## Try it
 
-cbelt runs on Linux. With nix:
+The library works on Linux, macOS, Windows and in WebAssembly. The checker runs on Linux.
+With nix:
 
     nix shell github:ailrk/cbelt
     cbelt lint src/notes.c -- -std=c11 -Isrc
@@ -30,6 +31,9 @@ Or build it with just, Clang and libclang:
     just test
 
 ## Known limitations
+
+Indexes are only checked at run time with Clang. GCC 16.2 has a bug that calls `f` twice in
+`f().str` when the struct has a count, so cbelt leaves the counts out there.
 
 The rules can still change, and cbelt isn't proven sound.
 [What it doesn't catch](https://ailrk.github.io/cbelt/limits.html) has the list.

@@ -3,7 +3,8 @@
 type U32Slice ('r : region)
 type U32Array ('r : region)
 
-crashes : (unit -> unit) ptr -> b32
+ends_badly : (unit -> unit) -> b32
+arenas_that_fill : unit -> unit
 slice_at : U32Slice 'a -> usize -> u32
 str_at : String8 'a -> usize -> u8
 in_range : unit -> unit
@@ -44,3 +45,4 @@ write_paths : u32 -> u32 -> unit
 more_paths_than_room : unit -> unit
 as_many_paths_as_room : unit -> unit
 counted_after : unit -> unit
+str8_zeroed : Arena 'r ptr -> usize -> u8 ptr 'r

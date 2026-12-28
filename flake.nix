@@ -51,6 +51,18 @@
           # tree-sitter and nodejs: for editor/
           packages = [ pkgs.just pkgs.python3 pkgs.clang-tools pkgs.gdb pkgs.tree-sitter pkgs.nodejs ];
         };
+        # the library for the web: just test-web
+        web = pkgs.mkShell {
+          packages = [ pkgs.just pkgs.emscripten pkgs.nodejs ];
+          shellHook = "export EM_CACHE=$PWD/dist/web/cache";
+        };
+      } // pkgs.lib.optionalAttrs (pkgs.stdenv.hostPlatform.system == "x86_64-linux") {
+        # the library for Windows, tried with Wine: just test-windows
+        windows = let w = pkgs.pkgsCross.mingw-msvcrt-x86_64; in w.mkShell {
+          nativeBuildInputs = [ pkgs.just pkgs.wineWow64Packages.stable ];
+          buildInputs = [ w.windows.mcfgthreads w.windows.pthreads ];
+          MCF_DLLS = "${w.windows.mcfgthreads}/bin/libmcfgthread-2.dll ${w.windows.pthreads}/bin/libwinpthread-1.dll";
+        };
       });
     };
 }
