@@ -182,11 +182,12 @@ In gyt: 12 calls hand a function on. 10 are right as they are; the 2 in
 Not looked at: a function kept in a struct with its context, `{ fn, ctx }`. The
 two agree there on an 'a that only the struct knows. Nor data races.
 
-## Five files of gyt (2026-12-27)
+## Six files of gyt (2026-12-27)
 
-`gyt_gc.c`, `gyt_store.c`, `gyt_pack.c`, `base_lz.c` and `gyt_proto.c` are ported in
-`.cache/gyt`: 3,300 lines. All of gyt's tests pass; add, gc, status, log and a
-clone take as long as before. LZ alone, on 16 MB, is some 7% slower for the checks.
+`gyt_gc.c`, `gyt_store.c`, `gyt_pack.c`, `base_lz.c`, `gyt_proto.c` and `gyt_index.c`
+are ported in `.cache/gyt`. All of gyt's tests pass; add, gc, status, log and a
+clone take as long as before, within the noise. A status of 20,000 files is some 5%
+slower (24 ms, now 25). LZ alone, on 16 MB, is some 7% slower for the checks.
 
 What each asked of cbelt that wasn't there:
 
@@ -197,6 +198,7 @@ What each asked of cbelt that wasn't there:
 | pack | an array that grows in place |
 | lz | arrays as slices, loads, runs; what isn't zeroed holds no pointers |
 | proto | room that is used again; tags |
+| index | elements moved in a slice; a counted pair cut; parameters of a struct that is only named |
 
 Found in gyt on the way, and mended in the copy only:
 
