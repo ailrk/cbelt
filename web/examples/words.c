@@ -1,4 +1,4 @@
-/* Counts the words of its input and prints the most common ones. */
+/* The most common words in a text. */
 #include <cbelt.h>
 #include <cbelt_lib.h>
 #include <stdio.h>

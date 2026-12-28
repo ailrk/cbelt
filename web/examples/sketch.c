@@ -1,4 +1,4 @@
-/* The strokes of a drawing. Each has points that grow, and the last can be undone. */
+/* Undo for a drawing program. */
 #include <cbelt.h>
 #include <stdio.h>
 

@@ -12,7 +12,7 @@
 <nav><a href="index.html">cbelt</a> <a href="start.html">Start</a> <a href="library.html">Library</a> <a href="examples.html" aria-current="page">Examples</a> <a href="types.html">Types</a> <a href="memory.html">Memory</a> <a href="regions.html">Regions</a> <a href="locks.html">Locks</a> <a href="ideas.html">Ideas</a> <a href="limits.html">Limits</a></nav>
 <h1>Examples</h1>
 <p class="lead">Complete programs, with explanations.</p>
-<p>Four complete programs. Each is checked by cbelt without errors.</p>
+<p>These are whole programs you can build and run, and cbelt has no complaints about any of them.</p>
 <ul>
 <li><a href="#words">Counting words</a>: strings, arrays and a hash table in an arena</li>
 <li><a href="#calc">A calculator</a>: a parser and a tree in scratch memory</li>
@@ -21,17 +21,17 @@
 </ul>
 
 <h2 id="words">Counting words</h2>
-<p>It reads a text, counts its words in a hash table, and prints the five most common ones.</p>
+<p>The five most common words in a text, with a small hash table.</p>
 <h3>What to look at</h3>
 <ul>
-<li><strong>One arena holds everything.</strong> The input, the array of words and the hash table are in the arena that <code>main</code> makes, and one <code>ArenaRelease</code> frees them all.</li>
-<li><strong>Words aren't copied.</strong> A <code>String8</code> is a pointer and a length, so <code>next_word</code> returns a piece of the input. Its signature says so: <code>String8 'r ptr -&gt; String8 'r</code>.</li>
-<li><strong><code>by_count</code> has typed parameters.</strong> They are <code>void const *</code> in C. The signature says <code>Word</code>, so the function needs no unsafe cast, and cbelt checks that only <code>Word</code>s are sorted with it.</li>
-<li><strong>One function is unsafe.</strong> <code>fread</code> takes a bare pointer, so <code>read_input</code> is marked, with the reason.</li>
+<li><strong>There is only one arena.</strong> The text, the words and the hash table all live in it, so a single <code>ArenaRelease</code> at the end of <code>main</code> is enough.</li>
+<li><strong>Words aren't copied.</strong> A <code>String8</code> is a pointer and a length, so <code>next_word</code> can return a piece of the text itself. The <code>'r</code> in <code>String8 'r ptr -&gt; String8 'r</code> says that the word lives where the text does.</li>
+<li><strong><code>by_count</code> is typed.</strong> C only sees <code>void const *</code>, but the signature says <code>Word</code>. Sorting anything else with it is an error.</li>
+<li><strong>Only <code>read_input</code> is unsafe,</strong> because <code>fread</code> wants a bare pointer.</li>
 </ul>
 <h3>The code</h3>
 <p><code>words.c</code></p>
-<pre data-whole="words.c">/* Counts the words of its input and prints the most common ones. */
+<pre data-whole="words.c">/* The most common words in a text. */
 #include &lt;cbelt.h&gt;
 #include &lt;cbelt_lib.h&gt;
 #include &lt;stdio.h&gt;
@@ -160,16 +160,16 @@ and the bird saw them both. A bird!</pre>
 </tbody></table></div>
 
 <h2 id="calc">A calculator</h2>
-<p>It parses arithmetic into a tree and evaluates the tree.</p>
+<p>A calculator for <code>+ - * /</code> and parentheses. The parser is written by hand.</p>
 <h3>What to look at</h3>
 <ul>
-<li><strong>Scratch holds the tree.</strong> <code>calculate</code> releases it at the end, so no node is freed by hand, not even after a syntax error.</li>
-<li><strong><code>option</code> marks what may be missing.</strong> Every parse function can fail and return 0, so its result is an <code>option</code>. <code>calculate</code> tests <code>root</code> before it calls <code>eval</code>, whose parameter isn't one.</li>
-<li><strong>Two regions.</strong> <code>Parser 't 'r</code> keeps the text and the tree apart: the text is in <code>'t</code>, the nodes are in <code>'r</code>.</li>
+<li><strong>The tree is in scratch memory.</strong> No node is ever freed by hand, not even after a syntax error.</li>
+<li><strong>A parse can fail,</strong> so every parse function returns an <code>option</code>. <code>eval</code> doesn't take one, which is why <code>calculate</code> has to test <code>root</code> first.</li>
+<li><strong>The text and the tree are in different places,</strong> <code>'t</code> and <code>'r</code>. That lets <code>main</code> pass a literal as the text.</li>
 </ul>
 <h3>The code</h3>
 <p><code>calc.c</code></p>
-<pre data-whole="calc.c">/* Reads arithmetic into a tree and evaluates it. */
+<pre data-whole="calc.c">/* A calculator for + - * / and parentheses. */
 #include &lt;cbelt.h&gt;
 #include &lt;cbelt_lib.h&gt;
 #include &lt;stdio.h&gt;
@@ -319,17 +319,17 @@ printf : char const ptr -&gt; ... -&gt; int</pre>
 </tbody></table></div>
 
 <h2 id="sketch">Undo</h2>
-<p>A drawing is a list of strokes, and each stroke has an array of points. Undo removes the last stroke.</p>
+<p>Undo for a drawing program, where every stroke is a list of points.</p>
 <h3>What to look at</h3>
 <ul>
-<li><strong>Strokes are on the heap,</strong> because each one is freed on its own.</li>
-<li><strong>Each thing has one owner.</strong> The sketch owns the last stroke, and a stroke owns the one before it and its points. That is what <code>own</code> says in <code>sketch.cbelt</code>.</li>
-<li><strong><code>undo</code> moves the list first.</strong> After <code>s-&gt;last = stroke-&gt;before</code> the stroke is on its own and can be freed.</li>
-<li><strong><code>draw_to</code> says <code>clears</code>.</strong> Adding a point can move the array, so old pointers to points are dead after the call.</li>
+<li><strong>Strokes are on the heap,</strong> because each one can go on its own.</li>
+<li><strong>Everything has one owner.</strong> The sketch owns the last stroke, and every stroke owns its points and the stroke before it. These are the <code>own</code>s in <code>sketch.cbelt</code>.</li>
+<li><strong><code>s-&gt;last = stroke-&gt;before</code> comes before the free.</strong> Without it, the rest of the drawing would be lost with the stroke.</li>
+<li><strong><code>draw_to</code> says <code>clears</code></strong> because adding a point can move the whole array. Don't keep a pointer to a point across the call.</li>
 </ul>
 <h3>The code</h3>
 <p><code>sketch.c</code></p>
-<pre data-whole="sketch.c">/* The strokes of a drawing. Each has points that grow, and the last can be undone. */
+<pre data-whole="sketch.c">/* Undo for a drawing program. */
 #include &lt;cbelt.h&gt;
 #include &lt;stdio.h&gt;
 
@@ -421,17 +421,17 @@ printf : char const ptr -&gt; ... -&gt; int</pre>
 </tbody></table></div>
 
 <h2 id="primes">Counting primes</h2>
-<p>Four threads count the primes below 200,000. Each one takes the next thousand numbers until there are none left.</p>
+<p>How many primes are there below 200,000? Four threads share the work, a thousand numbers at a time.</p>
 <h3>What to look at</h3>
 <ul>
-<li><strong><code>under lock</code> guards two fields.</strong> <code>next</code> and <code>found</code> can only be touched while the lock is held. <code>end</code> never changes, so it needs no lock.</li>
-<li><strong>The pthread functions get signatures, too.</strong> <code>pthread_mutex_lock</code> is declared with <code>locks</code> and <code>pthread_mutex_unlock</code> with <code>unlocks</code>. This works for any library.</li>
-<li><strong><code>pthread_create</code> is typed.</strong> The thread function and its argument must both be about the same <code>'a</code>. Here it is <code>Work</code>.</li>
-<li><strong><code>main</code> reads <code>w.found</code> without the lock.</strong> cbelt allows that because <code>w</code> is a local variable of <code>main</code>. It doesn't know about the threads. Here it is right, since they have all been joined.</li>
+<li><strong><code>next</code> and <code>found</code> are <code>under lock</code>,</strong> so cbelt wants the lock held wherever they are used. <code>end</code> never changes and doesn't need it.</li>
+<li><strong>pthread needs signatures too,</strong> like any other library. <code>locks</code> and <code>unlocks</code> are all it takes to have its mutexes checked.</li>
+<li><strong><code>pthread_create</code> knows what it passes on.</strong> A thread function for <code>Work</code> can only be given a <code>Work</code>.</li>
+<li><strong><code>main</code> reads <code>w.found</code> without the lock.</strong> That is fine here, as all threads have been joined. cbelt can't tell, and allows it because <code>w</code> is <code>main</code>'s own variable.</li>
 </ul>
 <h3>The code</h3>
 <p><code>primes.c</code></p>
-<pre data-whole="primes.c">/* Counts primes with several threads. Each takes the next range of numbers. */
+<pre data-whole="primes.c">/* How many primes are there below 200,000? Four threads share the work. */
 #include &lt;cbelt.h&gt;
 #include &lt;cbelt_lib.h&gt;
 #include &lt;pthread.h&gt;

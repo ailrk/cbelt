@@ -12,7 +12,7 @@
 <nav><a href="index.html">cbelt</a> <a href="start.html">Start</a> <a href="library.html">Library</a> <a href="examples.html">Examples</a> <a href="types.html">Types</a> <a href="memory.html">Memory</a> <a href="regions.html">Regions</a> <a href="locks.html">Locks</a> <a href="ideas.html" aria-current="page">Ideas</a> <a href="limits.html">Limits</a></nav>
 <h1>The ideas behind it</h1>
 <p class="lead">For readers who know type systems.</p>
-<p>cbelt has two parts. A type system in the style of ML says which values belong together. A flow analysis follows each path through a function and tracks what is owned, dead, locked or 0.</p>
+<p>cbelt has two parts. A type system in the style of ML says which values belong together. A flow analysis knows what is owned, dead, locked or 0 on each line.</p>
 
 <div class="wide"><table>
 <thead><tr><th>In cbelt</th><th>Known as</th><th>Difference</th></tr></thead>
@@ -30,7 +30,7 @@
 
 <h2>Inference</h2>
 <p>Signatures are polymorphic: <code>same : Hash 'k -> Hash 'k -> b32</code> works for every <code>'k</code>, and each call gets a fresh one. Functions are checked one at a time against the signatures of what they call. A local variable has one type in the whole function, and there is no <code>let</code> polymorphism.</p>
-<p>The checker first collects constraints of the form "this goes there", then solves them together. The order of the lines doesn't change the result.</p>
+<p>All constraints of a function are solved together, so the order of its lines doesn't matter.</p>
 
 <h2>Subtyping</h2>
 <pre data-from="types.cbelt">kind object = commit | tree
@@ -53,7 +53,7 @@ doc_close : own Doc 'r ptr -&gt; unit</pre>
 <p>The types say which pointers lie in a region. The flow analysis says whether the region has ended at this line. Rust also needs exclusive borrows, because growing a <code>Vec</code> frees memory. Growing an array in an arena doesn't. See <a href="regions.html">regions and lifetimes</a>.</p>
 
 <h2>What changes from line to line</h2>
-<p>For each variable, field and lock the flow analysis keeps the set of states it can be in, such as held or given up. Branches are followed separately, and their sets are joined where they meet. Loops are repeated until the sets stop growing. An error is reported when one of the possible states is wrong.</p>
+<p>The flow analysis is a dataflow analysis over sets of states. A variable, field or lock may be held, given up or both, depending on the path. "Both" is an error as soon as it matters.</p>
 <p>A test refines the state. After <code>if (!p) return;</code> the pointer is known not to be 0, and after <code>if (e->kind == Entry_Dir)</code> the hidden <code>'k</code> of <code>e</code> is known to be <code>tree</code>.</p>
 
 <h2>Left out</h2>

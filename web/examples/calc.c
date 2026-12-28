@@ -1,4 +1,4 @@
-/* Reads arithmetic into a tree and evaluates it. */
+/* A calculator for + - * / and parentheses. */
 #include <cbelt.h>
 #include <cbelt_lib.h>
 #include <stdio.h>

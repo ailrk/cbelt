@@ -1,4 +1,4 @@
-/* Counts primes with several threads. Each takes the next range of numbers. */
+/* How many primes are there below 200,000? Four threads share the work. */
 #include <cbelt.h>
 #include <cbelt_lib.h>
 #include <pthread.h>
