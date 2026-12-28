@@ -43,3 +43,7 @@ The rules can still change, and cbelt isn't proven sound.
 - `editor/`: syntax highlighting for Neovim
 - [docs/rules.md](docs/rules.md): all rules
 - [docs/design.md](docs/design.md): design decisions
+
+## License
+
+zlib, see [LICENSE](LICENSE). You can use the library in any program, open or closed.

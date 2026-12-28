@@ -34,6 +34,7 @@
             wrapProgram $out/bin/cbelt --set-default CBELT_CLANG ${pkgs.clang}/bin/clang
           '';
           meta.mainProgram = name;
+          meta.license = pkgs.lib.licenses.zlib;
         };
         # the web site: put together only if what it says is true
         web = pkgs.runCommand "${name}-web" { nativeBuildInputs = [ pkgs.python3 pkgs.clang ]; } ''
