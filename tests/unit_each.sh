@@ -3,6 +3,7 @@
 # (wine dist/unit.exe, or node dist/unit.js). What must end the program is started
 # once for each
 set -u
+ulimit -c 0 # what crashes here is meant to
 out=$("$@" 2>/dev/null | tr -d '\r')
 echo "$out"
 grep -q ' checks, 0 failed$' <<<"$out" || { echo "✗ unit"; exit 1; }
