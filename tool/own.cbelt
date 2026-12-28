@@ -64,7 +64,8 @@ set_now : Walk 'r ptr -> Owner ptr -> u8 -> unit
 is_at : Owner ptr -> Spot -> b32
 count_at : Walk 'r ptr -> Spot -> u32
 depth_of : Walk 'r ptr -> CXCursor -> u32
-origins_of : Walk 'r ptr -> CXCursor -> OriginSet ptr 'r
+ends_in : Walk 'r ptr -> Ty ptr -> SigNode ptr option -> OriginSet ptr ptr -> unit
+ends_of : Walk 'r ptr -> Spot -> OriginSet ptr 'r option
 is_new : Walk 'r ptr -> CXCursor -> b32
 add_owner : Walk 'r ptr -> Spot -> String8 'a -> b32 -> Owner ptr 'r
 owners_at : Walk 'r ptr -> Spot -> b32

@@ -1,6 +1,6 @@
 // the rules
 
-is_counted : CXType -> b32
+Lint_IsCounted : CXType -> b32
 look_guarded : CXCursor -> CXClientData -> enum CXVisitorResult
 is_slice : CXType -> b32
 is_guarded : Lint 'r ptr -> CXCursor -> b32

@@ -8,6 +8,10 @@ Kind_NameOf : Lint 'r ptr -> CXType -> String8 'r
 Kind_NameBehind : Lint 'r ptr -> CXType -> String8 'r
 complain : Lint 'r ptr -> SigNode ptr -> String8 'a -> unit
 params_said : Arena 'r ptr -> SigParam 'r ptr -> String8 'r
+Kind_FieldEnds : Lint 'r ptr -> SigNode ptr -> String8 'a -> b32
+field_ends : Lint 'r ptr -> SigType 'r ptr -> b32 -> String8 'a -> u32 -> b32
+ends_with : Lint 'r ptr -> String8 'a -> String8 'b -> u32 -> b32
+Kind_Ends : Lint 'r ptr -> String8 'a -> String8 'b -> b32
 count_params : SigParam 'r ptr -> u32
 use_var : Lint 'r ptr -> SigNode ptr -> VarKind ptr ptr -> String8 'a -> String8 'b -> unit
 check_arg : Lint 'r ptr -> SigNode ptr -> VarKind ptr ptr -> SigParam 'r ptr -> SigType 'r ptr -> unit

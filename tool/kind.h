@@ -24,6 +24,11 @@ SigNode *Kind_FindField(Lint *l, String8 owner, String8 name);
 b32 Kind_IsRegion(SigParam *p);
 /* the place-th of those that are given */
 SigParam *Kind_ParamAt(SigNode *type, u32 place);
+/* When something of this type ends, does what lies in its `param` end, too? Only if a
+ * field of it is own and lies there, or it is an arena */
+b32 Kind_Ends(Lint *l, String8 type, String8 param);
+/* the same, when what is in a field ends, whoever owns it: `param` is of the struct */
+b32 Kind_FieldEnds(Lint *l, SigNode *field, String8 param);
 /* a number with a meaning: `newtype` */
 b32 Kind_IsNumber(SigNode *type);
 /* does a value of this type point somewhere? void * and functions aside */

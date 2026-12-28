@@ -20,6 +20,7 @@
  */
 #include "own.h"
 #include "kind.h"
+#include "lint.h"
 #include <cbelt.h>
 #include <cbelt_lib.h>
 
@@ -349,11 +350,45 @@ internal u32 depth_of(Walk *w, CXCursor decl) {
     return 1; /* a parameter */
 }
 
-internal OriginSet *origins_of(Walk *w, CXCursor decl) {
+/* Where a thing of this type lies, and what it owns: that ends with it. What else it
+ * points to doesn't. Of a type that says nothing of what it owns, it may be all.
+ * field: it is only this field of it that ends */
+internal void ends_in(Walk *w, Ty *t, SigNode *field, OriginSet **set) {
+    Arena *arena = w->l->arena;
+    t = Solve_Known(t);
+    if (t->kind == Ty_Ptr) {
+        for (OriginSet *o = t->region && !field ? Region_Origins(arena, t->region) : 0; o; o = o->next)
+            Region_Add(arena, set, o->origin);
+        ends_in(w, t->inner, field, set);
+        return;
+    }
+    if (t->kind != Ty_Named)
+        return;
+    SigNode *type = Kind_FindType(w->l, t->name);
+    b32 says = b_false;
+    for (SigParam *p = type ? type->sig.params : 0; p; p = p->next)
+        says |= Kind_IsRegion(p) && (field ? Kind_FieldEnds(w->l, field, p->name) : Kind_Ends(w->l, t->name, p->name));
+    u32 at = 0;
+    for (BrandList *b = t->brands; b; b = b->next, at++) {
+        SigParam *p = Kind_ParamAt(type, at);
+        b32 ends = !says || !p || (field ? Kind_FieldEnds(w->l, field, p->name) : Kind_Ends(w->l, t->name, p->name));
+        for (OriginSet *o = b->region && ends ? Region_Origins(arena, b->region) : 0; o; o = o->next)
+            Region_Add(arena, set, o->origin);
+    }
+}
+
+/* the places that end when what is at s does */
+internal OriginSet *ends_of(Walk *w, Spot s) {
     OriginSet *set = 0;
-    for (Variable *v = w->facts->variables; v; v = v->next)
-        if (clang_equalCursors(v->decl, clang_getCanonicalCursor(decl)))
+    b32 is_deep = Str8FindByte(s.path, '.') != STR8_NOT_FOUND;
+    for (Variable *v = w->facts->variables; v; v = v->next) {
+        if (!clang_equalCursors(v->decl, clang_getCanonicalCursor(s.decl)))
+            continue;
+        if (is_deep) /* a field in a field: any of them */
             Solve_OriginsIn(w->facts->solver, v->type, &set);
+        else
+            ends_in(w, v->type, s.path.size ? s.field : 0, &set);
+    }
     return set;
 }
 
@@ -402,7 +437,7 @@ internal Owner *add_owner(Walk *w, Spot s, String8 path, b32 is_option) {
     o->is_option = is_option;
     o->is_lent = !is_new(w, s.decl);
     o->before = !o->is_lent ? Own_Never : is_option ? Own_Held | Own_Never : Own_Held;
-    o->scopes = origins_of(w, s.decl);
+    o->scopes = ends_of(w, s);
     return o;
 }
 
@@ -784,7 +819,7 @@ internal void give_to_call(Walk *w, CXCursor c, Spot s, String8 to, b32 is_raw, 
     }
     owners_at(w, s);
     /* a field, in a function without a signature: only what was put there is known */
-    OriginSet *ends = s.path.size && !w->sig ? 0 : origins_of(w, s.decl);
+    OriginSet *ends = s.path.size && !w->sig ? 0 : ends_of(w, s);
     if (count_at(w, s)) {
         look_at_order(w, c, s.decl, ends, s.name);
         look_at_callers(w, c, ends, s.name);
@@ -1000,7 +1035,7 @@ internal void look_at_written_over(Walk *w, CXCursor c, Spot s) {
 /* the scopes of what goes there: they end when that is given up */
 internal void note_put(Walk *w, CXCursor value, Owner *o) {
     Spot from = spot_of(w, value);
-    OriginSet *scopes = is_spot(from) && !from.path.size ? origins_of(w, from.decl) : 0;
+    OriginSet *scopes = is_spot(from) && !from.path.size ? ends_of(w, from) : 0;
     for (OriginSet *s = scopes; s; s = s->next)
         if (s->origin->kind == Origin_Scope)
             Region_Add(w->l->arena, &o->put, s->origin);
@@ -1305,6 +1340,9 @@ internal void look_at_deref(Walk *w, CXCursor c, enum CXCursorKind k) {
     Children in = children_of(c);
     b32 is_star = k == CXCursor_UnaryOperator && clang_getCursorUnaryOperatorKind(c) == CXUnaryOperator_Deref;
     b32 is_index = k == CXCursor_ArraySubscriptExpr && in.count == 2;
+    /* s.v[i]: v is 0 only where count is, and the bounds check ends that */
+    if (is_index && Lint_IsCounted(clang_getCursorType(strip(in.v[0]))))
+        return;
     if (in.count && (k == CXCursor_MemberRefExpr || is_star || is_index))
         look_at_null(w, in.v[0], Str8Lit(", and is used"));
 }
@@ -1526,7 +1564,7 @@ internal void clear(Walk *w, CXCursor arg, String8 function) {
                  Str8F(arena, "'%.*s' empties this, and it can't be seen what points into it", Str8Expand(function)));
         return;
     }
-    OriginSet *ends = origins_of(w, s.decl);
+    OriginSet *ends = ends_of(w, s);
     for (OriginSet *o = ends; o; o = o->next) {
         if (o->origin->kind == Origin_Static)
             say_rule(w, clang_getCursorLocation(arg), "region",

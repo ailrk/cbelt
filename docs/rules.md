@@ -264,7 +264,9 @@ understood: ask of `p` itself.
     Remote_Again : clears Remote 'r ptr -> b32
 
 After a call all that points into `'r` is dead, and the arena or struct itself is
-still good. A function that clears or releases something in a `'r` it was given must
+still good. If it has several places, only those end that it owns: `clears Table 'v 'k
+'r ptr` leaves the values in `'v` alone, since no field that is `own` points there. The
+same goes for giving it up. A function that clears or releases something in a `'r` it was given must
 say `clears` (or `own`) itself. A scratch arena can't be cleared, others use it, too;
 nor what is `static`.
 
@@ -327,6 +329,9 @@ If what is in it points to several places, say what the slice holds, as of a fie
     te_params.v : te_expr 'u 'r ptr 'r ptr 'r
 
 `unit ptr 'r` is a `void *` of which only the place is said.
+
+In what `CBELT_SLICE` and the like make of a type with more than two places, the same
+name is the same place: `Entry ('v) ('k)`, `Entries ('v) ('k) ('r)`.
 
 A struct may have more than one: `type ReachCtx ('r : region) ('s : region)`,
 for what is in the arena and what points to the caller's variables.

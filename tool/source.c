@@ -366,6 +366,8 @@ internal b32 tells_void(Lint *l, SigType *t, CXType pointee) {
 }
 
 internal b32 names_c_type(Lint *l, String8 name, CXType c) {
+    if (Str8Match(name, Str8Lit("bool"))) /* stdbool.h makes it a macro */
+        return clang_getCanonicalType(c).kind == CXType_Bool;
     if (Str8Match(name, Str8Lit("unit")) || Str8Match(name, Str8Lit("never")))
         return c.kind == CXType_Void;
     ArenaTemp t = ScratchGet(&l->arena, 1);
@@ -458,6 +460,8 @@ String8 type_said(Arena *arena, CXType c, b32 pointee) {
     }
     if (is_int(c) && !is_char(c) && c.kind != CXType_Bool)
         return Str8F(arena, "%s%lld", is_signed(c) ? "i" : "u", clang_Type_getSizeOf(c) * 8);
+    if (c.kind == CXType_Bool)
+        return Str8Lit("bool");
     if (c.kind == CXType_Float || c.kind == CXType_Double)
         return Str8C(c.kind == CXType_Float ? "f32" : "f64");
     String8 name = cx_string(arena, clang_getTypeSpelling(clang_getUnqualifiedType(c)));

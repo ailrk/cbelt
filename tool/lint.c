@@ -11,7 +11,7 @@
 
 #define CBELT_UNSAFE "libclang's interface: raw pointers, callbacks with void *"
 
-internal b32 is_counted(CXType t) {
+b32 Lint_IsCounted(CXType t) {
     ArenaTemp s = ScratchGet(0, 0);
     b32 yes = has_substr(cx_string(s.arena, clang_getTypeSpelling(t)), Str8Lit("counted_by"));
     ScratchRelease(s);
@@ -134,7 +134,7 @@ internal void check_index(Lint *l, CXCursor c) {
         return;
     CXCursor base = strip(is_pointer(clang_getCursorType(in.v[0])) ? in.v[0] : in.v[1]); /* i[p], too */
     CXType type = clang_getCursorType(base);
-    if (clang_getCanonicalType(type).kind == CXType_ConstantArray || is_counted(type))
+    if (clang_getCanonicalType(type).kind == CXType_ConstantArray || Lint_IsCounted(type))
         return;
     report(l, c, "bare-index", Str8Lit("indexing a bare pointer, whose length nobody knows; index a slice (s.v[i])"));
 }

@@ -64,7 +64,8 @@ order_of : Checker 'r ptr -> Ty ptr 'r -> CXType -> Ty ptr 'r
 kind_at : Checker 'r ptr -> String8 'a -> u32 -> String8 'r
 count_regions : SigNode ptr option -> u32
 is_array_of : Checker 'r ptr -> String8 'a -> CXType -> b32
-takes_two_regions : Checker 'r ptr -> CXCursor -> b32
+made_type : Checker 'r ptr -> CXCursor -> SigNode ptr 'r option
+region_param : SigNode ptr 'r option -> u32 -> SigParam 'r ptr 'r option
 tag_test : Checker 'r ptr -> CXCursor -> CXCursor -> TagTest
 look_brand_left : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
 facts_of : Checker 'r ptr -> CXCursor -> b32 -> Fact ptr 'r option -> Fact ptr 'r option

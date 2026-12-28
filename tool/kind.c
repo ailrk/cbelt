@@ -156,6 +156,59 @@ SigParam *Kind_ParamAt(SigNode *type, u32 place) {
     return p;
 }
 
+internal b32 ends_with(Lint *l, String8 type, String8 param, u32 depth);
+
+/* `param` in a field's type: where an own pointer points, or given on to a type that
+ * ends it */
+internal b32 field_ends(Lint *l, SigType *t, b32 own, String8 param, u32 depth) {
+    b32 is_ptr = Kind_IsPtr(t);
+    SigNode *head = Kind_FindType(l, Kind_HeadOf(t));
+    u32 given = 0;
+    for (SigType *in = t; in; in = in->inner) {
+        given = in->kind == SigType_Ptr ? 0 : given + (in->kind == SigType_Arg);
+        if (in->kind == SigType_Fn)
+            return b_false;
+    }
+    for (; t; t = t->inner) {
+        if (t->kind == SigType_Ptr) {
+            is_ptr = b_false;
+            continue;
+        }
+        if (t->kind != SigType_Arg)
+            continue;
+        if (is_ptr) { /* ptr 'r */
+            if (own && Str8Match(t->name, param))
+                return b_true;
+            continue;
+        }
+        given--; /* the last one is the outermost */
+        SigParam *p = Kind_ParamAt(head, given);
+        if (Str8Match(t->name, param) && p && (own || p->makes) && ends_with(l, head->sig.name, p->name, depth + 1))
+            return b_true;
+    }
+    return b_false;
+}
+
+internal b32 ends_with(Lint *l, String8 type, String8 param, u32 depth) {
+    SigNode *t = Kind_FindType(l, type);
+    for (SigParam *p = t ? t->sig.params : 0; p; p = p->next)
+        if (p->makes && Str8Match(p->name, param))
+            return b_true;
+    for (SigNode *n = l->sigs; n && depth < 8; n = n->next)
+        if (n->sig.kind == Sig_Field && !n->sig.error.size && Str8Match(n->sig.owner, type) &&
+            field_ends(l, n->sig.type, n->sig.type->own, param, depth))
+            return b_true;
+    return b_false;
+}
+
+b32 Kind_Ends(Lint *l, String8 type, String8 param) {
+    return ends_with(l, type, param, 0);
+}
+
+b32 Kind_FieldEnds(Lint *l, SigNode *field, String8 param) {
+    return field_ends(l, field->sig.type, b_true, param, 0);
+}
+
 internal u32 count_params(SigParam *params) {
     u32 count = 0;
     for (SigParam *p = params; p; p = p->next)

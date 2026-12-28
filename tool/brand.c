@@ -50,6 +50,7 @@ typedef struct {
     UnsaidRegion unsaid;
     String8 shared_name; /* Unsaid_Shared: the 'r of what is in the slice */
     String8 place_name;  /* and of the slice itself; one and the same, if its type takes only one */
+    b32 by_name;         /* Unsaid_Shared: more places than two, and a parameter's name says which */
     ResultRegion result;
     b32 fresh;   /* ResultRegion_New: on top of no other arena */
     CXCursor at; /* the call */
@@ -190,6 +191,14 @@ internal u32 count_regions(SigNode *type) {
     return count;
 }
 
+/* the at-th of a type's regions, from 1 on */
+internal SigParam *region_param(SigNode *type, u32 at) {
+    for (SigParam *p = type ? type->sig.params : 0; p; p = p->next)
+        if (Kind_IsRegion(p) && !--at)
+            return p;
+    return 0;
+}
+
 /* a named type, its brands by the names of its parameters: what CBELT_SLICE
  * makes of Hash shares its 'k. Of a slice's two regions, the first is where what
  * is in it points, and the last where it is itself; an arena is for the slice */
@@ -201,7 +210,9 @@ internal Ty *named_type(Checker *ck, String8 name, Bindings *in) {
     for (BrandList *b = t->brands; b; b = b->next) {
         if (b->region) {
             at++;
-            b->region = unsaid_region(ck, in, b->makes || (regions > 1 && at == regions));
+            SigParam *p = in && in->by_name ? region_param(Kind_FindType(ck->l, name), at) : 0;
+            b->region = p && !b->makes ? binding_of(ck, in, p->name)->region
+                                       : unsaid_region(ck, in, b->makes || (regions > 1 && at == regions));
         } else if (shares) {
             b->brand = binding_of(ck, in, b->brand->name)->brand;
         }
@@ -948,16 +959,18 @@ internal b32 is_array_of(Checker *ck, String8 function, CXType c) {
             Str8Match(does, Str8Lit("Release")) || Str8Match(does, Str8Lit("Grow")) || Str8Match(does, Str8Lit("Cut")));
 }
 
-internal b32 takes_two_regions(Checker *ck, CXCursor fn) {
+/* of the types in fn the one with the most places: what CBELT_SLICE and the like made */
+internal SigNode *made_type(Checker *ck, CXCursor fn) {
     CXType type = clang_getCursorType(fn);
-    b32 two = count_regions(Kind_FindType(ck->l, Kind_NameOf(ck->l, clang_getResultType(type)))) > 1;
+    SigNode *most = Kind_FindType(ck->l, Kind_NameOf(ck->l, clang_getResultType(type)));
     for (int i = 0; i < clang_getNumArgTypes(type); i++) {
         CXType c = clang_getArgType(type, (unsigned)i);
         CXType to = clang_getPointeeType(c);
-        String8 name = Kind_NameOf(ck->l, to.kind == CXType_Invalid ? c : to);
-        two |= count_regions(Kind_FindType(ck->l, name)) > 1;
+        SigNode *n = Kind_FindType(ck->l, Kind_NameOf(ck->l, to.kind == CXType_Invalid ? c : to));
+        if (count_regions(n) > count_regions(most))
+            most = n;
     }
-    return two;
+    return most;
 }
 
 /* what is given by a pointer that can be written through may be another after */
@@ -1017,7 +1030,12 @@ internal Ty *infer_call(Checker *ck, CXCursor c) {
     if (made) {
         in.unsaid = Unsaid_Shared;
         in.shared_name = Str8Lit("'r");
-        in.place_name = takes_two_regions(ck, fn) ? Str8Lit("'place") : in.shared_name;
+        SigNode *of = made_type(ck, fn);
+        u32 regions = count_regions(of);
+        in.place_name = regions > 1 ? Str8Lit("'place") : in.shared_name;
+        in.by_name = regions > 2;
+        if (in.by_name)
+            in.place_name = region_param(of, regions)->name;
     }
     CXType type = clang_getCursorType(fn);
     Ty *first = &g_plain;
@@ -1043,7 +1061,7 @@ internal Ty *infer_call(Checker *ck, CXCursor c) {
         Ty *from = pointer_to(ck, &g_plain, b_false);
         Ty *to = pointer_to(ck, &g_plain, b_false);
         from->region = new_scope(ck, c, b_true);
-        to->region = binding_of(ck, &in, in.shared_name)->region;
+        to->region = binding_of(ck, &in, in.place_name)->region;
         Solve_Move(&ck->solver, from, to, c, Str8Lit("what the array holds"));
     }
     return type_from_c(ck, clang_getCursorType(c), made ? &in : 0);
