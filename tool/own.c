@@ -418,35 +418,13 @@ internal void leave(Walk *w, CXSourceLocation at, u32 depth, char const *how) {
 
 /* ---- locks ---- */
 
-/* how c is written, -> and . and & alike; empty: not in one way only */
-internal String8 path_of(Walk *w, CXCursor c) {
-    Arena *arena = w->l->arena;
-    c = strip(c);
-    enum CXCursorKind k = clang_getCursorKind(c);
-    Children in = children_of(c);
-    if (k == CXCursor_DeclRefExpr)
-        return cx_string(arena, clang_getCursorSpelling(c));
-    if (k == CXCursor_UnaryOperator && clang_getCursorUnaryOperatorKind(c) == CXUnaryOperator_AddrOf)
-        return path_of(w, in.v[0]);
-    if (k != CXCursor_MemberRefExpr || !in.count)
-        return (String8){ 0 };
-    String8 base = path_of(w, in.v[0]);
-    String8 name = cx_string(arena, clang_getCursorSpelling(c));
-    return base.size ? Str8Cat3(arena, base, Str8Lit("."), name) : base;
-}
-
-/* is path what `outer` is, or in it: r.packs.lock, of r.packs */
-internal b32 is_in(String8 path, String8 outer) {
-    return outer.size && Str8HasPrefix(path, outer) && (path.size == outer.size || path.str[outer.size] == '.');
-}
-
 /* the parameter that path begins with has this word in the signature */
 internal b32 is_of_param(Walk *w, String8 path, SigLock lock) {
     SigType *param = w->sig && !w->sig->sig.error.size ? w->sig->sig.type->params : 0;
     for (int i = 0; param && i < clang_Cursor_getNumArguments(w->function); i++, param = param->next) {
         String8 name =
             cx_string(w->l->arena, clang_getCursorSpelling(clang_Cursor_getArgument(w->function, (unsigned)i)));
-        if (param->lock == lock && is_in(path, name))
+        if (param->lock == lock && Path_IsIn(path, name))
             return b_true;
     }
     return b_false;
@@ -471,7 +449,7 @@ internal u8 *lock_state(Walk *w, CXCursor at, String8 path) {
 internal u8 held_in(Walk *w, String8 path) {
     u8 is = 0;
     for (u32 i = 0; i < w->lock_count; i++)
-        if (is_in(w->locks[i].path, path))
+        if (Path_IsIn(w->locks[i].path, path))
             is |= w->now.lock[i];
     if (is_held_by_caller(w, path))
         is = is ? is : Own_Held;
@@ -484,7 +462,7 @@ internal void say_lock(Walk *w, CXCursor at, String8 what) {
 
 internal void use_lock(Walk *w, CXCursor arg, SigLock lock, String8 function) {
     Arena *arena = w->l->arena;
-    String8 path = path_of(w, arg);
+    String8 path = Path_Of(w->l, arg);
     if (!path.size) {
         say_lock(
             w, arg,
@@ -548,7 +526,7 @@ internal void look_at_guard(Walk *w, CXCursor c) {
     if (clang_getCursorKind(base) == CXCursor_DeclRefExpr && !is_pointer(clang_getCursorType(base)) &&
         is_local(clang_getCursorReferenced(base)))
         return;
-    String8 path = path_of(w, base);
+    String8 path = Path_Of(w->l, base);
     String8 lock = path.size ? Str8Cat3(arena, path, Str8Lit("."), n->sig.under) : n->sig.under;
     u8 is = path.size ? held_in(w, lock) : 0;
     if (is != Own_Held)

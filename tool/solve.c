@@ -58,6 +58,8 @@ Ty *Solve_NewNamed(Solver *s, String8 name) {
     SigNode *type = Kind_FindType(s->l, name);
     BrandList **last = &t->brands;
     for (SigParam *p = type ? type->sig.params : 0; p; p = p->next) {
+        if (p->hidden)
+            continue;
         BrandList *b = PushStruct(s->l->arena, BrandList);
         if (Kind_IsRegion(p))
             b->region = Region_New(s->l->arena);

@@ -56,6 +56,14 @@ typedef struct {
     b32 fixed; /* a new 'a is fixed (in the function itself), not open (in a call of it) */
 } Bindings;
 
+/* e.kind == Entry_Dir has been asked, and it was so: what `path` hides is `brand` */
+typedef struct Fact Fact;
+struct Fact {
+    Fact *next;
+    String8 path;
+    String8 brand;
+};
+
 typedef struct {
     Lint *l;
     Solver solver; /* of the whole unit: a global's brand is one for all functions */
@@ -67,7 +75,8 @@ typedef struct {
     Origin *stack; /* the function's variables */
     u32 scope_count;
     ArenaUse *uses;
-    b32 quiet; /* looked at a second time: nothing is said */
+    b32 quiet;   /* looked at a second time: nothing is said */
+    Fact *facts; /* what the ifs around this place have asked */
 } Checker;
 
 internal Ty g_plain = { .kind = Ty_Plain };
@@ -248,10 +257,7 @@ internal Bound *bound_before(Checker *ck, Bound *rest, Brand *brand, String8 gro
 
 /* the kind of a type's parameter, by its place */
 internal String8 kind_at(Checker *ck, String8 type, u32 place) {
-    SigNode *n = Kind_FindType(ck->l, type);
-    SigParam *p = n ? n->sig.params : 0;
-    for (u32 i = 0; i < place && p; i++)
-        p = p->next;
+    SigParam *p = Kind_ParamAt(Kind_FindType(ck->l, type), place);
     return p ? p->of : (String8){ 0 };
 }
 
@@ -428,18 +434,27 @@ internal Bindings bindings_of(Checker *ck, Ty *base) {
     Bindings in = { 0 };
     SigNode *type = Kind_FindType(ck->l, base->name);
     BrandList *b = base->brands;
-    for (SigParam *p = type ? type->sig.params : 0; p && b; p = p->next, b = b->next) {
+    for (SigParam *p = type ? type->sig.params : 0; p; p = p->next) {
         Binding *is = binding_of(ck, &in, p->name);
+        if (p->hidden) {
+            /* some 'k: nothing is known but its kind */
+            is->brand = Solve_NewBrand(&ck->solver, Brand_Named, p->of);
+            continue;
+        }
+        if (!b)
+            break;
         if (b->region)
             is->region = b->region;
         else
             is->brand = b->brand;
+        b = b->next;
     }
     return in;
 }
 
-/* a field of `base`: as written, the struct's 'a being base's brands */
-internal Ty *field_type(Checker *ck, Ty *base, CXCursor field) {
+/* a field of `base`: as written, the struct's 'a being base's brands. hidden: what
+ * its ?'k is, or 0 if it can't be known */
+internal Ty *field_type(Checker *ck, Ty *base, CXCursor field, Brand *hidden) {
     base = Solve_Known(base);
     if (base->kind == Ty_Ptr)
         base = Solve_Known(base->inner);
@@ -450,6 +465,11 @@ internal Ty *field_type(Checker *ck, Ty *base, CXCursor field) {
     Bindings in = { 0 };
     if (is_named)
         in = bindings_of(ck, base);
+
+    if (hidden)
+        for (SigParam *p = type ? type->sig.params : 0; p; p = p->next)
+            if (p->hidden)
+                binding_of(ck, &in, p->name)->brand = hidden;
 
     SigNode *written = Kind_FindField(ck->l, owner, cx_string(ck->l->arena, clang_getCursorSpelling(field)));
     if (written)
@@ -465,6 +485,140 @@ internal Ty *field_type(Checker *ck, Ty *base, CXCursor field) {
     return type_from_c(ck, clang_getCursorType(field), &in);
 }
 
+/* ---- what an if has asked ---- */
+
+/* e->kind == CONSTANT: the path of e, the constant's brand and its enum */
+typedef struct {
+    String8 path, brand;
+    CXType tag;
+} TagTest;
+
+internal TagTest tag_test(Checker *ck, CXCursor tag, CXCursor constant) {
+    TagTest none = { 0 };
+    tag = strip(tag);
+    constant = strip(constant);
+    Children in = children_of(tag);
+    CXCursor to = clang_getCursorReferenced(constant);
+    if (clang_getCursorKind(tag) != CXCursor_MemberRefExpr || !in.count ||
+        clang_getCursorKind(constant) != CXCursor_DeclRefExpr || clang_getCursorKind(to) != CXCursor_EnumConstantDecl)
+        return none;
+    SigNode *n = Kind_FindConst(ck->l, cx_string(ck->l->arena, clang_getCursorSpelling(to)));
+    /* the field is the tag of what is hidden: STRUCT.kind : EntryKind 'k */
+    CXCursor field = clang_getCursorReferenced(tag);
+    String8 owner = Kind_NameOf(ck->l, clang_getCursorType(clang_getCursorSemanticParent(field)));
+    SigNode *type = Kind_FindType(ck->l, owner);
+    SigNode *written = Kind_FindField(ck->l, owner, cx_string(ck->l->arena, clang_getCursorSpelling(field)));
+    b32 tells = b_false;
+    for (SigParam *p = type && written ? type->sig.params : 0; p; p = p->next)
+        tells |= p->hidden && written->sig.type->kind == SigType_Arg && Str8Match(written->sig.type->name, p->name);
+    if (!n || !tells || n->sig.type->kind != SigType_Arg)
+        return none;
+    return (TagTest){ Path_Of(ck->l, in.v[0]), n->sig.type->name,
+                      clang_getCursorType(clang_getCursorSemanticParent(to)) };
+}
+
+typedef struct {
+    Checker *ck;
+    String8 without; /* a brand */
+    String8 left;    /* the smallest that holds all others; empty: there is none */
+    b32 any;
+} BrandsLeft;
+
+internal enum CXChildVisitResult look_brand_left(CXCursor c, CXCursor parent, CXClientData data) {
+    Unused(parent);
+    BrandsLeft *b = data;
+    Lint *l = b->ck->l;
+    SigNode *n = Kind_FindConst(l, cx_string(l->arena, clang_getCursorSpelling(c)));
+    if (!n || n->sig.type->kind != SigType_Arg) {
+        b->any = b_true;
+        return CXChildVisit_Continue;
+    }
+    String8 brand = n->sig.type->name;
+    if (Str8Match(brand, b->without) || Str8Match(brand, b->left))
+        return CXChildVisit_Continue;
+    b->left = b->left.size ? Kind_GroupOf(l, b->left, brand) : brand;
+    b->any |= !b->left.size;
+    return CXChildVisit_Continue;
+}
+
+/* what is known where `condition` came out as `is_true`, before `rest` */
+internal Fact *facts_of(Checker *ck, CXCursor condition, b32 is_true, Fact *rest) {
+    condition = strip(condition);
+    Children in = children_of(condition);
+    enum CXCursorKind k = clang_getCursorKind(condition);
+    if (k == CXCursor_UnaryOperator && in.count == 1 &&
+        clang_getCursorUnaryOperatorKind(condition) == CXUnaryOperator_LNot)
+        return facts_of(ck, in.v[0], !is_true, rest);
+    if (k != CXCursor_BinaryOperator || in.count != 2)
+        return rest;
+    enum CXBinaryOperatorKind op = clang_getCursorBinaryOperatorKind(condition);
+    /* both of a && b are so; of !(a || b), neither is */
+    if (op == (is_true ? CXBinaryOperator_LAnd : CXBinaryOperator_LOr))
+        return facts_of(ck, in.v[1], is_true, facts_of(ck, in.v[0], is_true, rest));
+    if (op != CXBinaryOperator_EQ && op != CXBinaryOperator_NE)
+        return rest;
+    TagTest test = tag_test(ck, in.v[0], in.v[1]);
+    if (!test.path.size)
+        test = tag_test(ck, in.v[1], in.v[0]);
+    if (!test.path.size)
+        return rest;
+    String8 brand = test.brand;
+    if ((op == CXBinaryOperator_EQ) != is_true) {
+        BrandsLeft left = { .ck = ck, .without = test.brand };
+        clang_visitChildren(clang_getTypeDeclaration(clang_getCanonicalType(test.tag)), look_brand_left, &left);
+        if (left.any || !left.left.size)
+            return rest;
+        brand = left.left;
+    }
+    Fact *f = PushStruct(ck->l->arena, Fact);
+    f->next = rest;
+    f->path = test.path;
+    f->brand = brand;
+    return f;
+}
+
+/* what `base` hides, if an if around here has asked */
+internal Brand *known_here(Checker *ck, CXCursor base) {
+    if (!ck->facts)
+        return 0;
+    String8 path = Path_Of(ck->l, base);
+    for (Fact *f = ck->facts; f && path.size; f = f->next)
+        if (Str8Match(f->path, path))
+            return Solve_NewBrand(&ck->solver, Brand_Named, f->brand);
+    return 0;
+}
+
+/* something is written to `path`: what was asked of it, or of what is in it, is
+ * no longer known */
+internal void forget(Checker *ck, String8 path) {
+    Fact *kept = 0;
+    for (Fact *f = ck->facts; f && path.size; f = f->next) {
+        /* v[i], too, when i is another */
+        String8 as_index = Str8Cat3(ck->l->arena, Str8Lit("["), path, Str8Lit("]"));
+        if (Path_IsIn(f->path, path) || Path_IsIn(path, f->path) || has_substr(f->path, as_index))
+            continue;
+        Fact *copy = PushStruct(ck->l->arena, Fact);
+        *copy = *f;
+        copy->next = kept;
+        kept = copy;
+    }
+    if (path.size)
+        ck->facts = kept;
+}
+
+/* `c`, where `condition` came out so */
+internal Ty *under(Checker *ck, CXCursor condition, b32 is_true, CXCursor c) {
+    Fact *before = ck->facts;
+    ck->facts = facts_of(ck, condition, is_true, before);
+    Ty *t = &g_plain;
+    if (clang_isExpression(clang_getCursorKind(c)))
+        t = infer(ck, c);
+    else
+        walk(ck, c);
+    ck->facts = before;
+    return t;
+}
+
 /* ---- expressions ---- */
 
 typedef struct {
@@ -473,6 +627,7 @@ typedef struct {
     String8 owner;
     CXCursor *fields; /* a struct's, for values given in order */
     u32 field_count, at;
+    Brand *hidden; /* one for all its fields: a tag and what it tells must agree */
 } InitWalk;
 
 internal enum CXVisitorResult take_field(CXCursor field, CXClientData data) {
@@ -502,7 +657,7 @@ internal enum CXChildVisitResult look_init_part(CXCursor c, CXCursor parent, CXC
     if (!clang_Cursor_isNull(field)) {
         String8 name = cx_string(ck->l->arena, clang_getCursorSpelling(field));
         String8 what = Str8F(ck->l->arena, "'%.*s.%.*s'", Str8Expand(w->owner), Str8Expand(name));
-        init_value(ck, value, field_type(ck, w->target, field), what);
+        init_value(ck, value, field_type(ck, w->target, field, w->hidden), what);
     } else if (w->target->kind == Ty_Ptr) {
         init_value(ck, value, w->target->inner, Str8Lit("the array")); /* { a, b } */
     } else {
@@ -514,6 +669,8 @@ internal enum CXChildVisitResult look_init_part(CXCursor c, CXCursor parent, CXC
 internal void init_list(Checker *ck, CXCursor c, Ty *target) {
     CXType type = clang_getCanonicalType(clang_getCursorType(c));
     InitWalk w = { .ck = ck, .target = Solve_Known(target) };
+    w.hidden = Solve_NewBrand(&ck->solver, Brand_Open, Str8Lit(""));
+    w.hidden->strict = b_true;
     if (type.kind == CXType_Record) {
         w.owner = w.target->kind == Ty_Named ? w.target->name : Kind_NameOf(ck->l, clang_getCursorType(c));
         clang_Type_visitFields(type, take_field, &w);
@@ -729,7 +886,7 @@ internal Ty *order_of(Checker *ck, Ty *slice, CXType sort) {
     clang_Type_visitFields(clang_getCanonicalType(clang_getArgType(sort, 0)), look_for_v, &v);
     if (clang_Cursor_isNull(v))
         return &g_plain;
-    Ty *items = Solve_Known(field_type(ck, slice, v));
+    Ty *items = Solve_Known(field_type(ck, slice, v, 0));
     Ty *f = new_type(ck, Ty_Function);
     for (u32 i = 0; i < 2; i++) {
         Ty *param = new_type(ck, Ty_Open);
@@ -752,6 +909,16 @@ internal b32 takes_two_regions(Checker *ck, CXCursor fn) {
         two |= count_regions(Kind_FindType(ck->l, name)) > 1;
     }
     return two;
+}
+
+/* what is given by a pointer that can be written through may be another after */
+internal void forget_given(Checker *ck, CXCursor call) {
+    for (int i = 0; ck->facts && i < clang_Cursor_getNumArguments(call); i++) {
+        CXCursor arg = clang_Cursor_getArgument(call, (unsigned)i);
+        CXType c = clang_getCanonicalType(clang_getCursorType(arg));
+        if (c.kind == CXType_Pointer && !clang_isConstQualifiedType(clang_getPointeeType(c)))
+            forget(ck, Path_Of(ck->l, arg));
+    }
 }
 
 internal Ty *infer_call(Checker *ck, CXCursor c) {
@@ -843,8 +1010,20 @@ internal Ty *infer_operator(Checker *ck, CXCursor c) {
     Children in = children_of(c);
     if (in.count != 2)
         return &g_plain;
-    Ty *left = infer(ck, in.v[0]);
-    Ty *right = infer(ck, in.v[1]);
+    enum CXBinaryOperatorKind logic = clang_getCursorBinaryOperatorKind(c);
+    b32 writes = logic == CXBinaryOperator_Assign || clang_getCursorKind(c) == CXCursor_CompoundAssignOperator;
+    b32 is_logic = logic == CXBinaryOperator_LAnd || logic == CXBinaryOperator_LOr;
+    Ty *left = &g_plain;
+    Ty *right = &g_plain;
+    if (writes) {
+        /* what was known holds for what is read, and no more for what is written */
+        right = infer(ck, in.v[1]);
+        forget(ck, Path_Of(ck->l, in.v[0]));
+        left = infer(ck, in.v[0]);
+    } else {
+        left = infer(ck, in.v[0]);
+        right = is_logic ? under(ck, in.v[0], logic == CXBinaryOperator_LAnd, in.v[1]) : infer(ck, in.v[1]);
+    }
     b32 on_pointer = is_pointer(clang_getCursorType(c));
     b32 on_number = is_int(clang_getCanonicalType(clang_getCursorType(c)));
     enum CXBinaryOperatorKind op = clang_getCursorBinaryOperatorKind(c);
@@ -933,6 +1112,8 @@ internal Ty *infer_unary(Checker *ck, CXCursor c, CXCursor of) {
     case CXUnaryOperator_PostDec:
     case CXUnaryOperator_PreInc:
     case CXUnaryOperator_PreDec:
+        forget(ck, Path_Of(ck->l, of));
+        return t;
     case CXUnaryOperator_Extension:
         return t;
     case CXUnaryOperator_Minus:
@@ -947,8 +1128,11 @@ internal Ty *infer(Checker *ck, CXCursor c) {
     enum CXCursorKind k = clang_getCursorKind(c);
     CXType type = clang_getCursorType(c);
     Children in = children_of(c);
-    if (k == CXCursor_CallExpr)
-        return infer_call(ck, c);
+    if (k == CXCursor_CallExpr) {
+        Ty *t = infer_call(ck, c);
+        forget_given(ck, c);
+        return t;
+    }
     if (k == CXCursor_IntegerLiteral || k == CXCursor_CharacterLiteral)
         return Solve_OpenNumber(&ck->solver); /* a constant may be any number */
     if (k == CXCursor_DeclRefExpr) {
@@ -972,7 +1156,7 @@ internal Ty *infer(Checker *ck, CXCursor c) {
         return type_from_c(ck, type, &lasts);
     }
     if (k == CXCursor_MemberRefExpr && in.count) {
-        Ty *t = field_type(ck, infer(ck, in.v[0]), clang_getCursorReferenced(c));
+        Ty *t = field_type(ck, infer(ck, in.v[0]), clang_getCursorReferenced(c), known_here(ck, in.v[0]));
         b32 is_array = clang_getArrayElementType(clang_getCanonicalType(type)).kind != CXType_Invalid;
         if (is_array && t->kind == Ty_Ptr)
             t->region = place_region(ck, c);
@@ -994,8 +1178,8 @@ internal Ty *infer(Checker *ck, CXCursor c) {
         return infer_operator(ck, c);
     if (k == CXCursor_ConditionalOperator && in.count == 3) {
         walk(ck, in.v[0]);
-        Ty *yes = infer(ck, in.v[1]);
-        Ty *no = infer(ck, in.v[2]);
+        Ty *yes = under(ck, in.v[0], b_true, in.v[1]);
+        Ty *no = under(ck, in.v[0], b_false, in.v[2]);
         return either(ck, c, yes, no);
     }
     if (k == CXCursor_CStyleCastExpr && in.count && in.count <= ArrayCount(in.v)) {
@@ -1027,6 +1211,24 @@ internal Ty *infer(Checker *ck, CXCursor c) {
 
 /* ---- statements ---- */
 
+internal enum CXChildVisitResult last_child(CXCursor c, CXCursor parent, CXClientData data) {
+    Unused(parent);
+    CXCursor *last = data;
+    *last = c;
+    return CXChildVisit_Continue;
+}
+
+/* does it never go on to what is after it? */
+internal b32 leaves(CXCursor c) {
+    enum CXCursorKind k = clang_getCursorKind(c);
+    if (k == CXCursor_CompoundStmt) {
+        CXCursor last = clang_getNullCursor();
+        clang_visitChildren(c, last_child, &last);
+        return !clang_Cursor_isNull(last) && leaves(last);
+    }
+    return k == CXCursor_ReturnStmt || k == CXCursor_ContinueStmt || k == CXCursor_BreakStmt;
+}
+
 internal void walk(Checker *ck, CXCursor c) {
     enum CXCursorKind k = clang_getCursorKind(c);
     if (k == CXCursor_VarDecl) {
@@ -1036,6 +1238,25 @@ internal void walk(Checker *ck, CXCursor c) {
             String8 name = cx_string(ck->l->arena, clang_getCursorSpelling(c));
             init_value(ck, value, type, Str8F(ck->l->arena, "'%.*s'", Str8Expand(name)));
         }
+        return;
+    }
+    if (k == CXCursor_IfStmt) {
+        Children in = children_of(c);
+        if (in.count == 2 || in.count == 3) {
+            walk(ck, in.v[0]);
+            under(ck, in.v[0], b_true, in.v[1]);
+            if (in.count == 3)
+                under(ck, in.v[0], b_false, in.v[2]);
+            /* if (e->kind != Entry_Dir) continue; : from here on it is one */
+            if (in.count == 2 && leaves(in.v[1]))
+                ck->facts = facts_of(ck, in.v[0], b_false, ck->facts);
+            return;
+        }
+    }
+    if (k == CXCursor_CompoundStmt || k == CXCursor_ForStmt || k == CXCursor_WhileStmt || k == CXCursor_DoStmt) {
+        Fact *before = ck->facts;
+        clang_visitChildren(c, walk_child, ck);
+        ck->facts = before;
         return;
     }
     if (k == CXCursor_ReturnStmt) {

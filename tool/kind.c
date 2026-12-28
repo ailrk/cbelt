@@ -109,14 +109,27 @@ internal void complain(Lint *l, SigNode *n, String8 what) {
 internal String8 params_said(Arena *arena, SigParam *params) {
     String8List parts = { 0 };
     for (SigParam *p = params; p; p = p->next)
-        Str8ListPushF(arena, &parts, "(%s%.*s : %.*s)", p->makes ? "+" : "", Str8Expand(p->name), Str8Expand(p->of));
+        if (!p->hidden)
+            Str8ListPushF(arena, &parts, "(%s%.*s : %.*s)", p->makes ? "+" : "", Str8Expand(p->name),
+                          Str8Expand(p->of));
     return parts.node_count ? Str8ListJoin(arena, &parts, Str8Lit(" ")) : Str8Lit("nothing");
+}
+
+SigParam *Kind_ParamAt(SigNode *type, u32 place) {
+    SigParam *p = type ? type->sig.params : 0;
+    for (; p; p = p->next) {
+        if (p->hidden)
+            continue;
+        if (!place--)
+            break;
+    }
+    return p;
 }
 
 internal u32 count_params(SigParam *params) {
     u32 count = 0;
     for (SigParam *p = params; p; p = p->next)
-        count++;
+        count += !p->hidden;
     return count;
 }
 
@@ -202,10 +215,7 @@ internal void check_type(Lint *l, SigNode *n, VarKind **vars, SigType *t) {
     u32 at = given;
     for (SigType *arg = t; arg->kind == SigType_Arg; arg = arg->inner) {
         at--;
-        SigParam *param = params;
-        for (u32 i = 0; i < at; i++)
-            param = param->next;
-        check_arg(l, n, vars, param, arg);
+        check_arg(l, n, vars, Kind_ParamAt(type, at), arg);
     }
 }
 
@@ -326,7 +336,7 @@ internal SigNode *branded_in(Lint *l, CXType c) {
     }
     SigNode *type = Kind_FindType(l, Kind_NameOf(l, c));
     for (SigParam *p = type ? type->sig.params : 0; p; p = p->next)
-        if (!Kind_IsRegion(p))
+        if (!Kind_IsRegion(p) && !p->hidden)
             return type;
     return 0;
 }
@@ -363,7 +373,7 @@ typedef struct {
 
 internal b32 takes_all_of(SigNode *type, SigNode *element) {
     for (SigParam *e = element->sig.params; e; e = e->next) {
-        b32 there = Kind_IsRegion(e);
+        b32 there = Kind_IsRegion(e) || e->hidden;
         for (SigParam *p = type ? type->sig.params : 0; p; p = p->next)
             there |= Str8Match(p->name, e->name) && Str8Match(p->of, e->of);
         if (!there)

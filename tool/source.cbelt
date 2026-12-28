@@ -35,3 +35,5 @@ is_pointer : CXType -> b32
 gather : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
 bind_sigs : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
 tells_void : Lint 'r ptr -> SigType 'a ptr -> CXType -> b32
+Path_Of : Lint 'r ptr -> CXCursor -> String8 'r
+Path_IsIn : String8 'a -> String8 'b -> b32

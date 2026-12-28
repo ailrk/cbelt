@@ -16,6 +16,8 @@ SigNode *Kind_FindType(Lint *l, String8 name);
 SigNode *Kind_FindConst(Lint *l, String8 name);
 SigNode *Kind_FindField(Lint *l, String8 owner, String8 name);
 b32 Kind_IsRegion(SigParam *p);
+/* the place-th of those that are given */
+SigParam *Kind_ParamAt(SigNode *type, u32 place);
 /* a number with a meaning: `newtype` */
 b32 Kind_IsNumber(SigNode *type);
 /* does a value of this type point somewhere? void * and functions aside */

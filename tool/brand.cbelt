@@ -13,7 +13,7 @@ is_looked_at : Checker 'r ptr -> CXCursor -> b32
 goes : Checker 'r ptr -> Ty ptr -> Ty ptr -> CXCursor -> String8 'a -> unit
 written_local : Checker 'r ptr -> String8 'a -> CXType -> Ty ptr 'r option
 variable_type : Checker 'r ptr -> CXCursor -> Ty ptr 'r
-field_type : Checker 'r ptr -> Ty ptr -> CXCursor -> Ty ptr 'r
+field_type : Checker 'r ptr -> Ty ptr -> CXCursor -> Brand ptr 'r option -> Ty ptr 'r
 take_field : CXCursor -> CXClientData -> enum CXVisitorResult
 init_value : Checker 'r ptr -> CXCursor -> Ty ptr -> String8 'a -> unit
 look_init_part : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
@@ -63,3 +63,12 @@ order_of : Checker 'r ptr -> Ty ptr 'r -> CXType -> Ty ptr 'r
 kind_at : Checker 'r ptr -> String8 'a -> u32 -> String8 'r
 count_regions : SigNode ptr option -> u32
 takes_two_regions : Checker 'r ptr -> CXCursor -> b32
+tag_test : Checker 'r ptr -> CXCursor -> CXCursor -> TagTest
+look_brand_left : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
+facts_of : Checker 'r ptr -> CXCursor -> b32 -> Fact ptr 'r option -> Fact ptr 'r option
+known_here : Checker 'r ptr -> CXCursor -> Brand ptr 'r option
+forget : Checker 'r ptr -> String8 'a -> unit
+under : Checker 'r ptr -> CXCursor -> b32 -> CXCursor -> Ty ptr 'r
+last_child : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
+leaves : CXCursor -> b32
+forget_given : Checker 'r ptr -> CXCursor -> unit

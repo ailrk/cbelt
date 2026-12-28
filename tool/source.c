@@ -478,6 +478,32 @@ b32 is_pointer(CXType t) {
     return clang_getCanonicalType(t).kind == CXType_Pointer;
 }
 
+/* how c is written, -> and . and & alike: r.packs.lock, for &r->packs.lock */
+String8 Path_Of(Lint *l, CXCursor c) {
+    c = strip(c);
+    enum CXCursorKind k = clang_getCursorKind(c);
+    Children in = children_of(c);
+    if (k == CXCursor_DeclRefExpr)
+        return cx_string(l->arena, clang_getCursorSpelling(c));
+    if (k == CXCursor_UnaryOperator && clang_getCursorUnaryOperatorKind(c) == CXUnaryOperator_AddrOf)
+        return Path_Of(l, in.v[0]);
+    b32 is_index = k == CXCursor_ArraySubscriptExpr && in.count == 2;
+    if ((k != CXCursor_MemberRefExpr && !is_index) || !in.count)
+        return (String8){ 0 };
+    String8 base = Path_Of(l, in.v[0]);
+    String8 part = is_index ? Path_Of(l, in.v[1]) : cx_string(l->arena, clang_getCursorSpelling(c));
+    if (!base.size || !part.size)
+        return (String8){ 0 };
+    return is_index ? Str8F(l->arena, "%.*s[%.*s]", Str8Expand(base), Str8Expand(part))
+                    : Str8Cat3(l->arena, base, Str8Lit("."), part);
+}
+
+b32 Path_IsIn(String8 path, String8 outer) {
+    if (!outer.size || !Str8HasPrefix(path, outer))
+        return b_false;
+    return path.size == outer.size || path.str[outer.size] == '.' || path.str[outer.size] == '[';
+}
+
 /* ---- what is declared ---- */
 
 enum CXChildVisitResult gather(CXCursor c, CXCursor parent, CXClientData data) {

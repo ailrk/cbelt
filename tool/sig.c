@@ -18,6 +18,7 @@ typedef enum {
     Tok_Bar,
     Tok_Plus,
     Tok_Comma,
+    Tok_Question,
     Tok_NotEqual,
     Tok_Bad
 } TokKind;
@@ -60,6 +61,8 @@ internal TokKind one_byte(u8 c) {
         return Tok_Plus;
     case ',':
         return Tok_Comma;
+    case '?':
+        return Tok_Question;
     default:
         return Tok_Bad;
     }
@@ -253,7 +256,8 @@ internal SigParam *parse_params(Parser *p) {
     while (p->kind == Tok_Open && !p->error.size) {
         advance(p);
         b32 makes = p->kind == Tok_Plus;
-        if (makes)
+        b32 hidden = p->kind == Tok_Question;
+        if (makes || hidden)
             advance(p);
         String8 name = take(p, Tok_Var, Str8Lit("a parameter, as 'k"));
         take(p, Tok_Colon, Str8Lit("':' and its kind"));
@@ -261,6 +265,7 @@ internal SigParam *parse_params(Parser *p) {
         take(p, Tok_Close, Str8Lit("')'"));
         last = add_param(p, last, name, of);
         last->makes = makes;
+        last->hidden = hidden;
         if (!first)
             first = last;
     }

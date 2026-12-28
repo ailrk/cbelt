@@ -7,7 +7,8 @@
  *   NAME : TYPE                        a constant's, if there is no `->` in it
  *   unsafe NAME : TYPE [where ...]     the same, but safe code can't call it
  *   kind NAME = NAME (| NAME)*         a closed set of brands; a kind among them is a group
- *   type NAME ('a : KIND)*             what a C type takes; (+'r : region): it only makes things there
+ *   type NAME ('a : KIND)*             what a C type takes; (+'r : region): it only makes things there;
+ *                                      (?'k : KIND): some 'k, that a tag in the struct tells
  *   newtype NAME ('a : KIND)* = NAME   a number with a meaning, a NAME in C
  *   STRUCT.NAME : TYPE under LOCK      only while STRUCT.LOCK is held
  *   OWNER.NAME : TYPE                  a struct's field, or a function's local variable
@@ -68,6 +69,7 @@ struct SigParam {
     String8 name; /* a parameter's with its quote */
     String8 of;   /* its kind */
     b32 makes;    /* +'r */
+    b32 hidden;   /* ?'k: some 'k. Who uses the type doesn't give it: a field tells */
 };
 
 typedef enum {

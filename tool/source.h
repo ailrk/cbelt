@@ -124,6 +124,10 @@ b32 is_int(CXType t);
 b32 same_type(CXType a, CXType b);
 b32 matches(Lint *l, SigType *t, CXType c, b32 top);
 String8 type_said(Arena *arena, CXType c, b32 pointee);
+/* empty: it isn't written in one way only */
+String8 Path_Of(Lint *l, CXCursor c);
+/* is path what `outer` is, or in it: r.packs.lock, of r.packs */
+b32 Path_IsIn(String8 path, String8 outer);
 SigNode *find_sig(Lint *l, String8 name);
 Children children_of(CXCursor c);
 CXCursor strip(CXCursor c);
