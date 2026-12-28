@@ -1,0 +1,9 @@
+// signatures for apart.h and apart.c
+apart_plain : u32 -> unit     // of the header
+apart_long : 'a const ptr
+    -> u32 ->
+    u64
+apart_wrong : u64 -> unit
+apart_static : unit -> u32
+apart_gone : unit -> unit
+apart_no_colon unit -> unit

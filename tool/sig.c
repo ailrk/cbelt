@@ -25,12 +25,12 @@ typedef struct {
     u32 depth;
 } Parser;
 
-//@ val is_ident : u8 -> b32
+//@ is_ident : u8 -> b32
 internal b32 is_ident(u8 c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
 }
 
-//@ val ident_length : String8 'a -> usize -> usize
+//@ ident_length : String8 'a -> usize -> usize
 internal usize ident_length(String8 s, usize from) {
     usize n = from;
     while (n < s.size && is_ident(s.str[n]))
@@ -38,7 +38,7 @@ internal usize ident_length(String8 s, usize from) {
     return n;
 }
 
-//@ val advance : Parser 'r ptr -> unit
+//@ advance : Parser 'r ptr -> unit
 internal void advance(Parser *p) {
     String8 s = Str8Trim(p->rest);
     usize n = 1;
@@ -65,7 +65,7 @@ internal void advance(Parser *p) {
     p->rest = Str8Skip(s, n);
 }
 
-//@ val fail : Parser 'r ptr -> String8 'a -> unit
+//@ fail : Parser 'r ptr -> String8 'a -> unit
 internal void fail(Parser *p, String8 wanted) {
     if (p->error.size)
         return;
@@ -73,12 +73,12 @@ internal void fail(Parser *p, String8 wanted) {
     p->error = Str8F(p->arena, "expected %.*s, found %.*s", Str8Expand(wanted), Str8Expand(got));
 }
 
-//@ val tok_is : Parser 'r ptr -> String8 'a -> b32
+//@ tok_is : Parser 'r ptr -> String8 'a -> b32
 internal b32 tok_is(Parser *p, String8 word) {
     return p->kind == Tok_Ident && Str8Match(p->tok, word);
 }
 
-//@ val make : Parser 'r ptr -> SigTypeKind -> String8 'r -> SigType 'r ptr option -> SigType 'r ptr
+//@ make : Parser 'r ptr -> SigTypeKind -> String8 'r -> SigType 'r ptr option -> SigType 'r ptr
 internal SigType *make(Parser *p, SigTypeKind kind, String8 name, SigType *inner) {
     SigType *t = PushStruct(p->arena, SigType);
     t->kind = kind;
@@ -87,10 +87,10 @@ internal SigType *make(Parser *p, SigTypeKind kind, String8 name, SigType *inner
     return t;
 }
 
-//@ val parse_arrows : Parser 'r ptr -> SigType 'r ptr
+//@ parse_arrows : Parser 'r ptr -> SigType 'r ptr
 internal SigType *parse_arrows(Parser *p);
 
-//@ val parse_type : Parser 'r ptr -> SigType 'r ptr
+//@ parse_type : Parser 'r ptr -> SigType 'r ptr
 internal SigType *parse_type(Parser *p) {
     SigType *t = make(p, SigType_Name, p->tok, 0);
     if (p->kind == Tok_Open) {
@@ -168,11 +168,11 @@ Sig Sig_Parse(Arena *arena, String8 text) {
     Parser parser = { .arena = arena, .rest = text };
     Parser *p = &parser;
     advance(p);
-    if (tok_is(p, Str8Lit("type")))
+    /* a function may be called type: then a ':' follows */
+    if (tok_is(p, Str8Lit("type")) && !Str8HasPrefix(Str8Trim(p->rest), Str8Lit(":"))) {
         sig.kind = Sig_Type;
-    else if (!tok_is(p, Str8Lit("val")))
-        fail(p, Str8Lit("'val' or 'type'"));
-    advance(p);
+        advance(p);
+    }
     if (p->kind != Tok_Ident)
         fail(p, Str8Lit("a name"));
     sig.name = p->tok;

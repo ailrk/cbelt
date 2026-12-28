@@ -3,7 +3,7 @@
 
 /* cbelt's annotations, parsed. No libclang here, and nothing unsafe.
  *
- *   val NAME : TYPE [where ...]
+ *   NAME : TYPE [where ...]            a function's signature
  *   type NAME ...                      (accepted, not used yet)
  *
  *   TYPE    type (-> type)*            the last is the result; `...` may be the last parameter
@@ -47,7 +47,7 @@ typedef struct {
     String8 error; /* empty: it is well formed */
 } Sig;
 
-//@ val Sig_Parse : Arena 'r ptr -> String8 'r -> Sig 'r
+//@ Sig_Parse : Arena 'r ptr -> String8 'r -> Sig 'r
 Sig Sig_Parse(Arena *arena, String8 text); /* without the `//@` */
 
 #endif /* SIG_H */

@@ -13,6 +13,8 @@ compiler builds it, types live in `//@` comments, and without the tools
 - `#define CBELT_UNSAFE` ... `#undef CBELT_UNSAFE` marks code the tools let pass.
 - Normal indexing syntax stays: `s.v[i]`, no accessor function.
 - No refinement types for now.
+- Annotations may stand in `X.cbelt` beside `X.h` or `X.c` in place of comments in
+  the code. `COUNTED` and `CBELT_UNSAFE` stay in the code.
 - `CBELT_UNSAFE` skips bodies, never signatures; safe code calls only
   functions that have a cbelt signature.
 - The linter and the checker are in C, with libclang (`tool/`). What needs no
@@ -46,7 +48,7 @@ on clang 23.1.4 and gcc 16.2.0 at -O2:
   is `{str, size}`, so it would have to swap. In gyt and the lopan projects
   the only positional `(String8){...}` literals found are the `Str8` and
   `Str8Lit` macros; other forms of initialiser were not searched for.
-- The cost in speed has not been measured.
+- In gyt no cost was measurable (see below).
 
 ASan by itself does not see an overrun from one arena object into the next, so
 under ASan cbelt's arenas poison what is not pushed and leave gaps of 16 bytes.
@@ -79,5 +81,30 @@ and locks; regions and callback effects; datatype views and typestate.
 
 1. (done) flake, justfile, `cbelt.h`, the page of rules
 2. (done) The linter: banned operations, unsafe ranges, signatures against C types
-3. Port `gyt_gc.c`, `base_lz.c` and a part of a long-running program
+3. Port `gyt_gc.c` (done, below), `base_lz.c` and a part of a long-running program
 4. The checker
+
+## What porting gyt_gc.c showed (2026-12-27, in `.cache/gyt`)
+
+gyt 6aca700 with cbelt's base in place of its own, then `gyt_gc.c` ported. All
+of gyt's tests pass, with the sanitizers and against git.
+
+- Lint found 227 things in the untouched file: 150 missing signatures (76
+  functions), 69 bare indexes, 8 others. Signatures and `COUNTED` on seven
+  structs left 111. Ported: 0, with 21 unsafe lines of 533 in 6 places:
+  `void *` of thread functions (2), `qsort` (2), `argv` (2).
+- `COUNTED` works for all of gyt, not only the ported file. Four places wrote
+  an element before counting it, and now count first. `v[count++] = x` is fine.
+- Bugs in gyt it brought up: `Str8Lit(c ? "a" : "b")` in `gyt_merge.c` takes
+  the size of a pointer, so the message is cut to 7 bytes; `Min(n, Rng())` in
+  `tests/prop_test.c` calls the function twice and writes past its buffer.
+- An off-by-one planted in a loop of `gyt_gc.c`: the original runs on and exits
+  0, the port traps.
+- Speed: `add`, `gc`, `status` the same. LZ on 16 MB at once compresses about
+  18% slower, bounds checks or not: most of it is the arena giving memory back
+  after a release of over 4 MB, the rest is not explained.
+
+To do because of it: typed thread functions and a typed sort in the library
+would take away four of the six unsafe places. `Min` that evaluates once.
+Whether safe `static` functions need a signature: 19 of the 77 written here
+only repeat the C type, or nearly.

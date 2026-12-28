@@ -14,20 +14,21 @@ Getting it through another header doesn't count.
     ...
     #undef CBELT_UNSAFE
 
-lets what stands between break the rules. Without the `#undef` it lasts to the
-end of that file, never into the file that included it.
+lets what stands between break the rules. A `.c` file may leave out the
+`#undef`: it then lasts to the end. A header may not: the next file's `#define`
+would clash with it.
 
 Unsafe lets a function's body pass, not its signature: safe code calls only
 functions that have one, so an unsafe function still says what it promises.
 
 ## Signatures
 
-    //@ val Repo_ReadCommit : Arena 'r ptr -> Repo ptr -> Hash commit -> Commit 'r
+    //@ Repo_ReadCommit : Arena 'r ptr -> Repo ptr -> Hash commit -> Commit 'r
     Commit Repo_ReadCommit(Arena *arena, Repo *r, Hash id);
 
 It may stand anywhere in a file that includes `<cbelt.h>`, so a function of
-another library can be given one, too. A line of `//@` that doesn't begin with
-`val` or `type` goes on with the one above.
+another library can be given one, too. A line that begins with `->` or `where`, or
+follows one that ends in `->`, goes on with it.
 
 | Written | In C |
 |---|---|
@@ -37,6 +38,12 @@ another library can be given one, too. A line of `//@` that doesn't begin with
 | `(A -> B)` | a pointer to a function |
 | `A -> ... -> B` | variadic |
 | `Hash commit`, `Commit 'r`, `T ptr option`, `where ...` | nothing: these are for the checker |
+
+The same can stand in a file of its own, so that the code has no annotations in
+it: `X.cbelt` beside `X.h` or `X.c`, for the functions of both. There the `//@`
+is left out, and `//` begins a comment. The header needn't include `<cbelt.h>`.
+
+    Repo_ReadCommit : Arena 'r ptr -> Repo ptr -> Hash commit -> Commit 'r
 
 With what is for the checker taken off, it must be exactly the function's C
 type, or lint says so. **What brands, regions, `option` and `where` mean is not
@@ -48,7 +55,7 @@ checked yet.**
 |---|---|
 | `malloc`, `calloc`, `realloc`, `free`, `alloca` | arenas, `ScratchGet` |
 | `p[i]`, `*(p + i)`, `p++` on a bare pointer | `s.v[i]` on a slice, `s.str[i]` on a `String8` |
-| setting `v` and `count`, or `str` and `size`, by hand | `NameMake`, `NameSub`, `Str8Prefix` and the like |
+| setting `v` and `count`, or `str` and `size`, by hand | `NameMake`, `NameSub`, `NamePush`, `Str8Prefix` and the like |
 | `Str8(p, n)`, `Str8Range` | `Str8Lit`, `Str8F`, `Str8Copy`, slicing |
 | casts between pointer types, or of a number to a pointer | a function of the library |
 | `union` | a struct with a tag, for now |

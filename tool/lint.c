@@ -5,6 +5,8 @@
  *
  * Exit code: 0 nothing found, 1 something found, 2 it could not look.
  *
+ * Signatures stand in `//@` comments, or in X.cbelt beside X.h or X.c.
+ *
  * Each file is parsed as a compiler would. What is looked at: the file and
  * all it includes that themselves include cbelt.h. For each cursor:
  * where it lands in the file decides whether it is in unsafe; where it is
@@ -44,9 +46,10 @@ struct SigNode {
     SigNode *next;
     Sig sig;
     String8 text;
-    SourceFile *file;
+    String8 file;
     u32 line, col;
-    b32 bound; /* a declaration was found for it */
+    b32 bound;  /* a declaration was found for it */
+    b32 absent; /* it may be of a function not seen here: X.cbelt is for X.h and X.c */
 };
 
 typedef struct NamedType NamedType;
@@ -74,11 +77,13 @@ typedef struct {
     Arena *all;   /* over all files: what was said already */
     Arena *arena; /* this file's */
     CXTranslationUnit tu;
+    String8 path; /* the file itself, not what it includes */
     SourceFile *files;
     SigNode *sigs;
     NamedType *types;
     DefineNode *defines;
     Seen *seen, *counted;
+    Seen *cbelt_files; /* read for this file */
     u32 found, unsafe_lines, unsafe_ranges;
 } Lint;
 
@@ -119,6 +124,22 @@ internal void report_at(Lint *l, String8 file, u32 line, u32 col, char const *ru
 
 /* ---- files ---- */
 
+/* one name for one file, however it was reached: from here if it is under here */
+internal String8 clean_path(Arena *arena, String8 path) {
+    char *real = realpath(Str8CStr(arena, path), 0);
+    char *here = realpath(".", 0);
+    String8 r = path;
+    if (real && here) {
+        r = Str8Copy(arena, Str8C(real));
+        String8 dir = Str8Cat2(arena, Str8C(here), Str8Lit("/"));
+        if (Str8HasPrefix(r, dir))
+            r = Str8Skip(r, dir.size);
+    }
+    free(real);
+    free(here);
+    return r;
+}
+
 internal SourceFile *file_of(Lint *l, CXFile file) {
     if (!file)
         return 0;
@@ -127,7 +148,7 @@ internal SourceFile *file_of(Lint *l, CXFile file) {
             return f;
     SourceFile *f = PushStruct(l->arena, SourceFile);
     f->file = file;
-    f->name = cx_string(l->arena, clang_getFileName(file));
+    f->name = clean_path(l->arena, cx_string(l->arena, clang_getFileName(file)));
     f->library = Str8Match(Str8PathBase(f->name), Str8Lit("cbelt.h"));
     f->next = l->files;
     l->files = f;
@@ -176,9 +197,9 @@ internal void report(Lint *l, CXCursor c, char const *rule, String8 what) {
 
 /* ---- comments and unsafe ranges: read from the tokens ---- */
 
-internal void add_sig(Lint *l, SourceFile *f, u32 line, u32 col, String8 text) {
+internal SigNode *add_sig(Lint *l, String8 file, u32 line, u32 col, String8 text) {
     SigNode *n = PushStruct(l->arena, SigNode);
-    n->file = f;
+    n->file = file;
     n->line = line;
     n->col = col;
     n->text = text;
@@ -186,7 +207,69 @@ internal void add_sig(Lint *l, SourceFile *f, u32 line, u32 col, String8 text) {
     n->next = l->sigs;
     l->sigs = n;
     if (n->sig.error.size)
-        report_at(l, f->name, line, col, "signature", n->sig.error);
+        report_at(l, file, line, col, "signature", n->sig.error);
+    return n;
+}
+
+/* a line goes on with the one before it if either has the arrow between them */
+internal b32 goes_on(String8 before, String8 text) {
+    return before.size && (Str8HasPrefix(text, Str8Lit("->")) || Str8HasPrefix(text, Str8Lit("where ")) ||
+                           Str8Match(Str8Suffix(before, 2), Str8Lit("->")));
+}
+
+internal String8 read_file(Arena *arena, String8 path, b32 *there) {
+    FILE *f = fopen(Str8CStr(arena, path), "rb");
+    *there = f != 0;
+    String8List parts = { 0 };
+    char buf[4096];
+    size_t n = 0;
+    while (f && (n = fread(buf, 1, sizeof(buf), f)) > 0)
+        Str8ListPush(arena, &parts, Str8Copy(arena, Str8(buf, n)));
+    if (f)
+        fclose(f);
+    return Str8ListJoin(arena, &parts, Str8Lit(""));
+}
+
+/* X.cbelt beside X.h or X.c: the same annotations without `//@`, for who
+ * wants the code without them. `//` begins a comment */
+internal void read_cbelt_file(Lint *l, SourceFile *f) {
+    usize dot = Str8FindByteRev(f->name, '.');
+    if (dot == STR8_NOT_FOUND)
+        return;
+    String8 stem = Str8Prefix(f->name, dot);
+    String8 path = Str8Cat2(l->arena, stem, Str8Lit(".cbelt"));
+    for (Seen *s = l->cbelt_files; s; s = s->next)
+        if (Str8Match(s->text, path))
+            return; /* X.h and X.c have one */
+    b32 there = b_false, has_c = b_false;
+    String8 rest = read_file(l->arena, path, &there);
+    if (!there)
+        return;
+    first_time(l->arena, &l->cbelt_files, path);
+    String8 source = Str8Cat2(l->arena, stem, Str8Lit(".c"));
+    ArenaTemp t = ScratchGet(&l->arena, 1);
+    read_file(t.arena, source, &has_c);
+    ScratchRelease(t);
+    b32 absent = has_c && !Str8Match(source, l->path);
+
+    String8 said = { 0 };
+    u32 said_line = 0;
+    for (u32 line = 1; rest.size; line++) {
+        String8 text = Str8Eat(&rest, '\n');
+        text = Str8Trim(Str8Prefix(text, Str8FindSubstr(text, Str8Lit("//"))));
+        if (!text.size)
+            continue;
+        if (goes_on(said, text)) {
+            said = Str8Cat3(l->arena, said, Str8Lit(" "), text);
+            continue;
+        }
+        if (said.size)
+            add_sig(l, path, said_line, 1, said)->absent = absent;
+        said = text;
+        said_line = line;
+    }
+    if (said.size)
+        add_sig(l, path, said_line, 1, said)->absent = absent;
 }
 
 internal b32 define_is_live(Lint *l, SourceFile *f, u32 line) {
@@ -218,12 +301,11 @@ internal void read_tokens(Lint *l, SourceFile *f) {
             if (!Str8HasPrefix(s, Str8Lit("//@")))
                 continue;
             String8 text = Str8Trim(Str8Skip(s, 3));
-            b32 starts = Str8HasPrefix(text, Str8Lit("val ")) || Str8HasPrefix(text, Str8Lit("type "));
-            if (said.size && !starts && line == said_last + 1) {
+            if (line == said_last + 1 && goes_on(said, text)) {
                 said = Str8Cat3(l->arena, said, Str8Lit(" "), text);
             } else {
                 if (said.size)
-                    add_sig(l, f, said_line, said_col, said);
+                    add_sig(l, f->name, said_line, said_col, said);
                 said = text.size ? text : Str8Lit("?");
                 said_line = line;
                 said_col = col;
@@ -258,8 +340,12 @@ internal void read_tokens(Lint *l, SourceFile *f) {
         }
     }
     if (said.size)
-        add_sig(l, f, said_line, said_col, said);
+        add_sig(l, f->name, said_line, said_col, said);
     clang_disposeTokens(l->tu, toks, count);
+
+    if (open && f->opted && !Str8Match(f->name, l->path))
+        report_at(l, f->name, open->line0, 1, "unsafe-open",
+                  Str8Lit("a header ends what it begins: #undef CBELT_UNSAFE, or the next file's #define clashes"));
 
     if (f->opted && first_time(l->all, &l->counted, f->name)) {
         for (UnsafeRange *r = f->unsafe; r; r = r->next) {
@@ -360,7 +446,12 @@ internal String8 type_said(Arena *arena, CXType c, b32 pointee) {
         return Str8F(arena, "%s%lld", is_signed(c) ? "i" : "u", clang_Type_getSizeOf(c) * 8);
     if (c.kind == CXType_Float || c.kind == CXType_Double)
         return Str8C(c.kind == CXType_Float ? "f32" : "f64");
-    return cx_string(arena, clang_getTypeSpelling(clang_getUnqualifiedType(c)));
+    String8 name = cx_string(arena, clang_getTypeSpelling(clang_getUnqualifiedType(c)));
+    /* uint32_t is u32, size_t u64 */
+    CXType plain = clang_getUnqualifiedType(clang_getCanonicalType(c));
+    if (is_int(plain) && Str8Match(Str8Suffix(name, 2), Str8Lit("_t")))
+        return type_said(arena, plain, pointee);
+    return name;
 }
 
 internal SigNode *find_sig(Lint *l, String8 name) {
@@ -433,27 +524,53 @@ internal b32 is_counted(CXType t) {
     return yes;
 }
 
-internal enum CXVisitorResult look_counted(CXCursor field, CXClientData data) {
-    b32 *yes = data;
-    *yes |= is_counted(clang_getCursorType(field));
-    return *yes ? CXVisit_Break : CXVisit_Continue;
+typedef struct {
+    CXCursor field; /* null: is any of them guarded? */
+    b32 yes;
+} Guard;
+
+/* field: is it a pointer that knows its count, or that count? */
+internal enum CXVisitorResult look_guarded(CXCursor f, CXClientData data) {
+    Guard *g = data;
+    ArenaTemp t = ScratchGet(0, 0);
+    String8 type = cx_string(t.arena, clang_getTypeSpelling(clang_getCursorType(f)));
+    usize at = Str8FindSubstr(type, Str8Lit("counted_by("));
+    if (at != STR8_NOT_FOUND) {
+        String8 rest = Str8Skip(type, at + Str8Lit("counted_by(").size);
+        String8 count = Str8Trim(Str8Eat(&rest, ')'));
+        g->yes |= clang_Cursor_isNull(g->field) || clang_equalCursors(g->field, f) ||
+                  Str8Match(count, cx_string(t.arena, clang_getCursorSpelling(g->field)));
+    }
+    ScratchRelease(t);
+    return g->yes ? CXVisit_Break : CXVisit_Continue;
 }
 
 /* a struct with a pointer that knows its count */
 internal b32 is_slice(CXType t) {
-    b32 yes = b_false;
+    Guard g = { .field = clang_getNullCursor() };
     t = clang_getCanonicalType(t);
     if (t.kind == CXType_Record)
-        clang_Type_visitFields(t, look_counted, &yes);
-    return yes;
+        clang_Type_visitFields(t, look_guarded, &g);
+    return g.yes;
 }
 
-/* s.v or s.count of a slice */
-internal b32 is_slice_field(CXCursor c) {
-    c = strip(c);
-    if (clang_getCursorKind(c) != CXCursor_MemberRefExpr)
+/* a field safe code must not change: s.v, s.count. Other fields of a struct
+ * that has such a pair are free, but not of one cbelt made (an array's cap) */
+internal b32 is_guarded(Lint *l, CXCursor field) {
+    CXCursor record = clang_getCursorSemanticParent(field);
+    CXType t = clang_getCanonicalType(clang_getCursorType(record));
+    if (t.kind != CXType_Record || !is_slice(t))
         return b_false;
-    return is_slice(clang_getCursorType(clang_getCursorSemanticParent(clang_getCursorReferenced(c))));
+    if (spelled_in_library(l, clang_getCursorLocation(field)))
+        return b_true;
+    Guard g = { .field = field };
+    clang_Type_visitFields(t, look_guarded, &g);
+    return g.yes;
+}
+
+internal b32 is_slice_field(Lint *l, CXCursor c) {
+    c = strip(c);
+    return clang_getCursorKind(c) == CXCursor_MemberRefExpr && is_guarded(l, clang_getCursorReferenced(c));
 }
 
 internal b32 is_banned_function(String8 name) {
@@ -477,7 +594,7 @@ internal void check_function_use(Lint *l, CXCursor c, CXCursor fn) {
         report(l, c, "banned-call", Str8F(t.arena, "'%.*s' is not for safe code", Str8Expand(name)));
     else if (!Str8HasPrefix(name, Str8Lit("__builtin_")) && !find_sig(l, name) && !made_by_library(l, fn))
         report(l, c, "no-signature",
-               Str8F(t.arena, "'%.*s' has no signature; from its C type: //@ val %.*s : %.*s", Str8Expand(name),
+               Str8F(t.arena, "'%.*s' has no signature; from its C type: %.*s : %.*s", Str8Expand(name),
                      Str8Expand(name), Str8Expand(type_said(t.arena, clang_getCursorType(fn), b_false))));
     ScratchRelease(t);
 }
@@ -522,14 +639,36 @@ internal void check_implicit(Lint *l, CXCursor c) {
         report(l, c, "pointer-cast", Str8Lit("a void * becomes a pointer to something"));
 }
 
+typedef struct {
+    Lint *l;
+    b32 names, guarded, value; /* fields are named; a guarded one is; something not zero is given */
+} Init;
+
+internal enum CXChildVisitResult look_init(CXCursor c, CXCursor parent, CXClientData data) {
+    Unused(parent);
+    Init *in = data;
+    if (clang_getCursorKind(c) == CXCursor_MemberRef) {
+        in->names = b_true;
+        in->guarded |= is_guarded(in->l, clang_getCursorReferenced(c));
+        return CXChildVisit_Continue;
+    }
+    /* .f = x is one thing with f and x in it */
+    Children parts = children_of(c);
+    if (clang_getCursorKind(c) == CXCursor_UnexposedExpr && parts.count == 2 &&
+        clang_getCursorKind(parts.v[0]) == CXCursor_MemberRef)
+        clang_visitChildren(c, look_init, in);
+    else if (!is_zero(c))
+        in->value = b_true;
+    return CXChildVisit_Continue;
+}
+
+/* { 0 } is an empty slice; { .r = r } leaves the slice in it empty */
 internal void check_init(Lint *l, CXCursor c) {
     if (!is_slice(clang_getCursorType(c)))
         return;
-    Children in = children_of(c);
-    b32 zero = in.count <= ArrayCount(in.v);
-    for (u32 i = 0; i < in.count && zero; i++)
-        zero = clang_getCursorKind(in.v[i]) == CXCursor_MemberRef || is_zero(in.v[i]);
-    if (!zero)
+    Init in = { .l = l };
+    clang_visitChildren(c, look_init, &in);
+    if (in.value && (in.guarded || !in.names))
         report(l, c, "forged-slice", Str8Lit("a slice or string put together by hand; its count may be wrong"));
 }
 
@@ -552,7 +691,7 @@ internal void check_operator(Lint *l, CXCursor c, enum CXCursorKind kind) {
     /* p - q is a number, and harmless */
     if (steps && is_pointer(clang_getCursorType(c)))
         report(l, c, "pointer-arithmetic", Str8Lit("arithmetic on a pointer; use a slice"));
-    else if (changes && is_slice_field(in.v[0]))
+    else if (changes && is_slice_field(l, in.v[0]))
         report(l, c, "forged-slice", Str8Lit("a field of a slice or string changed by hand; its count may be wrong"));
 }
 
@@ -600,14 +739,14 @@ internal enum CXChildVisitResult bind_sigs(CXCursor c, CXCursor parent, CXClient
             continue;
         n->bound = b_true;
         if (!n->sig.error.size && !matches(l, n->sig.type, type, b_true))
-            report_at(l, n->file->name, n->line, n->col, "signature",
+            report_at(l, n->file, n->line, n->col, "signature",
                       Str8F(t.arena, "not the C type of '%.*s', which is: %.*s", Str8Expand(name),
                             Str8Expand(type_said(t.arena, type, b_false))));
         SigNode *first = find_sig(l, name);
         if (first != n && !Str8Match(first->text, n->text))
-            report_at(l, first->file->name, first->line, first->col, "signature",
-                      Str8F(t.arena, "'%.*s' has another signature at %.*s:%u", Str8Expand(name),
-                            Str8Expand(n->file->name), n->line));
+            report_at(l, first->file, first->line, first->col, "signature",
+                      Str8F(t.arena, "'%.*s' has another signature at %.*s:%u", Str8Expand(name), Str8Expand(n->file),
+                            n->line));
     }
     ScratchRelease(t);
     return CXChildVisit_Continue;
@@ -677,6 +816,7 @@ internal enum CXChildVisitResult check(CXCursor c, CXCursor parent, CXClientData
 
 /* false: it could not be parsed */
 internal b32 lint_file(Lint *l, CXIndex index, char const *path, char const *const *args, int nargs) {
+    l->path = clean_path(l->arena, Str8C(path));
     unsigned options = CXTranslationUnit_DetailedPreprocessingRecord;
     enum CXErrorCode err = clang_parseTranslationUnit2(index, path, args, nargs, 0, 0, options, &l->tu);
     if (err != CXError_Success) {
@@ -699,13 +839,15 @@ internal b32 lint_file(Lint *l, CXIndex index, char const *path, char const *con
         SourceFile *main_file = file_of(l, clang_getFile(l->tu, path));
         if (main_file && !main_file->opted)
             fprintf(stderr, "cbelt: %s does not include cbelt.h itself: not looked at\n", path);
-        for (SourceFile *f = l->files; f; f = f->next)
+        for (SourceFile *f = l->files; f; f = f->next) {
             if (f->opted || f->library)
                 read_tokens(l, f);
+            read_cbelt_file(l, f);
+        }
         clang_visitChildren(root, bind_sigs, l);
         for (SigNode *n = l->sigs; n; n = n->next)
-            if (n->sig.kind == Sig_Val && !n->bound && !n->sig.error.size)
-                report_at(l, n->file->name, n->line, n->col, "signature", Str8Lit("no function of that name here"));
+            if (n->sig.kind == Sig_Val && !n->bound && !n->absent && !n->sig.error.size)
+                report_at(l, n->file, n->line, n->col, "signature", Str8Lit("no function of that name here"));
         clang_visitChildren(root, check, l);
     }
     clang_disposeTranslationUnit(l->tu);

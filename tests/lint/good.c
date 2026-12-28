@@ -3,7 +3,7 @@
 
 CBELT_SLICE(U64Slice, u64);
 
-//@ val sum : U64Slice 'r -> u64
+//@ sum : U64Slice 'r -> u64
 internal u64 sum(U64Slice s) {
     u64 t = 0;
     for (usize i = 0; i < s.count; i++)

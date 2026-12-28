@@ -10,10 +10,11 @@
  *
  *   types     u8 ... f64, usize, b32
  *   slices    CBELT_SLICE: a pointer that knows its count
+ *   arrays    CBELT_ARRAY: a slice that grows, on an arena
  *   arenas    all memory; scoped scratch for what is temporary
  *   strings   String8: bytes with their length, never NUL-terminated
  *
- * The `//@ val` lines are cbelt's types (docs/rules.md). A function without
+ * The `//@` lines are cbelt's types (docs/rules.md). A function without
  * one can't be called from safe code: the raw pushes, Str8C, Str8Range.
  *
  * Short names that may clash with other libraries (Min, Assert, internal)
@@ -53,9 +54,9 @@ typedef i32 b32;
 /* Ends the program with a message. The hook, if set, is called first: it
  * may clean up, or leave by itself (exit, longjmp). */
 typedef void CbeltDieHook(char const *msg);
-//@ val CbeltSetDieHook : CbeltDieHook ptr -> unit
+//@ CbeltSetDieHook : CbeltDieHook ptr -> unit
 void CbeltSetDieHook(CbeltDieHook *hook);
-//@ val CbeltDie : char const ptr -> unit
+//@ CbeltDie : char const ptr -> unit
 _Noreturn void CbeltDie(char const *msg);
 
 /* ---- arenas ----
@@ -82,9 +83,9 @@ typedef struct {
     usize pos;
 } ArenaTemp;
 
-//@ val ArenaAlloc : usize -> Arena 'r ptr
+//@ ArenaAlloc : usize -> Arena 'r ptr
 Arena *ArenaAlloc(usize cap);
-//@ val ArenaRelease : Arena 'r ptr -> unit
+//@ ArenaRelease : Arena 'r ptr -> unit
 void ArenaRelease(Arena *arena);
 void *ArenaPushAligned(Arena *arena, usize size, usize align); /* not zeroed; align: a power of two */
 void *ArenaPush(Arena *arena, usize size);                     /* 8-aligned, not zeroed */
@@ -95,22 +96,22 @@ void *ArenaPushPacked(Arena *arena, usize size, usize align);
 void *ArenaPushCount(Arena *arena, usize elem, usize count, usize align);
 void *ArenaPushCountZero(Arena *arena, usize elem, usize count, usize align);
 void ArenaPopTo(Arena *arena, usize pos);
-//@ val ArenaClear : Arena 'r ptr -> unit
+//@ ArenaClear : Arena 'r ptr -> unit
 void ArenaClear(Arena *arena);
-//@ val ArenaPos : Arena 'r ptr -> usize
+//@ ArenaPos : Arena 'r ptr -> usize
 usize ArenaPos(Arena *arena);
 
-//@ val ArenaTempBegin : Arena 'r ptr -> ArenaTemp 'r
+//@ ArenaTempBegin : Arena 'r ptr -> ArenaTemp 'r
 ArenaTemp ArenaTempBegin(Arena *arena);
-//@ val ArenaTempEnd : ArenaTemp 'r -> unit
+//@ ArenaTempEnd : ArenaTemp 'r -> unit
 void ArenaTempEnd(ArenaTemp temp);
 
 /* per-thread scratch arenas; pass the arenas you return results on as
  * `conflict`, so scratch is none of them */
-//@ val ScratchGet : Arena 'c ptr ptr -> u32 -> ArenaTemp 's
+//@ ScratchGet : Arena 'c ptr ptr -> u32 -> ArenaTemp 's
 ArenaTemp ScratchGet(Arena **conflict, u32 count);
 #define ScratchRelease(s) ArenaTempEnd(s)
-//@ val ScratchThreadFree : unit -> unit
+//@ ScratchThreadFree : unit -> unit
 void ScratchThreadFree(void); /* before a worker thread exits */
 
 #define PushArray(a, T, n)       ((T *)ArenaPushCountZero((a), sizeof(T), (n), _Alignof(T)))
@@ -135,6 +136,35 @@ void ScratchThreadFree(void); /* before a worker thread exits */
         hi = hi < s.count ? hi : s.count;                                                                              \
         lo = lo < hi ? lo : hi;                                                                                        \
         return (Name){ .count = hi - lo, .v = s.v ? s.v + lo : s.v };                                                  \
+    }                                                                                                                  \
+    _Static_assert(1, "")
+
+/* ---- arrays that grow ----
+ *     CBELT_ARRAY(HashArray, HashSlice, Hash);      // after its slice
+ *     HashArray a = { 0 };
+ *     HashArrayPush(arena, &a, h);                  // a.v[i] as in a slice
+ *     HashSlice s = HashArrayView(a);               // what it holds now
+ * Growing copies to a place twice as big; a view from before still shows the
+ * old place. */
+#define CBELT_ARRAY(Name, Slice, T)                                                                                    \
+    typedef struct {                                                                                                   \
+        usize count, cap;                                                                                              \
+        T *v COUNTED(count);                                                                                           \
+    } Name;                                                                                                            \
+    __attribute__((unused)) static inline void Name##Push(Arena *arena, Name *a, T x) {                                \
+        if (a->count == a->cap) {                                                                                      \
+            usize cap = a->cap ? a->cap * 2 : 16;                                                                      \
+            T *v = PushArrayNoZero(arena, T, cap);                                                                     \
+            if (a->count)                                                                                              \
+                __builtin_memcpy(v, a->v, a->count * sizeof(T));                                                       \
+            a->v = v;                                                                                                  \
+            a->cap = cap;                                                                                              \
+        }                                                                                                              \
+        a->count++;                                                                                                    \
+        a->v[a->count - 1] = x;                                                                                        \
+    }                                                                                                                  \
+    __attribute__((unused)) static inline Slice Name##View(Name a) {                                                   \
+        return (Slice){ .count = a.count, .v = a.v };                                                                  \
     }                                                                                                                  \
     _Static_assert(1, "")
 
@@ -167,71 +197,71 @@ String8 Str8C(char const *cstr);
 String8 Str8Range(u8 *first, u8 *opl);
 
 /* slicing: always cut to what there is */
-//@ val Str8Prefix : String8 'a -> usize -> String8 'a
+//@ Str8Prefix : String8 'a -> usize -> String8 'a
 String8 Str8Prefix(String8 s, usize n);
-//@ val Str8Suffix : String8 'a -> usize -> String8 'a
+//@ Str8Suffix : String8 'a -> usize -> String8 'a
 String8 Str8Suffix(String8 s, usize n);
-//@ val Str8Skip : String8 'a -> usize -> String8 'a
+//@ Str8Skip : String8 'a -> usize -> String8 'a
 String8 Str8Skip(String8 s, usize n);
-//@ val Str8Chop : String8 'a -> usize -> String8 'a
+//@ Str8Chop : String8 'a -> usize -> String8 'a
 String8 Str8Chop(String8 s, usize n);
-//@ val Str8Substr : String8 'a -> usize -> usize -> String8 'a
+//@ Str8Substr : String8 'a -> usize -> usize -> String8 'a
 String8 Str8Substr(String8 s, usize lo, usize hi);
-//@ val Str8Trim : String8 'a -> String8 'a
+//@ Str8Trim : String8 'a -> String8 'a
 String8 Str8Trim(String8 s);
 
 /* searching, comparing */
-//@ val Str8FindByte : String8 'a -> u8 -> usize
+//@ Str8FindByte : String8 'a -> u8 -> usize
 usize Str8FindByte(String8 s, u8 byte);
-//@ val Str8FindByteRev : String8 'a -> u8 -> usize
+//@ Str8FindByteRev : String8 'a -> u8 -> usize
 usize Str8FindByteRev(String8 s, u8 byte);
-//@ val Str8FindSubstr : String8 'a -> String8 'b -> usize
+//@ Str8FindSubstr : String8 'a -> String8 'b -> usize
 usize Str8FindSubstr(String8 hay, String8 needle);
-//@ val Str8Match : String8 'a -> String8 'b -> b32
+//@ Str8Match : String8 'a -> String8 'b -> b32
 b32 Str8Match(String8 a, String8 b);
-//@ val Str8HasPrefix : String8 'a -> String8 'b -> b32
+//@ Str8HasPrefix : String8 'a -> String8 'b -> b32
 b32 Str8HasPrefix(String8 s, String8 prefix);
-//@ val Str8Cmp : String8 'a -> String8 'b -> i32
+//@ Str8Cmp : String8 'a -> String8 'b -> i32
 i32 Str8Cmp(String8 a, String8 b); /* bytewise, shorter first on tie */
-//@ val Str8Hash : String8 'a -> u64
+//@ Str8Hash : String8 'a -> u64
 u64 Str8Hash(String8 s); /* for tables in memory only: not the same on every machine */
 
 /* pops up to (not including) `sep` from *s, and the sep */
-//@ val Str8Eat : String8 'a ptr -> u8 -> String8 'a
+//@ Str8Eat : String8 'a ptr -> u8 -> String8 'a
 String8 Str8Eat(String8 *s, u8 sep);
 
 /* building. What is made has a NUL after it, not counted */
-//@ val Str8ListPush : Arena 'r ptr -> String8List 'r ptr -> String8 'r -> unit
+//@ Str8ListPush : Arena 'r ptr -> String8List 'r ptr -> String8 'r -> unit
 void Str8ListPush(Arena *arena, String8List *list, String8 str);
-//@ val Str8ListPushF : Arena 'r ptr -> String8List 'r ptr -> char const ptr -> ... -> unit
+//@ Str8ListPushF : Arena 'r ptr -> String8List 'r ptr -> char const ptr -> ... -> unit
 void Str8ListPushF(Arena *arena, String8List *list, char const *fmt, ...) __attribute__((format(printf, 3, 4)));
-//@ val Str8ListJoin : Arena 'r ptr -> String8List 'a ptr -> String8 'b -> String8 'r
+//@ Str8ListJoin : Arena 'r ptr -> String8List 'a ptr -> String8 'b -> String8 'r
 String8 Str8ListJoin(Arena *arena, String8List *list, String8 sep);
-//@ val Str8Cat2 : Arena 'r ptr -> String8 'a -> String8 'b -> String8 'r
+//@ Str8Cat2 : Arena 'r ptr -> String8 'a -> String8 'b -> String8 'r
 String8 Str8Cat2(Arena *arena, String8 a, String8 b);
-//@ val Str8Cat3 : Arena 'r ptr -> String8 'a -> String8 'b -> String8 'c -> String8 'r
+//@ Str8Cat3 : Arena 'r ptr -> String8 'a -> String8 'b -> String8 'c -> String8 'r
 String8 Str8Cat3(Arena *arena, String8 a, String8 b, String8 c);
-//@ val Str8Copy : Arena 'r ptr -> String8 'a -> String8 'r
+//@ Str8Copy : Arena 'r ptr -> String8 'a -> String8 'r
 String8 Str8Copy(Arena *arena, String8 s);
-//@ val Str8F : Arena 'r ptr -> char const ptr -> ... -> String8 'r
+//@ Str8F : Arena 'r ptr -> char const ptr -> ... -> String8 'r
 String8 Str8F(Arena *arena, char const *fmt, ...) __attribute__((format(printf, 2, 3)));
-//@ val Str8CStr : Arena 'r ptr -> String8 'a -> char ptr
+//@ Str8CStr : Arena 'r ptr -> String8 'a -> char ptr
 char *Str8CStr(Arena *arena, String8 s);
 
 /* paths, always with '/' */
-//@ val Str8PathJoin : Arena 'r ptr -> String8 'a -> String8 'b -> String8 'r
+//@ Str8PathJoin : Arena 'r ptr -> String8 'a -> String8 'b -> String8 'r
 String8 Str8PathJoin(Arena *arena, String8 a, String8 b);
-//@ val Str8PathDir : String8 'a -> String8 'a
+//@ Str8PathDir : String8 'a -> String8 'a
 String8 Str8PathDir(String8 path); /* "" if no slash */
-//@ val Str8PathBase : String8 'a -> String8 'a
+//@ Str8PathBase : String8 'a -> String8 'a
 String8 Str8PathBase(String8 path); /* what follows the last slash; all of it if none */
 
 /* numbers: read up to the first byte that is no digit; too big wraps */
-//@ val Str8ToU64 : String8 'a -> u32 -> u64
+//@ Str8ToU64 : String8 'a -> u32 -> u64
 u64 Str8ToU64(String8 s, u32 base);
-//@ val Str8ToI64 : String8 'a -> i64
+//@ Str8ToI64 : String8 'a -> i64
 i64 Str8ToI64(String8 s);
-//@ val Str8IsHex : String8 'a -> b32
+//@ Str8IsHex : String8 'a -> b32
 b32 Str8IsHex(String8 s); /* lowercase, not empty */
 
 #endif /* CBELT_H */

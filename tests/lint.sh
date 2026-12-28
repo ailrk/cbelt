@@ -16,6 +16,13 @@ got=$("$cbelt" lint bad.c -- $args | grep -E '^bad\.c:' | sed -E 's/^bad\.c:([0-
 if ! diff <(sort -n <<<"$want") <(sort -n <<<"$got"); then echo "bad.c: < wanted, > got"; fail=1; fi
 "$cbelt" lint bad.c -- $args >/dev/null; [ $? = 1 ] || { echo "bad.c: exit code"; fail=1; }
 
+"$cbelt" lint bad.c -- $args | grep -q "^other\.h:10:.*\[unsafe-open\]$" || { echo "other.h: left open, not said"; fail=1; }
+# signatures in apart.cbelt: the wrong one, the one of nothing, and the one that is missing
+got=$("$cbelt" lint apart.c -- $args | sed -nE 's/^([a-z.]+:[0-9]+):.*\[([a-z-]+)\]$/\1 \2/p' | sort)
+want_apart=$(printf 'apart.c:11 no-signature\napart.cbelt:6 signature\napart.cbelt:8 signature\napart.cbelt:9 signature')
+[ "$got" = "$want_apart" ] || { echo "apart.c: got: $got"; fail=1; }
+# who only includes apart.h is not told of what only apart.c has
+"$cbelt" lint apart_user.c -- $args | grep -qE '^apart.cbelt:[78]:' && { echo "apart_user.c: told of apart.c's"; fail=1; }
 "$cbelt" lint good.c -- $args || { echo "good.c: something found"; fail=1; }
 "$cbelt" lint not_opted.c -- $args 2>&1 | grep -q 'not looked at' || { echo "not_opted.c: not said"; fail=1; }
 "$cbelt" lint missing.c -- $args >/dev/null 2>&1; [ $? = 2 ] || { echo "missing.c: exit code"; fail=1; }

@@ -9,38 +9,40 @@
 
 CBELT_SLICE(U32Slice, u32);
 typedef struct { u8 b[32]; } Hash;
+CBELT_ARRAY(U32Array, U32Slice, u32);
+typedef struct { u32 other; u32 n; u32 *v COUNTED(n); } Mixed;
 
-//@ val takes_hash : Hash commit -> u32 ptr -> unit
+//@ takes_hash : Hash commit -> u32 ptr -> unit
 void takes_hash(Hash h, u32 *p);
 // next line, expect: signature
-//@ val wrong_count : u32 -> unit
+//@ wrong_count : u32 -> unit
 void wrong_count(u32 a, u32 b);
 // next line, expect: signature
-//@ val wrong_type : u32 -> u64
+//@ wrong_type : u32 -> u64
 u32 wrong_type(u32 a);
 // next line, expect: signature
-//@ val wrong_const : char ptr -> unit
+//@ wrong_const : char ptr -> unit
 void wrong_const(char const *s);
 // next line, expect: signature
-//@ val wrong_syntax : u32 ->
+//@ wrong_syntax : u32 ->
 void wrong_syntax(u32 a);
 // next line, expect: signature
-//@ val nobody : u32 -> unit
+//@ nobody : u32 -> unit
 // next line, expect: signature
 //@     where 1 = 1
-//@ val twice : u32 'a -> unit
+//@ twice : u32 'a -> unit
 void twice(u32 a);
 // next line, expect: signature
-//@ val twice : u32 'b -> unit
+//@ twice : u32 'b -> unit
 void twice(u32 a);
-//@ val over_lines : u32
+//@ over_lines : u32
 //@     -> u64 const ptr
 //@     -> ('a ptr -> unit)
 //@     -> 'a ptr -> unit where 'a != scratch
 void over_lines(u32 a, u64 const *b, void (*f)(void *), void *c);
 void unsigned_fn(u32 a);
 
-//@ val indexing : Arena 'r ptr -> u32 ptr -> U32Slice 'r -> usize -> u32
+//@ indexing : Arena 'r ptr -> u32 ptr -> U32Slice 'r -> usize -> u32
 u32 indexing(Arena *arena, u32 *p, U32Slice s, usize i) {
     u32 fixed[4] = { 0 };
     u32 x = p[i];              // expect: bare-index
@@ -63,7 +65,7 @@ u32 indexing(Arena *arena, u32 *p, U32Slice s, usize i) {
     return x + arr[0];         // expect: bare-index
 }
 
-//@ val calls : Arena 'r ptr -> unit
+//@ calls : Arena 'r ptr -> unit
 void calls(Arena *arena) {
     void *m = malloc(4);       // expect: banned-call
     void (*f)(void *) = free;  // expect: banned-call
@@ -88,7 +90,7 @@ end:
     return;
 }
 
-//@ val forging : U32Slice 'r ptr -> u32 ptr -> usize ptr ptr -> unit
+//@ forging : U32Slice 'r ptr -> u32 ptr -> usize ptr ptr -> unit
 void forging(U32Slice *s, u32 *p, usize **out) {
     U32Slice zero = { 0 };
     U32Slice a = { .count = 9, .v = p }; // expect: forged-slice
@@ -99,6 +101,13 @@ void forging(U32Slice *s, u32 *p, usize **out) {
     *out = &s->count;          // expect: forged-slice
     *s = zero;
     String8 str = Str8(p, 4);  // expect: forged-slice
+    U32Array grown = { 0 };
+    grown.cap = 99;            // expect: forged-slice
+    Mixed mix = { .other = 1 };
+    mix.other = 2;
+    mix.n = 2;                 // expect: forged-slice
+    mix = (Mixed){ .n = 3 };   // expect: forged-slice
+    Unused(grown); Unused(mix);
     union { u32 a; f32 b; } u; // expect: union
     u.a = 1;
     Unused(a); Unused(b); Unused(str); Unused(u);
@@ -106,7 +115,7 @@ void forging(U32Slice *s, u32 *p, usize **out) {
 
 #define DEREF(p) ((p)[1])
 #define CBELT_UNSAFE "for a while"
-//@ val in_unsafe : u32 ptr -> u32
+//@ in_unsafe : u32 ptr -> u32
 u32 in_unsafe(u32 *p) {
     return p[1] + DEREF(p);
 }
@@ -116,7 +125,7 @@ u32 in_unsafe(u32 *p) {
 #endif
 /* #define CBELT_UNSAFE "in a comment" */
 
-//@ val after_unsafe : u32 ptr -> u32
+//@ after_unsafe : u32 ptr -> u32
 u32 after_unsafe(u32 *p) {
     u32 x = DEREF(p);          // expect: bare-index
 #define CBELT_UNSAFE "inside a function"

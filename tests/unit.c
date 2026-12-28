@@ -21,6 +21,7 @@ global u32 g_run, g_failed;
     } while (0)
 
 CBELT_SLICE(U32Slice, u32);
+CBELT_ARRAY(U32Array, U32Slice, u32);
 
 global volatile u64 g_sink;
 
@@ -154,6 +155,15 @@ internal void test_slice(void) {
     Check(U32SliceSub(s, 3, 99).count == 2);
     Check(U32SliceSub(s, 4, 2).count == 0);
     Check(U32SliceSub((U32Slice){ 0 }, 0, 9).count == 0);
+    U32Array g = { 0 };
+    Check(U32ArrayView(g).count == 0);
+    for (u32 i = 0; i < 1000; i++)
+        U32ArrayPush(a, &g, i);
+    U32Slice all = U32ArrayView(g);
+    b32 right = all.count == 1000;
+    for (usize i = 0; i < all.count; i++)
+        right &= all.v[i] == i;
+    Check(right);
     ArenaRelease(a);
 }
 
