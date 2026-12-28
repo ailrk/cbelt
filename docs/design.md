@@ -1,7 +1,7 @@
 # cbelt: design
 
 Status, 2026-12-27: library, linter and checker are built, and tried on eight files
-of gyt. What the rules are is in `rules.md`; here is why, and what isn't there.
+of gyt and one of lopan. What the rules are is in `rules.md`; here is why, and what isn't there.
 
 cbelt is a base library, a linter and an ML-style type checker for a disciplined
 dialect of C. A project that uses it is still an ordinary C project: any compiler
@@ -85,8 +85,8 @@ Windows and wasm. gyt has its own of what it needs.
 
 ## Next
 
-1. More of gyt: the commands, on top of what is done. Then a part of a
-   long-running program, where arenas and locks live longer than one command.
+1. Arenas that end, and structs that own one (see lopan, below). Then more of
+   lopan and gyt.
 2. Signatures or wrappers for libc: safe code can't print yet.
 3. Datatype views and typestate, if a mistake we have seen asks for them.
 
@@ -249,4 +249,39 @@ doesn't say of what it is a stack, so a worker that pops something else is not s
 
 Found in the port, by gyt's tests and not by cbelt: `Min(n, body_avail(c))` called
 it twice. cbelt's `Min` now evaluates once.
+
+## lopan (2026-12-27)
+
+0.9.0 (40d2fe7) in `.cache/lopan`, on Linux: cbelt's arenas and strings in place of
+its own, its index's tables counted, and one file ported, `lopan_group.c`. Its whole
+suite passes, the output is the same to the byte, and a scan takes as long.
+
+What cbelt's base found, by the gaps it leaves between things under AddressSanitizer:
+
+- `watch_dirs` has room for a directory per file and 34 more, and writes each on the
+  way down to a file. Twelve files, each twelve deep: room for 46, 145 written, and
+  13 of them then overwritten. lopan's own sanitizer build says nothing.
+- The view keeps a file's text and colours where the project keeps them. When a
+  source sends its whole index again, that arena is cleared and used again before the
+  view copies them. In lopan's tests the old bytes were still there each time.
+
+Neither is mended in lopan. What growing in place costs: some ten places push one
+thing after another and take them for an array; each had to say so (`ArenaPushPacked`).
+
+The checker, on all 47 files as they are: nothing wrong with its scratch arenas, and
+that is so. Each of the 110 releases taken out, then written twice: all noticed.
+
+**Numbers.** lopan's numbers are all `u32`: nodes, the strings of ids, members of a
+group. `newtype` told them apart, but not where they are used most, as an index. So
+a table now says what it is indexed by: `Index.nodes : Node 'r ptr 'r by Ix node`.
+Seven mix-ups were planted in `lopan_group.c`: clang saw none, cbelt six. The seventh
+swaps two counters. Both begin at a constant, and so mean nothing yet.
+
+**What is missing: arenas that end.** gyt's live as long as the program, and
+`ArenaAlloc` says `static`. lopan gives back some forty. With `own` in the signatures
+of `ArenaAlloc` and `ArenaRelease`, a leak and a use after the end were found in small
+examples where the arena is a local variable. An arena in a struct (`Out`, `Index`),
+which is most of lopan's, can't be followed: 193 findings, of which I found none to be
+a leak. It needs a struct that owns what is in it. Until then the second mistake above
+is for AddressSanitizer to find, and not for lint.
 
