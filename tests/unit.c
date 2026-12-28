@@ -273,6 +273,9 @@ internal void test_bytes(void) {
     CutCounted(small.numbers, small.few, 9);
     CutCounted(small.numbers, small.few, 2);
     Check(small.few == 2);
+    U32Slice copied = U32SliceCopy(a, slice);
+    Check(copied.count == slice.count && copied.v != slice.v && copied.v[99] == slice.v[99]);
+    Check(U32SliceCopy(a, (U32Slice){ 0 }).count == 0);
     U32SliceMove(slice, 1, 0, 99);
     Check(slice.v[1] == 0 && slice.v[99] == 98);
     u32 fixed[3] = { 3, 1, 2 };

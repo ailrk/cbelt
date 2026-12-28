@@ -112,6 +112,7 @@ void ScratchThreadFree(void); /* before a worker thread exits */
  *     CBELT_SLICE(HashSlice, Hash);
  *     HashSlice ids = HashSliceMake(arena, n);      // zeroed
  *     for (usize i = 0; i < ids.count; i++) ... ids.v[i] ...
+ *     HashSlice mine = HashSliceCopy(arena, ids);
  *     HashSliceMove(ids, 1, 0, n - 1);             // memmove, by elements
  *     HashSliceSort(ids, by_bytes);                 // CbeltOrder
  *     HashSlice some = HashSliceSub(ids, lo, hi);   // [lo, hi), cut to what there is
@@ -132,6 +133,12 @@ void ScratchThreadFree(void); /* before a worker thread exits */
         hi = hi < s.count ? hi : s.count;                                                                              \
         lo = lo < hi ? lo : hi;                                                                                        \
         return (Name){ .count = hi - lo, .v = s.v ? s.v + lo : s.v };                                                  \
+    }                                                                                                                  \
+    __attribute__((unused)) static inline Name Name##Copy(Arena *arena, Name s) {                                      \
+        Name to = { .count = s.count, .v = PushArrayNoZero(arena, T, s.count) };                                       \
+        if (s.count)                                                                                                   \
+            __builtin_memcpy(to.v, s.v, s.count * sizeof(T));                                                          \
+        return to;                                                                                                     \
     }                                                                                                                  \
     /* n elements from `from` on go to `to` on; they may overlap */                                                    \
     __attribute__((unused)) static inline void Name##Move(Name s, usize to, usize from, usize n) {                     \
