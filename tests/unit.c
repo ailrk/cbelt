@@ -121,7 +121,7 @@ internal void test_arena(void) {
 
     ArenaTemp t = ArenaTempBegin(a);
     u8 *big = PushArrayNoZero(a, u8, MB(16));
-    MemSet(big, 0xff, MB(16));
+    memset(big, 0xff, MB(16));
     ArenaTempEnd(t);
     Check(ArenaPos(a) == t.pos);
     big = PushArray(a, u8, MB(16)); /* zeroed though it was used and given back */
@@ -221,7 +221,7 @@ internal u32 next_number(void) {
 }
 
 internal void test_once(void) {
-    u32 fixed[MaxConst(2, 3)] = { 0 };
+    u32 fixed[3] = { 0 };
     Check(ArrayCount(fixed) == 3);
     Check(Min(next_number(), 5u) == 1 && next_number() == 2);
     Check(Clamp(1u, next_number(), 9u) == 3 && next_number() == 4);
@@ -519,7 +519,7 @@ internal void arenas_are_zeroed(void) {
         } else if (what == 16) {
             mark[i] = ArenaTempBegin(a[i]);
         } else if (what == 15) {
-            MemSet(ArenaPushPackedNoZero(a[i], n, 1), 0xAA, n);
+            memset(ArenaPushPackedNoZero(a[i], n, 1), 0xAA, n);
         } else if (what == 14) {
             u64 *p = PushStruct(a[i], u64);
             wrong += *p != 0;
@@ -527,7 +527,7 @@ internal void arenas_are_zeroed(void) {
         } else {
             u8 *p = what % 3 == 0 ? PushArray(a[i], u8, n) : what % 3 == 1 ? ArenaPush(a[i], n) : Str8Make(a[i], n).str;
             wrong += !all_are(p, n, 0);
-            MemSet(p, 0xAA, n);
+            memset(p, 0xAA, n);
         }
     }
     Check(wrong == 0);
@@ -546,7 +546,7 @@ internal void *arenas_of_a_thread(void *arg) {
         usize n = 1 + junk_random(&state, 3000);
         u8 *p = PushArray(a, u8, n);
         wrong += !all_are(p, n, 0);
-        MemSet(p, mine, n);
+        memset(p, mine, n);
         ArenaTemp t = ScratchGet(0, 0);
         wrong += *PushStruct(t.arena, u64) != 0;
         ScratchRelease(t);

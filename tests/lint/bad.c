@@ -106,7 +106,7 @@ void calls(Arena *arena) {
     p = (u32 *)m;              // expect: pointer-cast
     p = (u32 *)(usize)4;       // expect: pointer-cast
     p = 0;
-    p = null;
+    p = NULL;
     p = (u32 *)0;
     u32 const *c = p;
     p = (u32 *)c;              // expect: pointer-cast

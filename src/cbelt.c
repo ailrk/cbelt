@@ -26,6 +26,10 @@
 #define ARENA_GAP      0
 #endif
 
+#define AlignUpPow2(x, p) (((x) + ((p) - 1)) & ~((usize)(p) - 1))
+#define IsPow2(x)         ((x) != 0 && ((x) & ((x) - 1)) == 0)
+#define Unlikely(x)       __builtin_expect(!!(x), 0)
+
 /* ---- ending ---- */
 
 global CbeltDieHook *g_die_hook;
@@ -382,7 +386,7 @@ b32 Str8HasPrefix(String8 s, String8 prefix) {
 
 i32 Str8Cmp(String8 a, String8 b) {
     usize n = Min(a.size, b.size);
-    i32 c = n ? MemCmp(a.str, b.str, n) : 0;
+    i32 c = n ? memcmp(a.str, b.str, n) : 0;
     if (c)
         return c;
     return (a.size > b.size) - (a.size < b.size);
@@ -590,7 +594,7 @@ internal void need(String8 s, usize at, usize n) {
 void Str8Put(String8 to, usize at, String8 from) {
     need(to, at, from.size);
     if (from.size)
-        MemMove(to.str + at, from.str, from.size);
+        memmove(to.str + at, from.str, from.size);
 }
 
 void Str8Run(String8 s, usize at, usize from, usize n) {

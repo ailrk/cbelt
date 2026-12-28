@@ -23,6 +23,7 @@
 #include "lint.h"
 #include <cbelt.h>
 #include <cbelt_lib.h>
+#include <string.h>
 
 #define CBELT_UNSAFE "libclang's interface: raw pointers, callbacks with void *"
 
@@ -2194,10 +2195,10 @@ internal void check_ways(Lint *l, BrandFacts *facts, CXCursor fn) {
     w->name = cx_string(l->arena, clang_getCursorSpelling(fn));
     w->sig = find_sig(l, w->name);
     w->now.reached = b_true;
-    MemSet(w->now.of, Own_AsBefore, sizeof(w->now.of));
-    MemSet(w->now.view, View_Good, sizeof(w->now.view));
-    MemSet(w->now.lock, Own_AsBefore, sizeof(w->now.lock));
-    MemSet(w->now.ptr, Ptr_AsBefore, sizeof(w->now.ptr));
+    memset(w->now.of, Own_AsBefore, sizeof(w->now.of));
+    memset(w->now.view, View_Good, sizeof(w->now.view));
+    memset(w->now.lock, Own_AsBefore, sizeof(w->now.lock));
+    memset(w->now.ptr, Ptr_AsBefore, sizeof(w->now.ptr));
     take_views(w, t.arena);
     w->depth = 1;
     SigType *param = w->sig && !w->sig->sig.error.size ? w->sig->sig.type->params : 0;

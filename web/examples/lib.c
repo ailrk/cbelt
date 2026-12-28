@@ -7,7 +7,7 @@ u32 next_size(void);
 usize room_for(u32 size) {
     Assert(size < MB(16));
     u32 most = Min(size, next_size());
-    return AlignUpPow2(Clamp(16, most, 4096), 16);
+    return Clamp(16, most, KB(64));
 }
 
 u32 largest(Sizes s) {
