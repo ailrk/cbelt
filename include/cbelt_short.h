@@ -23,8 +23,8 @@
 #define CbeltPick(is, a, b, n) CbeltPick2(is, a, b, n)
 #define CbeltPick2(is, a, b, n)                                                                                        \
     __extension__({                                                                                                    \
-        __auto_type cbelt_a##n = (a);                                                                                  \
-        __auto_type cbelt_b##n = (b);                                                                                  \
+        __typeof__(1 ? (a) : (b)) cbelt_a##n = (a);                                                                    \
+        __typeof__(1 ? (a) : (b)) cbelt_b##n = (b);                                                                    \
         cbelt_a##n is cbelt_b##n ? cbelt_a##n : cbelt_b##n;                                                            \
     })
 #define ArrayCount(a)     (sizeof(a) / sizeof((a)[0]))
