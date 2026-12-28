@@ -9,7 +9,9 @@
 #include <string.h>
 
 CBELT_SLICE(U32Slice, u32);
-typedef struct { u8 b[32]; } Hash;
+//@ type U32Slice ('r : region)
+//@ kind object = commit
+typedef struct { u8 b[32]; } Hash; //@ type Hash ('k : object)
 CBELT_ARRAY(U32Array, U32Slice, u32);
 typedef struct { u32 other; u32 n; u32 *v COUNTED(n); } Mixed;
 
@@ -31,10 +33,10 @@ void wrong_syntax(u32 a);
 //@ nobody : u32 -> unit
 // next line, expect: signature
 //@     where 1 = 1
-//@ twice : u32 'a -> unit
+//@ twice : u32 -> unit
 void twice(u32 a);
 // next line, expect: signature
-//@ twice : u32 'b -> unit
+//@ twice : u32 option -> unit
 void twice(u32 a);
 //@ over_lines : u32
 //@     -> u64 const ptr

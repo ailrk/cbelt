@@ -8,6 +8,8 @@
  * comments, or in X.cbelt beside X.h or X.c.
  */
 #define _GNU_SOURCE /* popen */
+#include "brand.h"
+#include "kind.h"
 #include "lint.h"
 #include "source.h"
 #include <cbelt.h>
@@ -54,6 +56,9 @@ internal b32 lint_file(Lint *l, CXIndex index, char const *path, char const *con
             if (n->sig.kind == Sig_Val && !n->bound && !n->absent && !n->sig.error.size)
                 report_at(l, n->file, n->line, n->col, "signature", Str8Lit("no function of that name here"));
         Lint_Rules(l);
+        Kind_Check(l);
+        Brand_Check(l);
+        Kind_CheckUnused(l);
     }
     clang_disposeTranslationUnit(l->tu);
     return ok;

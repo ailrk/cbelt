@@ -56,6 +56,24 @@ With what is for the checker taken off, it must be exactly the function's C
 type, or lint says so. **What brands, regions, `option` and `where` mean is not
 checked yet.**
 
+## Kinds, types and fields
+
+    kind object = commit | tree | manifest | chunk | node
+    type Hash ('k : object)
+    type String8 ('r : region)
+    Commit.tree : Hash tree
+    Commit.message : String8 'r
+
+- `kind` names a closed set of brands. `region` is a kind of its own, built in.
+- `type` says what a C type takes. A signature that uses the type gives it just
+  as many arguments, each of its kind.
+- `STRUCT.FIELD : TYPE` is a field's type; the `'r` in it is the struct's.
+- `any` is a brand of every kind: a `Hash commit` may be used as a `Hash any`,
+  and not the other way round.
+
+Words with a meaning: `kind`, `type`, `unsafe`, `where`, `ptr`, `const`,
+`option`, `unit`, `struct`, `enum`, `region`, `any`.
+
 ## What safe code does not do
 
 | Not | But |

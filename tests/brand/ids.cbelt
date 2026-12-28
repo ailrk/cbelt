@@ -1,0 +1,19 @@
+kind object = commit | tree | chunk
+type Hash ('k : object)
+type HashSlice ('k : object)
+type HashArray ('k : object)
+type Link ('k : object)
+
+Commit.tree : Hash tree
+Commit.parents : HashSlice commit
+Link.next : Link 'k ptr
+Link.id : Hash 'k
+
+read_commit : Hash commit -> Commit
+read_tree : Hash tree -> u32
+same : Hash 'k -> Hash 'k -> b32
+find : String8 'r -> Hash commit ptr -> b32
+kind_of : Hash any -> u32
+put : Hash any const ptr -> u32 -> unit
+fill : Hash any ptr -> u32 -> unit
+keep : 'a ptr -> unit

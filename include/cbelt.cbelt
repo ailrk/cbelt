@@ -1,5 +1,11 @@
 // the library's signatures
 
+type Arena ('r : region)
+type ArenaTemp ('r : region)
+type String8 ('r : region)
+type String8List ('r : region)
+type String8Node ('r : region)
+
 CbeltSetDieHook : CbeltDieHook ptr -> unit
 CbeltDie : char const ptr -> unit
 ArenaAlloc : usize -> Arena 'r ptr

@@ -26,6 +26,7 @@ struct SourceFile {
     String8 name;
     b32 opted;   /* it includes cbelt.h itself */
     b32 library; /* it is cbelt.h */
+    b32 beside;  /* there is an X.cbelt for it */
     UnsafeRange *unsafe;
     u32 unsafe_lines;
 };
@@ -41,11 +42,13 @@ struct SigNode {
     b32 absent; /* it may be of a function not seen here: X.cbelt is for X.h and X.c */
 };
 
+/* typedefs, and structs by their tag: `struct X` */
 typedef struct NamedType NamedType;
 struct NamedType {
     NamedType *next;
     String8 name;
     CXType type;
+    CXCursor at;
 };
 
 /* #define CBELT_UNSAFE that the preprocessor really read, not under #if 0 */
@@ -74,6 +77,7 @@ typedef struct {
     Seen *seen, *counted;
     Seen *cbelt_files; /* read for this file */
     Seen *unsigned_functions;
+    Seen *structs; /* looked at */
     u32 found, unsafe_lines, unsafe_ranges;
 } Lint;
 

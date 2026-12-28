@@ -5,7 +5,9 @@
  *
  *   NAME : TYPE [where ...]            a function's signature
  *   unsafe NAME : TYPE [where ...]     the same, but safe code can't call it
- *   type NAME ...                      (accepted, not used yet)
+ *   kind NAME = NAME (| NAME)*         a closed set of brands
+ *   type NAME ('a : KIND)*             what a C type takes
+ *   OWNER.NAME : TYPE                  a struct's field, or a function's local variable
  *
  *   TYPE    type (-> type)*            the last is the result; `...` may be the last parameter
  *   type    head suffix*
@@ -37,13 +39,25 @@ struct SigType {
 
 typedef enum {
     Sig_Val,
-    Sig_Type
+    Sig_Type,
+    Sig_Kind,
+    Sig_Field,
 } SigKind;
+
+/* a type's parameter, or a brand of a kind (then of is empty) */
+typedef struct SigParam SigParam;
+struct SigParam {
+    SigParam *next;
+    String8 name; /* a parameter's with its quote */
+    String8 of;   /* its kind */
+};
 
 typedef struct {
     SigKind kind;
+    String8 owner; /* Sig_Field */
     String8 name;
-    SigType *type; /* Sig_Val */
+    SigType *type;    /* Sig_Val, Sig_Field */
+    SigParam *params; /* Sig_Type, Sig_Kind */
     b32 unsafe;
     String8 where; /* as written, not looked at yet */
     String8 error; /* empty: it is well formed */

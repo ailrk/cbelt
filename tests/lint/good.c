@@ -2,6 +2,7 @@
 #include <cbelt_short.h>
 
 CBELT_SLICE(U64Slice, u64);
+//@ type U64Slice ('r : region)
 
 //@ sum : U64Slice 'r -> u64
 internal u64 sum(U64Slice s) {

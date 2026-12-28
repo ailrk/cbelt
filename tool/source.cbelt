@@ -23,7 +23,7 @@ is_signed : CXType -> b32
 same_type : CXType -> CXType -> b32
 same_as_parameter : CXType -> CXType -> b32
 names_type : Lint ptr -> String8 'a -> CXType -> b32
-matches : Lint ptr -> SigType ptr -> CXType -> b32 -> b32
+matches : Lint ptr -> SigType 'r ptr -> CXType -> b32 -> b32
 type_said : Arena 'r ptr -> CXType -> b32 -> String8 'r
 find_sig : Lint ptr -> String8 'a -> SigNode ptr option
 take_child : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult

@@ -1,5 +1,7 @@
 // the tests
 
+type U32Slice ('r : region)
+
 crashes : (unit -> unit) ptr -> b32
 slice_at : U32Slice 'a -> usize -> u32
 str_at : String8 'a -> usize -> u8

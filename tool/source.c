@@ -156,12 +156,15 @@ void read_cbelt_file(Lint *l, SourceFile *f) {
     String8 stem = Str8Prefix(f->name, dot);
     String8 path = Str8Cat2(l->arena, stem, Str8Lit(".cbelt"));
     for (Seen *s = l->cbelt_files; s; s = s->next)
-        if (Str8Match(s->text, path))
-            return; /* X.h and X.c have one */
+        if (Str8Match(s->text, path)) {
+            f->beside = b_true;
+            return;
+        } /* X.h and X.c have one */
     b32 there = b_false, has_c = b_false;
     String8 rest = read_file(l->arena, path, &there);
     if (!there)
         return;
+    f->beside = b_true;
     first_time(l->arena, &l->cbelt_files, path);
     String8 source = Str8Cat2(l->arena, stem, Str8Lit(".c"));
     ArenaTemp t = ScratchGet(&l->arena, 1);
@@ -347,7 +350,7 @@ b32 matches(Lint *l, SigType *t, CXType c, b32 top) {
 /* a C type as a signature would say it */
 String8 type_said(Arena *arena, CXType c, b32 pointee) {
     /* a function declared by a typedef (CmdFn Cmd_Gc;): what that stands for */
-    if (!pointee && clang_getCanonicalType(c).kind == CXType_FunctionProto)
+    if (!pointee && c.kind != CXType_FunctionProto && clang_getCanonicalType(c).kind == CXType_FunctionProto)
         c = clang_getCanonicalType(c);
     if (c.kind == CXType_Void)
         return pointee ? Str8Lit("'a") : Str8Lit("unit");
@@ -461,9 +464,12 @@ enum CXChildVisitResult gather(CXCursor c, CXCursor parent, CXClientData data) {
             l->defines = d;
         }
         ScratchRelease(t);
-    } else if (k == CXCursor_TypedefDecl) {
+    } else if (k == CXCursor_TypedefDecl || (k == CXCursor_StructDecl && clang_isCursorDefinition(c))) {
         NamedType *n = PushStruct(l->arena, NamedType);
         n->name = cx_string(l->arena, clang_getCursorSpelling(c));
+        if (k == CXCursor_StructDecl)
+            n->name = Str8Cat2(l->arena, Str8Lit("struct "), n->name);
+        n->at = c;
         n->type = clang_getCursorType(c);
         n->next = l->types;
         l->types = n;

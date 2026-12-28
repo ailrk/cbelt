@@ -1,0 +1,315 @@
+/* Whether each annotation is whole: a type has the arguments it takes, each of
+ * its kind, and no field with a brand is left out (kind.h). */
+#include "kind.h"
+#include <cbelt.h>
+#include <cbelt_short.h>
+
+#define CBELT_UNSAFE "libclang's interface: raw pointers, callbacks with void *"
+
+/* the kind each 'a of one annotation has, by its first use */
+typedef struct VarKind VarKind;
+struct VarKind {
+    VarKind *next;
+    String8 name, kind;
+};
+
+/* ---- finding ---- */
+
+internal SigNode *find_named(Lint *l, SigKind kind, String8 owner, String8 name) {
+    for (SigNode *n = l->sigs; n; n = n->next) {
+        b32 same = n->sig.kind == kind && Str8Match(n->sig.name, name) && Str8Match(n->sig.owner, owner);
+        if (same && !n->sig.error.size)
+            return n;
+    }
+    return 0;
+}
+
+SigNode *Kind_FindType(Lint *l, String8 name) {
+    return find_named(l, Sig_Type, Str8Lit(""), name);
+}
+
+SigNode *Kind_FindField(Lint *l, String8 owner, String8 name) {
+    return find_named(l, Sig_Field, owner, name);
+}
+
+b32 Kind_IsRegion(SigParam *p) {
+    return Str8Match(p->of, Str8Lit("region"));
+}
+
+internal String8 without_struct(String8 name) {
+    return Str8HasPrefix(name, Str8Lit("struct ")) ? Str8Skip(name, 7) : name;
+}
+
+String8 Kind_NameOf(Lint *l, CXType c) {
+    String8 name = { 0 };
+    for (;;) {
+        c = clang_getUnqualifiedType(c);
+        CXCursor decl = clang_getTypeDeclaration(c);
+        b32 is_typedef = clang_getCursorKind(decl) == CXCursor_TypedefDecl;
+        String8 here = without_struct(cx_string(l->arena, clang_getTypeSpelling(c)));
+        if (Kind_FindType(l, here))
+            return here;
+        if (!is_typedef)
+            /* a struct without a tag has only its typedef's name */
+            return clang_Cursor_isAnonymous(decl) || has_substr(here, Str8Lit("(")) || !here.size ? name : here;
+        name = here;
+        c = clang_getTypedefDeclUnderlyingType(decl);
+    }
+}
+
+/* ---- types as they are written ---- */
+
+internal void complain(Lint *l, SigNode *n, String8 what) {
+    report_at(l, n->file, n->line, n->col, "kind", what);
+}
+
+internal String8 params_said(Arena *arena, SigParam *params) {
+    String8List parts = { 0 };
+    for (SigParam *p = params; p; p = p->next)
+        Str8ListPushF(arena, &parts, "(%.*s : %.*s)", Str8Expand(p->name), Str8Expand(p->of));
+    return parts.node_count ? Str8ListJoin(arena, &parts, Str8Lit(" ")) : Str8Lit("nothing");
+}
+
+internal u32 count_params(SigParam *params) {
+    u32 count = 0;
+    for (SigParam *p = params; p; p = p->next)
+        count++;
+    return count;
+}
+
+/* a 'a has one kind all through an annotation */
+internal void use_var(Lint *l, SigNode *n, VarKind **vars, String8 name, String8 kind) {
+    for (VarKind *v = *vars; v; v = v->next) {
+        if (!Str8Match(v->name, name))
+            continue;
+        if (!Str8Match(v->kind, kind))
+            complain(l, n,
+                     Str8F(l->arena, "%.*s is of kind %.*s here and of kind %.*s there", Str8Expand(name),
+                           Str8Expand(v->kind), Str8Expand(kind)));
+        return;
+    }
+    VarKind *v = PushStruct(l->arena, VarKind);
+    v->name = name;
+    v->kind = kind;
+    v->next = *vars;
+    *vars = v;
+}
+
+internal b32 has_brand(SigNode *kind, String8 brand) {
+    for (SigParam *p = kind->sig.params; p; p = p->next)
+        if (Str8Match(p->name, brand))
+            return b_true;
+    return b_false;
+}
+
+internal void check_arg(Lint *l, SigNode *n, VarKind **vars, SigParam *param, String8 arg) {
+    if (Str8HasPrefix(arg, Str8Lit("'"))) {
+        use_var(l, n, vars, arg, param->of);
+        return;
+    }
+    if (Str8Match(arg, Str8Lit("any")))
+        return;
+    SigNode *kind = find_named(l, Sig_Kind, Str8Lit(""), param->of);
+    if (!kind || !has_brand(kind, arg))
+        complain(l, n, Str8F(l->arena, "'%.*s' is no %.*s", Str8Expand(arg), Str8Expand(param->of)));
+}
+
+internal void check_type(Lint *l, SigNode *n, VarKind **vars, SigType *t) {
+    if (!t)
+        return;
+    if (t->kind == SigType_Fn) {
+        for (SigType *p = t->params; p; p = p->next)
+            check_type(l, n, vars, p);
+        check_type(l, n, vars, t->inner);
+        return;
+    }
+    if (t->kind == SigType_Ptr || t->kind == SigType_Const || t->kind == SigType_Option) {
+        check_type(l, n, vars, t->inner);
+        return;
+    }
+
+    /* Hash commit is (Hash) applied to commit: the last argument is outermost */
+    u32 given = 0;
+    SigType *head = t;
+    for (; head->kind == SigType_Arg; head = head->inner)
+        given++;
+    if (head->kind == SigType_Var && !given) {
+        use_var(l, n, vars, head->name, Str8Lit("type"));
+        return;
+    }
+    if (head->kind != SigType_Name) {
+        complain(l, n, Str8Lit("only a named type takes arguments"));
+        return;
+    }
+    SigNode *type = Kind_FindType(l, without_struct(head->name));
+    SigParam *params = type ? type->sig.params : 0;
+    u32 taken = count_params(params);
+    if (given != taken) {
+        complain(l, n,
+                 Str8F(l->arena, "'%.*s' takes %.*s, and is given %u%s", Str8Expand(head->name),
+                       Str8Expand(params_said(l->arena, params)), given,
+                       taken < given && !type ? " (no `type` for it)" : ""));
+        return;
+    }
+    u32 at = given;
+    for (SigType *arg = t; arg->kind == SigType_Arg; arg = arg->inner) {
+        at--;
+        SigParam *param = params;
+        for (u32 i = 0; i < at; i++)
+            param = param->next;
+        check_arg(l, n, vars, param, arg->name);
+    }
+}
+
+/* ---- declarations ---- */
+
+internal NamedType *find_c_type(Lint *l, String8 name) {
+    for (NamedType *t = l->types; t; t = t->next)
+        if (Str8Match(without_struct(t->name), name))
+            return t;
+    return 0;
+}
+
+internal void check_type_decl(Lint *l, SigNode *n) {
+    for (SigParam *p = n->sig.params; p; p = p->next)
+        if (!Kind_IsRegion(p) && !find_named(l, Sig_Kind, Str8Lit(""), p->of))
+            complain(l, n, Str8F(l->arena, "there is no kind '%.*s'", Str8Expand(p->of)));
+    if (find_c_type(l, n->sig.name))
+        n->bound = b_true;
+    else if (!n->absent)
+        complain(l, n, Str8F(l->arena, "there is no C type '%.*s'", Str8Expand(n->sig.name)));
+    SigNode *other = Kind_FindType(l, n->sig.name);
+    if (other && other != n && !Str8Match(other->text, n->text))
+        complain(l, n,
+                 Str8F(l->arena, "'%.*s' is declared otherwise at %.*s:%u", Str8Expand(n->sig.name),
+                       Str8Expand(other->file), other->line));
+}
+
+/* the 'a in a field's type are its struct's */
+internal void check_field_vars(Lint *l, SigNode *n, VarKind *vars) {
+    if (find_sig(l, n->sig.owner))
+        return; /* a function's local */
+    SigNode *owner = Kind_FindType(l, n->sig.owner);
+    for (VarKind *v = vars; v; v = v->next) {
+        b32 known = b_false;
+        for (SigParam *p = owner ? owner->sig.params : 0; p; p = p->next)
+            known |= Str8Match(p->name, v->name) && Str8Match(p->of, v->kind);
+        if (!known)
+            complain(l, n,
+                     Str8F(l->arena, "'%.*s' takes no (%.*s : %.*s)", Str8Expand(n->sig.owner), Str8Expand(v->name),
+                           Str8Expand(v->kind)));
+    }
+}
+
+/* ---- structs: every field with a brand in it has a type ---- */
+
+/* the first type with a brand that c is made of: Hash, for Hash *[4] */
+internal SigNode *branded_in(Lint *l, CXType c) {
+    for (;;) {
+        CXType plain = clang_getCanonicalType(c);
+        if (plain.kind == CXType_Pointer) {
+            c = clang_getPointeeType(c.kind == CXType_Pointer ? c : plain);
+        } else if (clang_getArrayElementType(plain).kind != CXType_Invalid) {
+            CXType element = clang_getArrayElementType(c);
+            c = element.kind != CXType_Invalid ? element : clang_getArrayElementType(plain);
+        } else {
+            break;
+        }
+    }
+    SigNode *type = Kind_FindType(l, Kind_NameOf(l, c));
+    for (SigParam *p = type ? type->sig.params : 0; p; p = p->next)
+        if (!Kind_IsRegion(p))
+            return type;
+    return 0;
+}
+
+typedef struct {
+    Lint *l;
+    String8 owner;
+    b32 wanted;  /* a field left out is told */
+    b32 derived; /* made by CBELT_SLICE: its fields' types follow from its own */
+} FieldWalk;
+
+internal b32 takes_all_of(SigNode *type, SigNode *element) {
+    for (SigParam *e = element->sig.params; e; e = e->next) {
+        b32 there = Kind_IsRegion(e);
+        for (SigParam *p = type ? type->sig.params : 0; p; p = p->next)
+            there |= Str8Match(p->name, e->name) && Str8Match(p->of, e->of);
+        if (!there)
+            return b_false;
+    }
+    return b_true;
+}
+
+internal enum CXVisitorResult look_field(CXCursor field, CXClientData data) {
+    FieldWalk *w = data;
+    Lint *l = w->l;
+    CXType type = clang_getCursorType(field);
+    String8 name = cx_string(l->arena, clang_getCursorSpelling(field));
+    b32 found = b_false;
+    for (SigNode *n = l->sigs; n; n = n->next) {
+        b32 is_it = n->sig.kind == Sig_Field && !n->sig.error.size && Str8Match(n->sig.owner, w->owner) &&
+                    Str8Match(n->sig.name, name);
+        if (!is_it)
+            continue;
+        found = b_true;
+        n->bound = b_true;
+        if (!matches(l, n->sig.type, type, b_true))
+            report_at(l, n->file, n->line, n->col, "signature",
+                      Str8F(l->arena, "not the C type of '%.*s.%.*s', which is: %.*s", Str8Expand(w->owner),
+                            Str8Expand(name), Str8Expand(type_said(l->arena, type, b_false))));
+    }
+    SigNode *branded = found || !w->wanted ? 0 : branded_in(l, type);
+    if (!branded)
+        return CXVisit_Continue;
+    String8 params = params_said(l->arena, branded->sig.params);
+    if (!w->derived)
+        report(l, field, "kind",
+               Str8F(l->arena, "'%.*s.%.*s' has no type, and '%.*s' takes %.*s", Str8Expand(w->owner), Str8Expand(name),
+                     Str8Expand(branded->sig.name), Str8Expand(params)));
+    else if (!takes_all_of(Kind_FindType(l, w->owner), branded))
+        report(l, field, "kind",
+               Str8F(l->arena, "'%.*s' holds '%.*s' and must take what that does: type %.*s %.*s", Str8Expand(w->owner),
+                     Str8Expand(branded->sig.name), Str8Expand(w->owner), Str8Expand(params)));
+    return CXVisit_Continue;
+}
+
+internal void check_struct(Lint *l, NamedType *t) {
+    CXType plain = clang_getCanonicalType(t->type);
+    String8 name = without_struct(t->name);
+    if (plain.kind != CXType_Record || !name.size)
+        return;
+    SourceFile *file = place_of(l, clang_getCursorLocation(t->at)).file;
+    if (!file)
+        return;
+    /* a second name of a struct is no second struct */
+    if (!Str8Match(Kind_NameOf(l, t->type), name) || !first_time(l->arena, &l->structs, name))
+        return;
+    CXSourceLocation inside = clang_getCursorLocation(clang_getTypeDeclaration(plain));
+    FieldWalk w = { .l = l, .owner = name };
+    w.wanted = file->opted || file->beside || file->library;
+    w.derived = !file->library && spelled_in_library(l, inside);
+    clang_Type_visitFields(plain, look_field, &w);
+}
+
+void Kind_Check(Lint *l) {
+    for (SigNode *n = l->sigs; n; n = n->next) {
+        if (n->sig.error.size)
+            continue;
+        VarKind *vars = 0;
+        if (n->sig.kind == Sig_Type)
+            check_type_decl(l, n);
+        else if (n->sig.kind == Sig_Val || n->sig.kind == Sig_Field)
+            check_type(l, n, &vars, n->sig.type);
+        if (n->sig.kind == Sig_Field)
+            check_field_vars(l, n, vars);
+    }
+    for (NamedType *t = l->types; t; t = t->next)
+        check_struct(l, t);
+}
+
+void Kind_CheckUnused(Lint *l) {
+    for (SigNode *n = l->sigs; n; n = n->next)
+        if (n->sig.kind == Sig_Field && !n->bound && !n->absent && !n->sig.error.size)
+            complain(l, n, Str8F(l->arena, "'%.*s' has no '%.*s'", Str8Expand(n->sig.owner), Str8Expand(n->sig.name)));
+}

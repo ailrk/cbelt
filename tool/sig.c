@@ -13,6 +13,9 @@ typedef enum {
     Tok_Close,
     Tok_Colon,
     Tok_Dots,
+    Tok_Dot,
+    Tok_Equals,
+    Tok_Bar,
     Tok_Bad
 } TokKind;
 
@@ -36,6 +39,25 @@ internal usize ident_length(String8 s, usize from) {
     return n;
 }
 
+internal TokKind one_byte(u8 c) {
+    switch (c) {
+    case '(':
+        return Tok_Open;
+    case ')':
+        return Tok_Close;
+    case ':':
+        return Tok_Colon;
+    case '.':
+        return Tok_Dot;
+    case '=':
+        return Tok_Equals;
+    case '|':
+        return Tok_Bar;
+    default:
+        return Tok_Bad;
+    }
+}
+
 internal void advance(Parser *p) {
     String8 s = Str8Trim(p->rest);
     usize n = 1;
@@ -56,7 +78,7 @@ internal void advance(Parser *p) {
         n = 3;
     } else {
         u8 c = s.str[0];
-        p->kind = c == '(' ? Tok_Open : c == ')' ? Tok_Close : c == ':' ? Tok_Colon : Tok_Bad;
+        p->kind = one_byte(c);
     }
     p->tok = Str8Prefix(s, n);
     p->rest = Str8Skip(s, n);
@@ -155,36 +177,100 @@ internal SigType *parse_arrows(Parser *p) {
     return fn;
 }
 
+/* a token of the kind, or an error; its text, and on to the next */
+internal String8 take(Parser *p, TokKind kind, String8 wanted) {
+    if (p->kind != kind)
+        fail(p, wanted);
+    String8 text = p->tok;
+    advance(p);
+    return text;
+}
+
+internal SigParam *add_param(Parser *p, SigParam *last, String8 name, String8 of) {
+    SigParam *param = PushStruct(p->arena, SigParam);
+    param->name = name;
+    param->of = of;
+    if (last)
+        last->next = param;
+    return param;
+}
+
+/* ('k : object) ('r : region) */
+internal SigParam *parse_params(Parser *p) {
+    SigParam *first = 0;
+    SigParam *last = 0;
+    while (p->kind == Tok_Open && !p->error.size) {
+        advance(p);
+        String8 name = take(p, Tok_Var, Str8Lit("a parameter, as 'k"));
+        take(p, Tok_Colon, Str8Lit("':' and its kind"));
+        String8 of = take(p, Tok_Ident, Str8Lit("a kind"));
+        take(p, Tok_Close, Str8Lit("')'"));
+        last = add_param(p, last, name, of);
+        if (!first)
+            first = last;
+    }
+    if (p->kind != Tok_End)
+        fail(p, Str8Lit("('k : KIND) or the end"));
+    return first;
+}
+
+/* = commit | tree */
+internal SigParam *parse_brands(Parser *p) {
+    take(p, Tok_Equals, Str8Lit("'='"));
+    SigParam *first = add_param(p, 0, take(p, Tok_Ident, Str8Lit("a brand")), Str8Lit(""));
+    SigParam *last = first;
+    while (p->kind == Tok_Bar && !p->error.size) {
+        advance(p);
+        last = add_param(p, last, take(p, Tok_Ident, Str8Lit("a brand")), Str8Lit(""));
+    }
+    if (p->kind != Tok_End)
+        fail(p, Str8Lit("'|' or the end"));
+    return first;
+}
+
+/* : TYPE where ... */
+internal void parse_typing(Parser *p, Sig *sig) {
+    take(p, Tok_Colon, Str8Lit("':'"));
+    if (p->error.size)
+        return;
+    sig->type = parse_arrows(p);
+    if (!p->error.size && sig->kind == Sig_Val && sig->type->kind != SigType_Fn)
+        fail(p, Str8Lit("'->' (a function's type)"));
+    if (tok_is(p, Str8Lit("where")))
+        sig->where = Str8Trim(p->rest);
+    else if (p->kind != Tok_End)
+        fail(p, Str8Lit("'->', 'where' or the end"));
+}
+
 Sig Sig_Parse(Arena *arena, String8 text) {
     Sig sig = { 0 };
     Parser parser = { .arena = arena, .rest = text };
     Parser *p = &parser;
     advance(p);
-    /* a function may be called type or unsafe: then a ':' follows */
-    b32 is_name = Str8HasPrefix(Str8Trim(p->rest), Str8Lit(":"));
-    if (!is_name && tok_is(p, Str8Lit("type"))) {
+    /* a function may be called type, kind or unsafe: then a ':' follows */
+    String8 after = Str8Trim(p->rest);
+    b32 is_name = Str8HasPrefix(after, Str8Lit(":")) || Str8HasPrefix(after, Str8Lit("."));
+    if (!is_name && tok_is(p, Str8Lit("type")))
         sig.kind = Sig_Type;
-        advance(p);
-    } else if (!is_name && tok_is(p, Str8Lit("unsafe"))) {
+    else if (!is_name && tok_is(p, Str8Lit("kind")))
+        sig.kind = Sig_Kind;
+    else if (!is_name && tok_is(p, Str8Lit("unsafe")))
         sig.unsafe = b_true;
+    if (sig.kind != Sig_Val || sig.unsafe)
         advance(p);
+    sig.name = take(p, Tok_Ident, Str8Lit("a name"));
+    if (sig.kind == Sig_Val && !sig.unsafe && p->kind == Tok_Dot) {
+        advance(p);
+        sig.kind = Sig_Field;
+        sig.owner = sig.name;
+        sig.name = take(p, Tok_Ident, Str8Lit("a field's name"));
     }
-    if (p->kind != Tok_Ident)
-        fail(p, Str8Lit("a name"));
-    sig.name = p->tok;
-    if (sig.kind == Sig_Val && !p->error.size) {
-        advance(p);
-        if (p->kind != Tok_Colon)
-            fail(p, Str8Lit("':'"));
-        advance(p);
-        sig.type = parse_arrows(p);
-        if (!p->error.size && sig.type->kind != SigType_Fn)
-            fail(p, Str8Lit("'->' (a function's type)"));
-        if (tok_is(p, Str8Lit("where")))
-            sig.where = Str8Trim(p->rest);
-        else if (p->kind != Tok_End)
-            fail(p, Str8Lit("'->', 'where' or the end"));
-    }
+    if (sig.kind == Sig_Type)
+        sig.params = parse_params(p);
+    else if (sig.kind == Sig_Kind)
+        sig.params = parse_brands(p);
+    else
+        parse_typing(p, &sig);
     sig.error = p->error;
     return sig;
 }
