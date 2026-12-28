@@ -76,6 +76,10 @@ Str8EatLE : String8 'a ptr -> u32 -> u64
 Str8Load32 : String8 'a -> usize -> u32
 Str8Put : String8 'a -> usize -> String8 'b -> unit
 Str8Run : String8 'a -> usize -> usize -> usize -> unit
+Room.arena : Arena static ptr static
+RoomFor : Room ptr -> usize -> usize -> String8 static
+// old views of it are left with nothing
+unsafe RoomFree : Room ptr -> unit
 BufMake : Arena 'r ptr -> usize -> Buf 'r
 BufStr : Buf 'r ptr -> String8 'a -> unit
 BufByte : Buf 'r ptr -> u8 -> unit

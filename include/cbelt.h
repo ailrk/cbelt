@@ -350,4 +350,18 @@ void BufLE(Buf *b, u64 n, u32 size); /* little-endian, in size bytes */
 void BufHex(Buf *b, String8 bytes);  /* two digits a byte, lowercase */
 String8 BufDone(Buf *b);
 
+/* ---- room that is used again ----
+ * For one thing after another, each of another size: a message, a file.
+ *     Room room = { 0 };
+ *     String8 bytes = RoomFor(&room, GB(1), n);     // n bytes, not zeroed
+ * What was there before is written over, but stays memory: an old view of it
+ * shows something new, and nothing worse. `most` is the biggest n there will be;
+ * it is reserved, and only what is used is backed. */
+typedef struct {
+    Arena *arena;
+} Room;
+
+String8 RoomFor(Room *room, usize most, usize n);
+void RoomFree(Room *room);
+
 #endif /* CBELT_H */

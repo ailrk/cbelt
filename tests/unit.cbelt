@@ -29,3 +29,4 @@ grown_on_shared : unit -> unit
 load_past_end : unit -> unit
 put_past_end : unit -> unit
 run_past_end : unit -> unit
+room_too_small : unit -> unit

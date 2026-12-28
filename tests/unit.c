@@ -261,6 +261,13 @@ internal void test_bytes(void) {
     U32SliceSort(SliceOf(U32Slice, fixed), u32_order);
     Check(fixed[0] == 1 && fixed[2] == 3 && SliceOf(U32Slice, fixed).count == 3);
     Check(U32SliceMakeNoZero(a, 5).count == 5);
+    Room room = { 0 };
+    String8 one = RoomFor(&room, MB(1), 100);
+    one.str[99] = 1;
+    String8 two = RoomFor(&room, MB(1), 100000);
+    two.str[99999] = 2;
+    Check(one.str == two.str && two.size == 100000 && RoomFor(&room, MB(1), 3).size == 3);
+    RoomFree(&room);
     Arena *only = ArenaAlloc(MB(1));
     U32Array still = { 0 };
     u32 *first = U32ArrayGrow(only, &still);
@@ -280,6 +287,10 @@ internal void put_past_end(void) {
 }
 internal void run_past_end(void) {
     Str8Run(Str8Make(ArenaAlloc(MB(1)), 4), 1, 0, 4);
+}
+internal void room_too_small(void) {
+    Room room = { 0 };
+    RoomFor(&room, 10, 11);
 }
 internal void grown_on_shared(void) {
     Arena *shared = ArenaAlloc(MB(1));
@@ -318,6 +329,7 @@ internal void count_of_another(void) {
 int main(void) {
     Check(crashes(count_of_another));
     Check(crashes(grown_on_shared));
+    Check(crashes(room_too_small));
     Check(crashes(load_past_end));
     Check(crashes(put_past_end));
     Check(crashes(run_past_end));

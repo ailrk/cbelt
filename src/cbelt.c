@@ -599,3 +599,20 @@ void BufHex(Buf *b, String8 bytes) {
 String8 BufDone(Buf *b) {
     return Str8(b->v, b->at);
 }
+
+/* ---- room ---- */
+
+String8 RoomFor(Room *room, usize most, usize n) {
+    if (!room->arena)
+        room->arena = ArenaAlloc(most);
+    if (n > room->arena->cap)
+        CbeltDie("more than the room can ever hold");
+    ArenaClear(room->arena);
+    return Str8(ArenaPushPacked(room->arena, n, 1), n);
+}
+
+void RoomFree(Room *room) {
+    if (room->arena)
+        ArenaRelease(room->arena);
+    room->arena = 0;
+}
