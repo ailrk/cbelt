@@ -25,3 +25,4 @@ array_of_other_size : unit -> unit
 count_too_big : unit -> unit
 count_of_another : unit -> unit
 type Two ('r : region)
+grown_on_shared : unit -> unit

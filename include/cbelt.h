@@ -177,35 +177,49 @@ void CbeltSort(void *v, usize count, usize size, CbeltOrder *order);
  *     CBELT_ARRAY(HashArray, HashSlice, Hash);      // after its slice
  *     HashArray a = { 0 };
  *     HashArrayPush(arena, &a, h);                  // a.v[i] as in a slice
+ *     Hash *h = HashArrayGrow(own_arena, &a);       // instead of Push: in place, h stays good
  *     HashArrayCut(&a, 1);                          // the first one stays
  *     HashSlice s = HashArrayView(a);               // what it holds now
  * Growing copies to a place twice as big; a view from before still shows the
  * old place. */
-#define CBELT_ARRAY(Name, Slice, T)                                                                                    \
-    typedef struct {                                                                                                   \
-        usize count, cap;                                                                                              \
-        T *v COUNTED(count);                                                                                           \
-    } Name;                                                                                                            \
-    __attribute__((unused)) static inline void Name##Push(Arena *arena, Name *a, T x) {                                \
-        if (a->count == a->cap) {                                                                                      \
-            usize cap = a->cap ? a->cap * 2 : 16;                                                                      \
-            T *v = PushArrayNoZero(arena, T, cap);                                                                     \
-            if (a->count)                                                                                              \
-                __builtin_memcpy(v, a->v, a->count * sizeof(T));                                                       \
-            a->v = v;                                                                                                  \
-            a->cap = cap;                                                                                              \
-        }                                                                                                              \
-        a->count++;                                                                                                    \
-        a->v[a->count - 1] = x;                                                                                        \
-    }                                                                                                                  \
-    /* the first count stay, and the room for the rest */                                                              \
-    __attribute__((unused)) static inline void Name##Cut(Name *a, usize count) {                                       \
-        if (count < a->count)                                                                                          \
-            a->count = count;                                                                                          \
-    }                                                                                                                  \
-    __attribute__((unused)) static inline Slice Name##View(Name a) {                                                   \
-        return (Slice){ .count = a.count, .v = a.v };                                                                  \
-    }                                                                                                                  \
+#define CBELT_ARRAY(Name, Slice, T)                                                                                       \
+    typedef struct {                                                                                                      \
+        usize count, cap;                                                                                                 \
+        T *v COUNTED(count);                                                                                              \
+    } Name;                                                                                                               \
+    __attribute__((unused)) static inline void Name##Push(Arena *arena, Name *a, T x) {                                   \
+        if (a->count == a->cap) {                                                                                         \
+            usize cap = a->cap ? a->cap * 2 : 16;                                                                         \
+            T *v = PushArrayNoZero(arena, T, cap);                                                                        \
+            if (a->count)                                                                                                 \
+                __builtin_memcpy(v, a->v, a->count * sizeof(T));                                                          \
+            a->v = v;                                                                                                     \
+            a->cap = cap;                                                                                                 \
+        }                                                                                                                 \
+        a->count++;                                                                                                       \
+        a->v[a->count - 1] = x;                                                                                           \
+    }                                                                                                                     \
+    /* One more, zeroed, and none ever moves: pointers to them stay good. For                                           \
+     * this the arena must be the array's alone, or the program ends */ \
+    __attribute__((unused)) static inline T *Name##Grow(Arena *only, Name *a) {                                           \
+        T *next = (T *)ArenaPushPacked(only, sizeof(T), _Alignof(T));                                                     \
+        if (a->count && next != a->v + a->count)                                                                          \
+            CbeltDie("an array that grows in place shares its arena");                                                    \
+        if (!a->count)                                                                                                    \
+            a->v = next;                                                                                                  \
+        a->count++;                                                                                                       \
+        a->cap = a->count;                                                                                                \
+        __builtin_memset(next, 0, sizeof(T));                                                                             \
+        return next;                                                                                                      \
+    }                                                                                                                     \
+    /* the first count stay, and the room for the rest */                                                                 \
+    __attribute__((unused)) static inline void Name##Cut(Name *a, usize count) {                                          \
+        if (count < a->count)                                                                                             \
+            a->count = count;                                                                                             \
+    }                                                                                                                     \
+    __attribute__((unused)) static inline Slice Name##View(Name a) {                                                      \
+        return (Slice){ .count = a.count, .v = a.v };                                                                     \
+    }                                                                                                                     \
     _Static_assert(1, "")
 
 /* ---- strings ---- */

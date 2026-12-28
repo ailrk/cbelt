@@ -250,9 +250,24 @@ internal void test_bytes(void) {
     U32SliceSort((U32Slice){ 0 }, u32_order);
     SetCounted(small.numbers, small.few, U32SliceSub(slice, 0, 3));
     Check(small.few == 3 && small.numbers[2] == 2);
+    Arena *only = ArenaAlloc(MB(1));
+    U32Array still = { 0 };
+    u32 *first = U32ArrayGrow(only, &still);
+    for (u32 i = 1; i < 5000; i++)
+        *U32ArrayGrow(only, &still) = i;
+    *first = 7;
+    Check(still.count == 5000 && still.v[0] == 7 && still.v[4999] == 4999);
+    ArenaRelease(only);
     ArenaRelease(a);
 }
 
+internal void grown_on_shared(void) {
+    Arena *shared = ArenaAlloc(MB(1));
+    U32Array a = { 0 };
+    U32ArrayGrow(shared, &a);
+    ArenaPush(shared, 8);
+    U32ArrayGrow(shared, &a);
+}
 internal void buffer_too_small(void) {
     Buf b = BufMake(ArenaAlloc(MB(1)), 3);
     BufStr(&b, Str8Lit("four"));
@@ -282,6 +297,7 @@ internal void count_of_another(void) {
 
 int main(void) {
     Check(crashes(count_of_another));
+    Check(crashes(grown_on_shared));
     test_bytes();
     test_arena();
     test_slice();
