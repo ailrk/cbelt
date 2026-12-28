@@ -84,6 +84,7 @@ typedef struct {
     DefineNode *defines;
     Seen *seen, *counted;
     Seen *cbelt_files; /* read for this file */
+    Seen *unsigned_functions;
     u32 found, unsafe_lines, unsafe_ranges;
 } Lint;
 
@@ -376,6 +377,14 @@ internal b32 same_type(CXType a, CXType b) {
     return clang_equalTypes(a, b) != 0;
 }
 
+/* a parameter of an array type is a pointer to its elements: va_list */
+internal b32 same_as_parameter(CXType named, CXType c) {
+    CXType plain = clang_getCanonicalType(named);
+    if (plain.kind == CXType_ConstantArray && c.kind == CXType_Pointer)
+        return same_type(clang_getArrayElementType(plain), clang_getPointeeType(c));
+    return same_type(named, c);
+}
+
 internal b32 names_type(Lint *l, String8 name, CXType c) {
     if (Str8Match(name, Str8Lit("unit")))
         return c.kind == CXType_Void;
@@ -383,7 +392,7 @@ internal b32 names_type(Lint *l, String8 name, CXType c) {
     b32 same = Str8Match(cx_string(t.arena, clang_getTypeSpelling(clang_getUnqualifiedType(c))), name);
     ScratchRelease(t);
     for (NamedType *n = l->types; n && !same; n = n->next)
-        same = Str8Match(n->name, name) && same_type(n->type, c);
+        same = Str8Match(n->name, name) && same_as_parameter(n->type, c);
     return same;
 }
 
@@ -421,6 +430,9 @@ internal b32 matches(Lint *l, SigType *t, CXType c, b32 top) {
 
 /* a C type as a signature would say it */
 internal String8 type_said(Arena *arena, CXType c, b32 pointee) {
+    /* a function declared by a typedef (CmdFn Cmd_Gc;): what that stands for */
+    if (!pointee && clang_getCanonicalType(c).kind == CXType_FunctionProto)
+        c = clang_getCanonicalType(c);
     if (c.kind == CXType_Void)
         return pointee ? Str8Lit("'a") : Str8Lit("unit");
     if (c.kind == CXType_Pointer) {
@@ -587,15 +599,41 @@ internal b32 is_banned_function(String8 name) {
     return b_false;
 }
 
+/* once for each function: where it is declared, else where it is first used */
+internal void report_no_signature(Lint *l, CXCursor at, CXCursor fn) {
+    ArenaTemp t = ScratchGet(&l->arena, 1);
+    String8 name = cx_string(t.arena, clang_getCursorSpelling(fn));
+    if (first_time(l->arena, &l->unsigned_functions, name)) {
+        String8 type = type_said(t.arena, clang_getCursorType(fn), b_false);
+        report(l, at, "no-signature",
+               Str8F(t.arena, "'%.*s' has no signature; from its C type: %.*s : %.*s", Str8Expand(name),
+                     Str8Expand(name), Str8Expand(type)));
+    }
+    ScratchRelease(t);
+}
+
+/* every function has one, in unsafe, too; but for main, whose type is C's,
+ * and for what CBELT_SLICE makes */
+internal void check_function(Lint *l, CXCursor fn) {
+    ArenaTemp t = ScratchGet(&l->arena, 1);
+    String8 name = cx_string(t.arena, clang_getCursorSpelling(fn));
+    b32 needs_none = Str8Match(name, Str8Lit("main")) || made_by_library(l, fn);
+    if (!needs_none && !find_sig(l, name))
+        report_no_signature(l, fn, fn);
+    ScratchRelease(t);
+}
+
 internal void check_function_use(Lint *l, CXCursor c, CXCursor fn) {
     ArenaTemp t = ScratchGet(&l->arena, 1);
     String8 name = cx_string(t.arena, clang_getCursorSpelling(fn));
+    SigNode *sig = find_sig(l, name);
+    b32 is_builtin = Str8HasPrefix(name, Str8Lit("__builtin_"));
     if (is_banned_function(name))
         report(l, c, "banned-call", Str8F(t.arena, "'%.*s' is not for safe code", Str8Expand(name)));
-    else if (!Str8HasPrefix(name, Str8Lit("__builtin_")) && !find_sig(l, name) && !made_by_library(l, fn))
-        report(l, c, "no-signature",
-               Str8F(t.arena, "'%.*s' has no signature; from its C type: %.*s : %.*s", Str8Expand(name),
-                     Str8Expand(name), Str8Expand(type_said(t.arena, clang_getCursorType(fn), b_false))));
+    else if (sig && sig->sig.unsafe)
+        report(l, c, "unsafe-call", Str8F(t.arena, "'%.*s' is unsafe to call", Str8Expand(name)));
+    else if (!sig && !is_builtin && !made_by_library(l, fn))
+        report_no_signature(l, c, fn);
     ScratchRelease(t);
 }
 
@@ -769,6 +807,8 @@ internal enum CXChildVisitResult check(CXCursor c, CXCursor parent, CXClientData
     }
     if (clang_isPreprocessing(k))
         return CXChildVisit_Continue;
+    if (k == CXCursor_FunctionDecl && p.file && (p.file->opted || p.file->library))
+        check_function(l, c);
     /* p[i] begins where p does, which a macro of the library may have written: PushArray(...)[i] */
     CXSourceLocation written = k == CXCursor_ArraySubscriptExpr ? clang_getRangeEnd(clang_getCursorExtent(c)) : loc;
     /* an unsafe function may still have safe lines in it: go on inside */

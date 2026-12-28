@@ -4,6 +4,7 @@
 /* cbelt's annotations, parsed. No libclang here, and nothing unsafe.
  *
  *   NAME : TYPE [where ...]            a function's signature
+ *   unsafe NAME : TYPE [where ...]     the same, but safe code can't call it
  *   type NAME ...                      (accepted, not used yet)
  *
  *   TYPE    type (-> type)*            the last is the result; `...` may be the last parameter
@@ -43,11 +44,11 @@ typedef struct {
     SigKind kind;
     String8 name;
     SigType *type; /* Sig_Val */
+    b32 unsafe;
     String8 where; /* as written, not looked at yet */
     String8 error; /* empty: it is well formed */
 } Sig;
 
-//@ Sig_Parse : Arena 'r ptr -> String8 'r -> Sig 'r
 Sig Sig_Parse(Arena *arena, String8 text); /* without the `//@` */
 
 #endif /* SIG_H */

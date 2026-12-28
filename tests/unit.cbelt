@@ -1,0 +1,15 @@
+// the tests
+
+crashes : (unit -> unit) ptr -> b32
+slice_at : U32Slice 'a -> usize -> u32
+str_at : String8 'a -> usize -> u8
+in_range : unit -> unit
+slice_past_end : unit -> unit
+string_past_end : unit -> unit
+count_wraps : unit -> unit
+size_wraps : unit -> unit
+arena_full : unit -> unit
+scratch_conflicts : unit -> unit
+test_arena : unit -> unit
+test_slice : unit -> unit
+test_string : unit -> unit

@@ -15,8 +15,10 @@ compiler builds it, types live in `//@` comments, and without the tools
 - No refinement types for now.
 - Annotations may stand in `X.cbelt` beside `X.h` or `X.c` in place of comments in
   the code. `COUNTED` and `CBELT_UNSAFE` stay in the code.
-- `CBELT_UNSAFE` skips bodies, never signatures; safe code calls only
-  functions that have a cbelt signature.
+- `CBELT_UNSAFE` skips bodies, never signatures.
+- Signatures are complete: every function has one, `static` and unsafe ones, too.
+  It is more to write, and it is what makes the rest worth something.
+- gyt's port in `.cache/` is an experiment: nothing goes from it into gyt.
 - The linter and the checker are in C, with libclang (`tool/`). What needs no
   libclang is itself safe cbelt C (`tool/sig.c`).
 - A nix flake, like the other projects.
@@ -106,5 +108,3 @@ of gyt's tests pass, with the sanitizers and against git.
 
 To do because of it: typed thread functions and a typed sort in the library
 would take away four of the six unsafe places. `Min` that evaluates once.
-Whether safe `static` functions need a signature: 19 of the 77 written here
-only repeat the C type, or nearly.

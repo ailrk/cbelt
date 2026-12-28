@@ -3,6 +3,7 @@
 #include <cbelt.h>
 #include <cbelt_short.h>
 #include <setjmp.h>
+#include <stdarg.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -40,7 +41,13 @@ void twice(u32 a);
 //@     -> ('a ptr -> unit)
 //@     -> 'a ptr -> unit where 'a != scratch
 void over_lines(u32 a, u64 const *b, void (*f)(void *), void *c);
-void unsigned_fn(u32 a);
+void unsigned_fn(u32 a);        // expect: no-signature
+
+typedef u32 HandlerFn(u32 *p, u32 n);
+HandlerFn by_typedef; // expect: no-signature
+
+//@ takes_va : char const ptr -> va_list -> unit
+void takes_va(char const *fmt, va_list args);
 
 //@ indexing : Arena 'r ptr -> u32 ptr -> U32Slice 'r -> usize -> u32
 u32 indexing(Arena *arena, u32 *p, U32Slice s, usize i) {
@@ -71,10 +78,10 @@ void calls(Arena *arena) {
     void (*f)(void *) = free;  // expect: banned-call
     f(m);
     MemZero(m, 4);             // expect: banned-call
-    unsigned_fn(1);            // expect: no-signature
+    unsigned_fn(1);            /* said above, once */
     puts("x");                 // expect: no-signature
-    other_raw(0);              // expect: no-signature
-    ArenaPush(arena, 4);       // expect: no-signature
+    other_raw(0);              /* said in other.h */
+    ArenaPush(arena, 4);       // expect: unsafe-call
     twice(1);
     u32 *p = m;                // expect: pointer-cast
     p = (u32 *)m;              // expect: pointer-cast
@@ -115,6 +122,13 @@ void forging(U32Slice *s, u32 *p, usize **out) {
 
 #define DEREF(p) ((p)[1])
 #define CBELT_UNSAFE "for a while"
+static u32 unsafe_too(u32 *p) { // expect: no-signature
+    return p[3];
+}
+//@ unsafe raw_read : u32 ptr -> u32
+static u32 raw_read(u32 *p) {
+    return unsafe_too(p) + p[2];
+}
 //@ in_unsafe : u32 ptr -> u32
 u32 in_unsafe(u32 *p) {
     return p[1] + DEREF(p);
@@ -131,6 +145,7 @@ u32 after_unsafe(u32 *p) {
 #define CBELT_UNSAFE "inside a function"
     x += p[2];
 #undef CBELT_UNSAFE
+    x += raw_read(p);          // expect: unsafe-call
     return x + p[3] + in_unsafe(p); // expect: bare-index
 }
 #define CBELT_UNSAFE // expect: unsafe-reason

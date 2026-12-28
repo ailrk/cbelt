@@ -1,0 +1,11 @@
+// the parser of signatures
+
+Sig_Parse : Arena 'r ptr -> String8 'r -> Sig 'r
+is_ident : u8 -> b32
+ident_length : String8 'a -> usize -> usize
+advance : Parser 'r ptr -> unit
+fail : Parser 'r ptr -> String8 'a -> unit
+tok_is : Parser 'r ptr -> String8 'a -> b32
+make : Parser 'r ptr -> SigTypeKind -> String8 'r -> SigType 'r ptr option -> SigType 'r ptr
+parse_arrows : Parser 'r ptr -> SigType 'r ptr
+parse_type : Parser 'r ptr -> SigType 'r ptr

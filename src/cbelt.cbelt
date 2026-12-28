@@ -1,0 +1,6 @@
+// what is only cbelt.c's own; the library's interface is in include/cbelt.cbelt
+
+arena_push : Arena 'r ptr -> usize -> usize -> usize -> 'a ptr
+arena_give_back : Arena 'r ptr -> unit
+is_space : u8 -> b32
+str8_fv : Arena 'r ptr -> char const ptr -> va_list -> String8 'r

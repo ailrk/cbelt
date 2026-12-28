@@ -27,7 +27,7 @@
           doCheck = true;
           checkPhase = "just cc=$CC test";
           installPhase = ''
-            install -Dm644 -t $out/include include/*.h
+            install -Dm644 -t $out/include include/*.h include/*.cbelt
             install -Dm644 -t $out/lib dist/libcbelt.a
             install -Dm755 -t $out/bin dist/cbelt
             # it asks clang where the system's headers are

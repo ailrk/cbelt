@@ -18,13 +18,20 @@ lets what stands between break the rules. A `.c` file may leave out the
 `#undef`: it then lasts to the end. A header may not: the next file's `#define`
 would clash with it.
 
-Unsafe lets a function's body pass, not its signature: safe code calls only
-functions that have one, so an unsafe function still says what it promises.
+Unsafe lets a function's body pass, not its signature: an unsafe function still
+says what it promises.
 
 ## Signatures
 
     //@ Repo_ReadCommit : Arena 'r ptr -> Repo ptr -> Hash commit -> Commit 'r
     Commit Repo_ReadCommit(Arena *arena, Repo *r, Hash id);
+
+**Every function has one**: `static`, unsafe, and those of another library that
+safe code calls. Only `main` has none, and what `CBELT_SLICE` and `CBELT_ARRAY`
+make. A function that is only right if the caller keeps to something C can't
+say is `unsafe`: it has its signature, and safe code can't call it.
+
+    //@ unsafe Str8Range : u8 ptr -> u8 ptr -> String8 'r
 
 It may stand anywhere in a file that includes `<cbelt.h>`, so a function of
 another library can be given one, too. A line that begins with `->` or `where`, or

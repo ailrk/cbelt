@@ -16,7 +16,8 @@ got=$("$cbelt" lint bad.c -- $args | grep -E '^bad\.c:' | sed -E 's/^bad\.c:([0-
 if ! diff <(sort -n <<<"$want") <(sort -n <<<"$got"); then echo "bad.c: < wanted, > got"; fail=1; fi
 "$cbelt" lint bad.c -- $args >/dev/null; [ $? = 1 ] || { echo "bad.c: exit code"; fail=1; }
 
-"$cbelt" lint bad.c -- $args | grep -q "^other\.h:10:.*\[unsafe-open\]$" || { echo "other.h: left open, not said"; fail=1; }
+got=$("$cbelt" lint bad.c -- $args | sed -nE 's/^(other\.h:[0-9]+):.*\[([a-z-]+)\]$/\1 \2/p' | sort)
+[ "$got" = "$(printf 'other.h:10 unsafe-open\nother.h:6 no-signature')" ] || { echo "other.h: got: $got"; fail=1; }
 # signatures in apart.cbelt: the wrong one, the one of nothing, and the one that is missing
 got=$("$cbelt" lint apart.c -- $args | sed -nE 's/^([a-z.]+:[0-9]+):.*\[([a-z-]+)\]$/\1 \2/p' | sort)
 want_apart=$(printf 'apart.c:11 no-signature\napart.cbelt:6 signature\napart.cbelt:8 signature\napart.cbelt:9 signature')
