@@ -7,14 +7,14 @@ type String8List ('r : region)
 type String8Node ('r : region)
 
 CbeltSetDieHook : CbeltDieHook ptr -> unit
-CbeltDie : char const ptr -> unit
+CbeltDie : char const ptr -> never
 ArenaAlloc : usize -> Arena 'r ptr
 ArenaRelease : Arena 'r ptr -> unit
 ArenaClear : Arena 'r ptr -> unit
 ArenaPos : Arena 'r ptr -> usize
-ArenaTempBegin : Arena 'r ptr -> ArenaTemp 'r
-ArenaTempEnd : ArenaTemp 'r -> unit
-ScratchGet : Arena 'c ptr ptr -> u32 -> ArenaTemp 's
+ArenaTempBegin : Arena 'r ptr -> own ArenaTemp 'r
+ArenaTempEnd : own ArenaTemp 'r -> unit
+ScratchGet : Arena 'c ptr ptr -> u32 -> own ArenaTemp 's
 ScratchThreadFree : unit -> unit
 Str8Prefix : String8 'a -> usize -> String8 'a
 Str8Suffix : String8 'a -> usize -> String8 'a

@@ -124,7 +124,19 @@ internal SigType *parse_bounded(Parser *p, SigType *of) {
     return t;
 }
 
+internal SigType *parse_type(Parser *p);
+
+/* own ArenaTemp 'r */
+internal SigType *parse_own(Parser *p) {
+    advance(p);
+    SigType *t = parse_type(p);
+    t->own = b_true;
+    return t;
+}
+
 internal SigType *parse_type(Parser *p) {
+    if (tok_is(p, Str8Lit("own")))
+        return parse_own(p);
     SigType *t = make(p, SigType_Name, p->tok, 0);
     if (p->kind == Tok_Open) {
         advance(p);

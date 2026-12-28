@@ -1,0 +1,40 @@
+// what is owned, along each way
+statement : Walk ptr -> CXCursor -> unit
+expression : Walk ptr -> CXCursor -> unit
+push_cursor : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
+parts_of : Walk ptr -> CXCursor -> CursorList
+offset_of : CXSourceLocation -> u32
+merge : State ptr -> State const ptr -> unit
+same_state : State const ptr -> State const ptr -> b32
+say_at : Walk ptr -> CXSourceLocation -> String8 'a -> unit
+say : Walk ptr -> CXCursor -> String8 'a -> unit
+brace_of : Walk ptr -> CXCursor -> CXSourceLocation
+owner_of : Walk ptr -> CXCursor -> Owner ptr
+index_of : Walk ptr -> Owner ptr -> u32
+is_local : CXCursor -> b32
+new_owner : Walk ptr -> CXCursor -> Owner ptr
+variable_in : CXCursor -> CXCursor
+called : Walk ptr -> CXCursor -> SigNode ptr
+makes_owned : Walk ptr -> CXCursor -> b32
+use : Walk ptr -> CXCursor -> Owner ptr -> unit
+give : Walk ptr -> CXCursor -> CXCursor -> String8 'a -> unit
+put : Walk ptr -> CXCursor -> CXCursor -> b32
+leave : Walk ptr -> CXSourceLocation -> u32 -> char const ptr -> unit
+call : Walk ptr -> CXCursor -> unit
+dropped : Walk ptr -> CXCursor -> unit
+part : Walk ptr -> CXCursor -> unit
+either_way : Walk ptr -> CXCursor -> unit
+declaration : Walk ptr -> CXCursor -> unit
+block : Walk ptr -> CXCursor -> unit
+for_parts : Walk ptr -> CXCursor -> LoopParts
+is_always : CXCursor -> b32
+loop_round : Walk ptr -> LoopParts ptr -> State ptr -> unit
+loop : Walk ptr -> LoopParts -> unit
+switch_cases : Walk ptr -> CXCursor -> State const ptr -> b32 ptr -> unit
+switch_statement : Walk ptr -> CXCursor -> unit
+jump : Walk ptr -> CXCursor -> b32 -> unit
+return_statement : Walk ptr -> CXCursor -> unit
+if_statement : Walk ptr -> CXCursor -> unit
+check_ways : Lint ptr -> CXCursor -> unit
+look_function : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
+Own_Check : Lint ptr -> unit

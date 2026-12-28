@@ -22,3 +22,4 @@ parse_brands : Parser 'r ptr -> SigParam 'r ptr
 parse_typing : Parser 'r ptr -> Sig 'r ptr -> unit
 parse_bounded : Parser 'r ptr -> SigType 'r ptr -> SigType 'r ptr
 parse_type_decl : Parser 'r ptr -> Sig 'r ptr -> b32 -> unit
+parse_own : Parser 'r ptr -> SigType 'r ptr

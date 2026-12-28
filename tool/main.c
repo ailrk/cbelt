@@ -13,6 +13,7 @@
 #include "brand.h"
 #include "kind.h"
 #include "lint.h"
+#include "own.h"
 #include "source.h"
 #include "tell.h"
 #include <cbelt.h>
@@ -61,6 +62,7 @@ internal b32 lint_file(Lint *l, CXIndex index, char const *path, char const *con
         Lint_Rules(l);
         Kind_Check(l);
         Brand_Check(l);
+        Own_Check(l);
         Kind_CheckUnused(l);
     }
     clang_disposeTranslationUnit(l->tu);

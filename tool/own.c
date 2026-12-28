@@ -1,0 +1,672 @@
+/*
+ * Follows each way through a function (own.h).
+ *
+ * For each local variable that owns something, what may be true of it here:
+ * it holds it, it has given it up, or it never had it. Where two ways meet,
+ * both are possible. A loop is walked until nothing new becomes possible, and
+ * only then is anything said.
+ *
+ * Something owned is made by a call whose result is `own`, and given up by
+ * going to a parameter that is `own`, to another variable, or out by return.
+ */
+#include "own.h"
+#include <cbelt.h>
+#include <cbelt_short.h>
+
+#define CBELT_UNSAFE "libclang's interface: raw pointers, callbacks with void *"
+
+#define OWN_MAX 64 /* variables that own something, in one function */
+
+enum {
+    Own_Never = 1 << 0,
+    Own_Held = 1 << 1,
+    Own_Gone = 1 << 2,
+};
+
+typedef struct {
+    CXCursor decl;
+    String8 name;
+    u32 depth; /* of the block it is in */
+} Owner;
+
+/* what may be true at one place */
+typedef struct {
+    b32 reached;
+    u8 of[OWN_MAX]; /* Own_..., by owner */
+} State;
+
+/* where break and continue go */
+typedef struct Loop Loop;
+struct Loop {
+    Loop *outer;
+    u32 depth;
+    b32 is_switch;
+    State at_break, at_continue;
+};
+
+typedef struct {
+    Lint *l;
+    CXCursor function;
+    String8 name;
+    SigNode *sig;
+    Owner owners[OWN_MAX];
+    u32 owner_count;
+    u32 depth;
+    b32 quiet; /* a loop's first rounds: not all is known yet */
+    Loop *loop;
+    State now;
+} Walk;
+
+typedef struct {
+    CXCursor *v;
+    u32 count, cap;
+    Arena *arena;
+} CursorList;
+
+internal void statement(Walk *w, CXCursor c);
+internal void expression(Walk *w, CXCursor c);
+
+/* ---- the tree ---- */
+
+internal enum CXChildVisitResult push_cursor(CXCursor c, CXCursor parent, CXClientData data) {
+    Unused(parent);
+    CursorList *list = data;
+    if (list->count == list->cap) {
+        u32 cap = list->cap ? list->cap * 2 : 8;
+        CXCursor *v = PushArrayNoZero(list->arena, CXCursor, cap);
+        if (list->count)
+            MemCopy(v, list->v, sizeof(CXCursor) * list->count);
+        list->v = v;
+        list->cap = cap;
+    }
+    list->v[list->count++] = c;
+    return CXChildVisit_Continue;
+}
+
+internal CursorList parts_of(Walk *w, CXCursor c) {
+    CursorList list = { .arena = w->l->arena };
+    clang_visitChildren(c, push_cursor, &list);
+    return list;
+}
+
+internal u32 offset_of(CXSourceLocation loc) {
+    unsigned offset = 0;
+    clang_getFileLocation(loc, 0, 0, 0, &offset);
+    return offset;
+}
+
+/* ---- states ---- */
+
+internal void merge(State *into, State const *from) {
+    if (!from->reached)
+        return;
+    if (!into->reached) {
+        *into = *from; /* what is known of a way that isn't gone is no matter */
+        return;
+    }
+    for (u32 i = 0; i < OWN_MAX; i++)
+        into->of[i] |= from->of[i];
+}
+
+internal b32 same_state(State const *a, State const *b) {
+    return a->reached == b->reached && MemMatch(a->of, b->of, sizeof(a->of));
+}
+
+internal void say_at(Walk *w, CXSourceLocation at, String8 what) {
+    Place p = place_of(w->l, at);
+    b32 is_ours = p.file && p.file->opted && !is_unsafe(p.file, p.line);
+    if (w->now.reached && !w->quiet && is_ours)
+        report_at(w->l, p.file->name, p.line, p.col, "own", what);
+}
+
+internal void say(Walk *w, CXCursor at, String8 what) {
+    say_at(w, clang_getCursorLocation(at), what);
+}
+
+/* a block's closing brace */
+internal CXSourceLocation brace_of(Walk *w, CXCursor block) {
+    CXFile file = 0;
+    unsigned offset = 0;
+    clang_getFileLocation(clang_getRangeEnd(clang_getCursorExtent(block)), &file, 0, 0, &offset);
+    return clang_getLocationForOffset(w->l->tu, file, offset ? offset - 1 : 0);
+}
+
+internal Owner *owner_of(Walk *w, CXCursor decl) {
+    for (u32 i = 0; i < w->owner_count; i++)
+        if (clang_equalCursors(w->owners[i].decl, decl))
+            return &w->owners[i];
+    return 0;
+}
+
+internal u32 index_of(Walk *w, Owner *o) {
+    return (u32)(o - w->owners);
+}
+
+internal b32 is_local(CXCursor decl) {
+    enum CXCursorKind k = clang_getCursorKind(decl);
+    CXCursor parent = clang_getCursorSemanticParent(decl);
+    b32 is_static = clang_Cursor_getStorageClass(decl) == CX_SC_Static;
+    return k == CXCursor_ParmDecl ||
+           (k == CXCursor_VarDecl && clang_getCursorKind(parent) == CXCursor_FunctionDecl && !is_static);
+}
+
+/* 0: there are too many to follow, which is told */
+internal Owner *new_owner(Walk *w, CXCursor decl) {
+    Owner *o = owner_of(w, decl);
+    if (o)
+        return o;
+    if (w->owner_count == OWN_MAX) {
+        say(w, decl, Str8F(w->l->arena, "more than %d variables that own something, too many to follow", OWN_MAX));
+        return 0;
+    }
+    o = &w->owners[w->owner_count++];
+    o->decl = decl;
+    o->name = cx_string(w->l->arena, clang_getCursorSpelling(decl));
+    o->depth = w->depth;
+    return o;
+}
+
+/* ---- giving and taking ---- */
+
+internal CXCursor variable_in(CXCursor c) {
+    c = strip(c);
+    if (clang_getCursorKind(c) != CXCursor_DeclRefExpr)
+        return clang_getNullCursor();
+    CXCursor to = clang_getCursorReferenced(c);
+    return is_local(to) ? to : clang_getNullCursor();
+}
+
+/* the function a call is to, by its signature */
+internal SigNode *called(Walk *w, CXCursor call) {
+    CXCursor fn = clang_getCursorReferenced(call);
+    if (clang_getCursorKind(fn) != CXCursor_FunctionDecl)
+        return 0;
+    SigNode *sig = find_sig(w->l, cx_string(w->l->arena, clang_getCursorSpelling(fn)));
+    return sig && !sig->sig.error.size ? sig : 0;
+}
+
+internal b32 makes_owned(Walk *w, CXCursor c) {
+    c = strip(c);
+    SigNode *sig = clang_getCursorKind(c) == CXCursor_CallExpr ? called(w, c) : 0;
+    return sig && sig->sig.type->inner->own;
+}
+
+internal void use(Walk *w, CXCursor c, Owner *o) {
+    u8 is = w->now.of[index_of(w, o)];
+    if (is & Own_Gone)
+        say(w, c,
+            Str8F(w->l->arena,
+                  is == Own_Gone ? "'%.*s' is used after it was given up" : "'%.*s' may have been given up already",
+                  Str8Expand(o->name)));
+}
+
+/* the variable's thing goes to somebody else */
+internal void give(Walk *w, CXCursor c, CXCursor decl, String8 to) {
+    Arena *arena = w->l->arena;
+    Owner *o = owner_of(w, decl);
+    String8 name = cx_string(arena, clang_getCursorSpelling(decl));
+    if (!o) {
+        say(w, c,
+            Str8F(arena, "%.*s takes what is its own, and '%.*s' doesn't own it", Str8Expand(to), Str8Expand(name)));
+        return;
+    }
+    u8 *is = &w->now.of[index_of(w, o)];
+    if (*is == Own_Gone)
+        say(w, c, Str8F(arena, "'%.*s' is given up a second time", Str8Expand(name)));
+    else if (*is & Own_Gone)
+        say(w, c, Str8F(arena, "'%.*s' may have been given up already", Str8Expand(name)));
+    else if (*is & Own_Never)
+        say(w, c, Str8F(arena, "'%.*s' may own nothing yet", Str8Expand(name)));
+    *is = Own_Gone;
+}
+
+/* c, which may be owned, goes into the variable */
+internal b32 put(Walk *w, CXCursor c, CXCursor decl) {
+    CXCursor from = variable_in(c);
+    Owner *source = clang_Cursor_isNull(from) ? 0 : owner_of(w, from);
+    b32 is_made = makes_owned(w, c);
+    if (!is_made && !source)
+        return b_false;
+    if (is_made)
+        expression(w, strip(c));
+    else
+        give(w, c, from, Str8Lit("the variable"));
+    Owner *o = new_owner(w, decl);
+    if (!o)
+        return b_true;
+    u8 *is = &w->now.of[index_of(w, o)];
+    if (*is & Own_Held)
+        say(w, c,
+            Str8F(w->l->arena, "'%.*s' is written over while it %s something", Str8Expand(o->name),
+                  *is == Own_Held ? "owns" : "may own"));
+    *is = Own_Held;
+    return b_true;
+}
+
+/* the way ends here for all that is declared deeper than `depth` */
+internal void leave(Walk *w, CXSourceLocation at, u32 depth, char const *how) {
+    for (u32 i = 0; i < w->owner_count; i++) {
+        Owner *o = &w->owners[i];
+        u8 *is = &w->now.of[i];
+        if (o->depth <= depth)
+            continue;
+        if (*is & Own_Held) {
+            Place from = place_of(w->l, clang_getCursorLocation(o->decl));
+            say_at(w, at,
+                   Str8F(w->l->arena, "%s '%.*s' (line %u) %s given up", how, Str8Expand(o->name), from.line,
+                         *is == Own_Held ? "is not" : "may not be"));
+        }
+        *is = Own_Never;
+    }
+}
+
+/* ---- expressions ---- */
+
+internal void call(Walk *w, CXCursor c) {
+    Arena *arena = w->l->arena;
+    SigNode *sig = called(w, c);
+    CursorList parts = parts_of(w, c);
+    if (!sig && parts.count)
+        expression(w, parts.v[0]); /* the function may be an expression, too */
+    SigType *param = sig ? sig->sig.type->params : 0;
+    int count = clang_Cursor_getNumArguments(c);
+    /* all are looked at before any is given away */
+    for (int i = 0; i < count; i++) {
+        CXCursor arg = clang_Cursor_getArgument(c, (unsigned)i);
+        b32 is_own = param && param->own;
+        param = param ? param->next : 0;
+        if (!is_own || clang_Cursor_isNull(variable_in(arg)))
+            expression(w, is_own && makes_owned(w, arg) ? strip(arg) : arg);
+    }
+    param = sig ? sig->sig.type->params : 0;
+    for (int i = 0; i < count && param; i++, param = param->next) {
+        if (!param->own)
+            continue;
+        CXCursor arg = clang_Cursor_getArgument(c, (unsigned)i);
+        CXCursor decl = variable_in(arg);
+        String8 to = Str8F(arena, "'%.*s'", Str8Expand(sig->sig.name));
+        if (!clang_Cursor_isNull(decl))
+            give(w, arg, decl, to);
+        else if (!makes_owned(w, arg))
+            say(w, arg, Str8F(arena, "%.*s takes what is its own, and it can't be seen who owns this", Str8Expand(to)));
+    }
+    SigType *result = sig ? sig->sig.type->inner : 0;
+    String8 name = cx_string(arena, clang_getCursorSpelling(clang_getCursorReferenced(c)));
+    b32 ends = Str8Match(name, Str8Lit("__builtin_trap")) || Str8Match(name, Str8Lit("__builtin_unreachable"));
+    if (ends || (result && result->kind == SigType_Name && Str8Match(result->name, Str8Lit("never"))))
+        w->now.reached = b_false;
+}
+
+/* made, and nobody has it */
+internal void dropped(Walk *w, CXCursor c) {
+    SigNode *sig = called(w, strip(c));
+    say(w, c,
+        Str8F(w->l->arena, "what '%.*s' makes must be given up, and nothing holds it", Str8Expand(sig->sig.name)));
+}
+
+internal void part(Walk *w, CXCursor c) {
+    if (makes_owned(w, c))
+        dropped(w, strip(c));
+    expression(w, c);
+}
+
+internal void either_way(Walk *w, CXCursor c) {
+    State before = w->now;
+    part(w, c);
+    merge(&w->now, &before);
+}
+
+internal void expression(Walk *w, CXCursor c) {
+    enum CXCursorKind k = clang_getCursorKind(c);
+    if (k == CXCursor_CallExpr) {
+        call(w, c);
+        return;
+    }
+    if (k == CXCursor_DeclRefExpr) {
+        Owner *o = owner_of(w, clang_getCursorReferenced(c));
+        if (o)
+            use(w, c, o);
+        return;
+    }
+    if (k == CXCursor_StmtExpr) {
+        CursorList inside = parts_of(w, c);
+        for (u32 i = 0; i < inside.count; i++)
+            statement(w, inside.v[i]);
+        return;
+    }
+    CursorList parts = parts_of(w, c);
+    enum CXBinaryOperatorKind op = k == CXCursor_BinaryOperator ? clang_getCursorBinaryOperatorKind(c) : 0;
+    if (parts.count == 2 && op == CXBinaryOperator_Assign) {
+        CXCursor to = variable_in(parts.v[0]);
+        if (!clang_Cursor_isNull(to) && put(w, parts.v[1], to))
+            return;
+        CXCursor from = variable_in(parts.v[1]);
+        Owner *o = clang_Cursor_isNull(from) ? 0 : owner_of(w, from);
+        if (o)
+            say(w, parts.v[1], Str8F(w->l->arena, "'%.*s' is kept where cbelt can't follow it", Str8Expand(o->name)));
+        part(w, parts.v[1]);
+        if (clang_Cursor_isNull(to))
+            expression(w, parts.v[0]);
+        return;
+    }
+    if (parts.count == 2 && (op == CXBinaryOperator_LAnd || op == CXBinaryOperator_LOr)) {
+        part(w, parts.v[0]);
+        either_way(w, parts.v[1]);
+        return;
+    }
+    if (parts.count == 3 && k == CXCursor_ConditionalOperator) {
+        part(w, parts.v[0]);
+        State before = w->now;
+        part(w, parts.v[1]);
+        State yes = w->now;
+        w->now = before;
+        part(w, parts.v[2]);
+        merge(&w->now, &yes);
+        return;
+    }
+    b32 is_same = k == CXCursor_ParenExpr || k == CXCursor_UnexposedExpr;
+    for (u32 i = 0; i < parts.count; i++) {
+        if (clang_isExpression(clang_getCursorKind(parts.v[i])) && !is_same)
+            part(w, parts.v[i]);
+        else
+            expression(w, parts.v[i]);
+    }
+}
+
+/* ---- statements ---- */
+
+internal void declaration(Walk *w, CXCursor c) {
+    CursorList decls = parts_of(w, c);
+    for (u32 i = 0; i < decls.count; i++) {
+        CXCursor decl = decls.v[i];
+        if (clang_getCursorKind(decl) != CXCursor_VarDecl)
+            continue;
+        CXCursor value = clang_Cursor_getVarDeclInitializer(decl);
+        if (clang_Cursor_isNull(value))
+            continue;
+        if (!is_local(decl) || !put(w, value, decl))
+            part(w, value);
+    }
+}
+
+internal void block(Walk *w, CXCursor c) {
+    CursorList parts = parts_of(w, c);
+    w->depth++;
+    for (u32 i = 0; i < parts.count; i++)
+        statement(w, parts.v[i]);
+    w->depth--;
+    leave(w, brace_of(w, c), w->depth, "the block ends, and");
+}
+
+typedef struct {
+    CXCursor init, condition, step, body; /* null: there is none */
+    b32 step_first;                       /* do: the body before the condition */
+} LoopParts;
+
+/* for (init; condition; step) body: clang leaves out those that aren't there,
+ * so which is which is told by the semicolons */
+internal LoopParts for_parts(Walk *w, CXCursor c) {
+    CXCursor none = clang_getNullCursor();
+    LoopParts loop = { none, none, none, none, b_false };
+    CursorList parts = parts_of(w, c);
+    if (!parts.count)
+        return loop;
+    loop.body = parts.v[parts.count - 1];
+
+    u32 semicolons[2] = { 0 };
+    u32 found = 0;
+    i32 nested = 0;
+    CXToken *toks = 0;
+    unsigned count = 0;
+    clang_tokenize(w->l->tu, clang_getCursorExtent(c), &toks, &count);
+    for (unsigned i = 0; i < count && found < 2; i++) {
+        String8 s = cx_string(w->l->arena, clang_getTokenSpelling(w->l->tu, toks[i]));
+        if (clang_getTokenKind(toks[i]) != CXToken_Punctuation || s.size != 1)
+            continue;
+        nested += s.str[0] == '(' || s.str[0] == '{';
+        nested -= s.str[0] == ')' || s.str[0] == '}';
+        if (s.str[0] == ';' && nested == 1)
+            semicolons[found++] = offset_of(clang_getTokenLocation(w->l->tu, toks[i]));
+    }
+    clang_disposeTokens(w->l->tu, toks, count);
+
+    for (u32 i = 0; i + 1 < parts.count; i++) {
+        u32 at = offset_of(clang_getRangeStart(clang_getCursorExtent(parts.v[i])));
+        if (at < semicolons[0])
+            loop.init = parts.v[i];
+        else if (at < semicolons[1])
+            loop.condition = parts.v[i];
+        else
+            loop.step = parts.v[i];
+    }
+    return loop;
+}
+
+/* while (1), for (;;): only break leaves it */
+internal b32 is_always(CXCursor condition) {
+    if (clang_Cursor_isNull(condition))
+        return b_true;
+    condition = strip(condition);
+    if (clang_getCursorKind(condition) != CXCursor_IntegerLiteral)
+        return b_false;
+    return !is_zero(condition);
+}
+
+/* once around; what leaves by the condition is in *out */
+internal void loop_round(Walk *w, LoopParts *parts, State *out) {
+    if (!parts->step_first && !clang_Cursor_isNull(parts->condition))
+        part(w, parts->condition);
+    if (!parts->step_first && !is_always(parts->condition))
+        merge(out, &w->now);
+    statement(w, parts->body);
+    merge(&w->now, &w->loop->at_continue);
+    if (!clang_Cursor_isNull(parts->step))
+        part(w, parts->step);
+    if (parts->step_first) {
+        part(w, parts->condition);
+        b32 is_once = is_zero(parts->condition); /* do { } while (0) */
+        if (!is_always(parts->condition))
+            merge(out, &w->now);
+        if (is_once)
+            w->now.reached = b_false;
+    }
+}
+
+internal void loop(Walk *w, LoopParts parts) {
+    w->depth++;
+    if (!clang_Cursor_isNull(parts.init))
+        statement(w, parts.init);
+    Loop here = { .outer = w->loop, .depth = w->depth };
+    b32 was_quiet = w->quiet;
+    State head = w->now;
+    w->loop = &here;
+    w->quiet = b_true;
+    for (;;) {
+        State out = { 0 };
+        here.at_break = here.at_continue = out;
+        w->now = head;
+        loop_round(w, &parts, &out);
+        State again = head;
+        merge(&again, &w->now);
+        if (same_state(&again, &head))
+            break;
+        head = again;
+    }
+    /* once more, with all that may be true at its head */
+    State out = { 0 };
+    here.at_break = here.at_continue = out;
+    w->quiet = was_quiet;
+    w->now = head;
+    loop_round(w, &parts, &out);
+    merge(&out, &here.at_break);
+    w->loop = here.outer;
+    w->now = out;
+    w->depth--;
+    if (!clang_Cursor_isNull(parts.init))
+        leave(w, clang_getCursorLocation(parts.init), w->depth, "the loop ends, and");
+}
+
+internal void switch_cases(Walk *w, CXCursor c, State const *in, b32 *has_default) {
+    enum CXCursorKind k = clang_getCursorKind(c);
+    if (k != CXCursor_CaseStmt && k != CXCursor_DefaultStmt) {
+        statement(w, c);
+        return;
+    }
+    *has_default |= k == CXCursor_DefaultStmt;
+    merge(&w->now, in);
+    CursorList parts = parts_of(w, c);
+    if (parts.count)
+        switch_cases(w, parts.v[parts.count - 1], in, has_default);
+}
+
+internal void switch_statement(Walk *w, CXCursor c) {
+    CursorList parts = parts_of(w, c);
+    if (parts.count < 2)
+        return;
+    part(w, parts.v[0]);
+    State in = w->now;
+    Loop here = { .outer = w->loop, .depth = w->depth, .is_switch = b_true };
+    w->loop = &here;
+    w->now = (State){ 0 };
+    b32 has_default = b_false;
+    CursorList cases = parts_of(w, parts.v[parts.count - 1]);
+    w->depth++;
+    for (u32 i = 0; i < cases.count; i++)
+        switch_cases(w, cases.v[i], &in, &has_default);
+    w->depth--;
+    leave(w, clang_getCursorLocation(c), w->depth, "the switch ends, and");
+    merge(&w->now, &here.at_break);
+    if (!has_default)
+        merge(&w->now, &in);
+    w->loop = here.outer;
+}
+
+internal void jump(Walk *w, CXCursor c, b32 is_continue) {
+    Loop *to = w->loop;
+    while (to && is_continue && to->is_switch)
+        to = to->outer;
+    if (to) {
+        leave(w, clang_getCursorLocation(c), to->depth, is_continue ? "the round ends, and" : "the loop is left, and");
+        merge(is_continue ? &to->at_continue : &to->at_break, &w->now);
+    }
+    w->now.reached = b_false;
+}
+
+internal void return_statement(Walk *w, CXCursor c) {
+    CursorList parts = parts_of(w, c);
+    b32 gives = w->sig && !w->sig->sig.error.size && w->sig->sig.type->inner->own;
+    if (parts.count) {
+        CXCursor value = parts.v[0];
+        CXCursor from = variable_in(value);
+        if (gives && !clang_Cursor_isNull(from))
+            give(w, value, from, Str8Lit("the result"));
+        else if (gives && makes_owned(w, value))
+            expression(w, strip(value));
+        else
+            part(w, value);
+        b32 is_seen = !clang_Cursor_isNull(from) || makes_owned(w, value);
+        if (gives && !is_seen)
+            say(w, value, Str8Lit("the result is own, and it can't be seen who owns this"));
+    }
+    leave(w, clang_getCursorLocation(c), 0, "returns, and");
+    w->now.reached = b_false;
+}
+
+internal void if_statement(Walk *w, CXCursor c) {
+    CursorList parts = parts_of(w, c);
+    if (parts.count < 2)
+        return;
+    part(w, parts.v[0]);
+    State before = w->now;
+    w->depth++; /* a branch without braces is a block, too */
+    statement(w, parts.v[1]);
+    State yes = w->now;
+    w->now = before;
+    if (parts.count > 2)
+        statement(w, parts.v[2]);
+    w->depth--;
+    merge(&w->now, &yes);
+}
+
+internal void statement(Walk *w, CXCursor c) {
+    CXCursor none = clang_getNullCursor();
+    switch ((int)clang_getCursorKind(c)) {
+    case CXCursor_CompoundStmt:
+        block(w, c);
+        break;
+    case CXCursor_DeclStmt:
+        declaration(w, c);
+        break;
+    case CXCursor_IfStmt:
+        if_statement(w, c);
+        break;
+    case CXCursor_ForStmt:
+        loop(w, for_parts(w, c));
+        break;
+    case CXCursor_WhileStmt: {
+        CursorList p = parts_of(w, c);
+        if (p.count == 2)
+            loop(w, (LoopParts){ none, p.v[0], none, p.v[1], b_false });
+    } break;
+    case CXCursor_DoStmt: {
+        CursorList p = parts_of(w, c);
+        if (p.count == 2)
+            loop(w, (LoopParts){ none, p.v[1], none, p.v[0], b_true });
+    } break;
+    case CXCursor_SwitchStmt:
+        switch_statement(w, c);
+        break;
+    case CXCursor_BreakStmt:
+        jump(w, c, b_false);
+        break;
+    case CXCursor_ContinueStmt:
+        jump(w, c, b_true);
+        break;
+    case CXCursor_ReturnStmt:
+        return_statement(w, c);
+        break;
+    default:
+        part(w, c);
+        break;
+    }
+}
+
+/* ---- functions ---- */
+
+internal void check_ways(Lint *l, CXCursor fn) {
+    ArenaTemp t = ScratchGet(&l->arena, 1);
+    Walk *w = PushStruct(t.arena, Walk);
+    w->l = l;
+    w->function = fn;
+    w->name = cx_string(l->arena, clang_getCursorSpelling(fn));
+    w->sig = find_sig(l, w->name);
+    w->now.reached = b_true;
+    MemSet(w->now.of, Own_Never, sizeof(w->now.of));
+    w->depth = 1;
+    SigType *param = w->sig && !w->sig->sig.error.size ? w->sig->sig.type->params : 0;
+    for (int i = 0; param && i < clang_Cursor_getNumArguments(fn); i++, param = param->next) {
+        Owner *o = param->own ? new_owner(w, clang_Cursor_getArgument(fn, (unsigned)i)) : 0;
+        if (o)
+            w->now.of[index_of(w, o)] = Own_Held;
+    }
+    CursorList parts = parts_of(w, fn);
+    if (parts.count) {
+        statement(w, parts.v[parts.count - 1]);
+        leave(w, clang_getCursorLocation(fn), 0, "the function ends, and");
+    }
+    ScratchRelease(t);
+}
+
+internal enum CXChildVisitResult look_function(CXCursor c, CXCursor parent, CXClientData data) {
+    Unused(parent);
+    Lint *l = data;
+    Place p = place_of(l, clang_getCursorLocation(c));
+    b32 is_ours = p.file && p.file->opted && clang_getCursorKind(c) == CXCursor_FunctionDecl;
+    if (is_ours && clang_isCursorDefinition(c) && !made_by_library(l, c))
+        check_ways(l, c);
+    return CXChildVisit_Continue;
+}
+
+void Own_Check(Lint *l) {
+    clang_visitChildren(clang_getTranslationUnitCursor(l->tu), look_function, l);
+}

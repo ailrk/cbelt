@@ -106,7 +106,7 @@ pointer only if it is to `const`: something else might be written there.
 | `n == m`, `n < x` | fine; `n == id` is wrong |
 
 Words with a meaning: `kind`, `type`, `newtype`, `unsafe`, `where`, `ptr`, `const`,
-`option`, `unit`, `struct`, `enum`, `region`, `any`.
+`option`, `own`, `unit`, `never`, `struct`, `enum`, `region`, `any`.
 
 ## What safe code does not do
 
@@ -123,9 +123,27 @@ Words with a meaning: `kind`, `type`, `newtype`, `unsafe`, `where`, `ptr`, `cons
 
 Indexing an array whose size is in its type (`u32 a[16]`) is fine.
 
-Every `ScratchGet` and `ArenaTempBegin` is ended once on each way out of its
-function, and nothing pushed on it is used after. An arena results are
-returned on is passed to `ScratchGet` as a conflict.
+## What is own
+
+    ScratchGet : Arena 'c ptr ptr -> u32 -> own ArenaTemp 's
+    ArenaTempEnd : own ArenaTemp 'r -> unit
+
+`own` in a result: whoever calls has it now, and must give it up. In a
+parameter: the call takes it. So on each way through a function, what a local
+variable owns is given up once, and the variable is not used after. It is given
+up to a parameter that is `own`, to another variable, or by `return` if the
+result is `own`. A parameter without `own` only borrows it.
+
+Where ways meet, what is true on one of them only is a mistake: "may have been
+given up already". A release under the same `if` as the get is not understood;
+write one `if` around both. Unsafe code is followed, too, and nothing is said of it.
+
+`never` is the result of a function that doesn't come back (`OS_Die`): what is
+owned there needs no release.
+
+An arena results are returned on is passed to `ScratchGet` as a conflict; this
+is not checked yet, nor that a pointer into scratch isn't used after it.
+
 
 ## Open questions
 
@@ -148,6 +166,7 @@ returned on is passed to `ScratchGet` as a conflict.
 | using scratch after its release, until it is pushed on again | AddressSanitizer |
 | `u32 *p = s.v; p[i]` past `count`, inside the arena | nothing in a normal build |
 | two slices of one array overlapping, data races, leaks onto a long-lived arena | nothing |
-| a scratch scope not ended, or used after, in a build without ASan | nothing |
+| something `own` not given up, or twice, or used after | `cbelt lint` |
+| a pointer into scratch used after its release, in a build without ASan | nothing |
 | a call through a function pointer, to a function without a signature | nothing |
 | local variables read before they are set | the compiler's warnings, some of them |

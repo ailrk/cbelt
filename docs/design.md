@@ -1,6 +1,6 @@
 # cbelt: design so far
 
-Status: design agreed in conversation on 2026-12-27; the library, the linter and the checker's brands are built; linear scopes and regions are not.
+Status: design agreed in conversation on 2026-12-27; the library, the linter, the checker's brands and what is `own` are built; regions are not.
 
 cbelt is a base library, a linter and (later) a type checker for a disciplined
 dialect of C. A project that uses it is still an ordinary C project: any
@@ -129,3 +129,15 @@ In gyt: the kinds of object with `file` (a manifest or a whole chunk) are
 `object`, and `content`, which names none, is only a `hash`. `gyt_gc.c` needs no
 word on any local. Six mistakes were planted, each a hash of the wrong kind; all
 six were found. `newtype` was tried on made-up code only so far.
+
+## What is own (2026-12-27)
+
+`own` in a signature, and a walk along each way of a function (`tool/own.c`).
+What may be true of a variable is a set (held, gone, never had), so loops come to
+an end by themselves. In gyt, all 34 files as they are: nothing found, and
+nothing wrongly. Each of the 172 releases taken out, then written twice, one at
+a time: all noticed (`just cbelt-release` in `.cache/gyt`).
+
+Only scratch so far. A lock (`gc_lock`) is no value that can be held, a file is
+only owned if it isn't -1, and arenas are kept in structs: each needs something
+more. `never` is taken at its word, C's `_Noreturn` is not looked at.

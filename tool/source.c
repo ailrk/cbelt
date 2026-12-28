@@ -313,7 +313,7 @@ internal b32 same_as_parameter(CXType named, CXType c) {
 }
 
 internal b32 names_type(Lint *l, String8 name, CXType c) {
-    if (Str8Match(name, Str8Lit("unit")))
+    if (Str8Match(name, Str8Lit("unit")) || Str8Match(name, Str8Lit("never")))
         return c.kind == CXType_Void;
     for (SigNode *n = l->sigs; n; n = n->next)
         if (n->sig.kind == Sig_Type && n->sig.type && Str8Match(n->sig.name, name))

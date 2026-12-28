@@ -4,7 +4,7 @@ warn    := "-std=c11 -Wall -Wextra -Wshadow -Iinclude"
 bounds  := "-fsanitize=bounds -fsanitize-trap=bounds"
 checked := "-g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
 
-tool    := "tool/sig.c tool/source.c tool/lint.c tool/kind.c tool/solve.c tool/brand.c tool/tell.c tool/main.c"
+tool    := "tool/sig.c tool/source.c tool/lint.c tool/kind.c tool/solve.c tool/brand.c tool/own.c tool/tell.c tool/main.c"
 tool_bin := "dist/cbelt"
 sources := "include/*.h src/*.c tool/*.c tool/*.h tests/*.c"
 

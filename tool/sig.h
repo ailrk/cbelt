@@ -11,8 +11,8 @@
  *   OWNER.NAME : TYPE                  a struct's field, or a function's local variable
  *
  *   TYPE    type (-> type)*            the last is the result; `...` may be the last parameter
- *   type    head suffix*
- *   head    NAME | struct NAME | enum NAME | 'a | unit | ( TYPE )
+ *   type    own? head suffix*          own: whoever gets it must give it up
+ *   head    NAME | struct NAME | enum NAME | 'a | unit | never | ( TYPE )
  *   suffix  ptr | const | option | 'a | ('a : KIND) | NAME     (the last three: arguments, as in Hash commit)
  */
 
@@ -37,6 +37,7 @@ struct SigType {
     SigType *params; /* linked by next */
     SigType *next;
     b32 variadic;
+    b32 own;
 };
 
 typedef enum {
