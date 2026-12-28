@@ -67,8 +67,8 @@ with `-fsanitize=bounds -fsanitize-trap=bounds`. Tried with clang 23.1.4 and gcc
 - clang needs `count` declared before `v`; gcc takes either order. So `String8` is
   `{size, str}` here.
 - The count must be raised before the element is written. `v[count++] = x` is
-  fine; `v[count] = x; count++` traps. Each file ported had one of these or a
-  neighbour that did, and only running it shows them.
+  fine; `v[count] = x; count++` traps. gyt had five such places, and only
+  running it shows them.
 
 ASan by itself does not see an overrun from one arena object into the next, so
 under ASan cbelt's arenas poison what is not pushed and leave gaps of 16 bytes.
