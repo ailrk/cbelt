@@ -1,7 +1,7 @@
 #include <cbelt.h>
 #include <cbelt_lib.h>
 
-CBELT_SLICE(U64Slice, u64);
+Slice(U64Slice, u64);
 //@ type U64Slice ('r : region)
 
 //@ sum : U64Slice 'r -> u64

@@ -9,8 +9,8 @@
  * tools; without them this is an ordinary library.
  *
  *   types     u8 ... f64, usize, b32
- *   slices    CBELT_SLICE: a pointer that knows its count
- *   arrays    CBELT_ARRAY: a slice that grows, on an arena
+ *   slices    Slice: a pointer that knows its count
+ *   arrays    GrowingArray: a slice that grows, on an arena
  *   arenas    all memory; scoped scratch for what is temporary
  *   strings   String8: bytes with their length, never NUL-terminated
  *
@@ -18,6 +18,7 @@
  *   Make      something of a given size, zeroed; Push puts one more into what is there
  *   NoZero    old contents are in it. Without the word it is zeroed
  *   Release   gives up what you own: an arena, what has one, something on the heap
+ *   Slice, GrowingArray, HeapArray declare a type, and the functions for it
  *   Of        looks at what is there already, and copies nothing
  *   PushArray, PushStruct, ArenaPush: onto the arena they are given
  *
@@ -171,7 +172,7 @@ void ScratchThreadFree(void); /* before a worker thread exits */
 #define PushStruct(a, T)         PushArray(a, T, 1)
 
 /* ---- slices ----
- *     CBELT_SLICE(HashSlice, Hash);
+ *     Slice(HashSlice, Hash);
  *     HashSlice ids = HashSliceMake(arena, n);      // zeroed
  *     for (usize i = 0; i < ids.count; i++) ... ids.v[i] ...
  *     HashSlice mine = HashSliceCopy(arena, ids);
@@ -179,7 +180,7 @@ void ScratchThreadFree(void); /* before a worker thread exits */
  *     HashSliceSort(ids, by_bytes);                 // CbeltOrder
  *     HashSlice some = HashSliceSub(ids, lo, hi);   // [lo, hi), cut to what there is
  * Index through the slice: `Hash *p = ids.v; p[i]` is not checked. */
-#define CBELT_SLICE(Name, T)                                                                                           \
+#define Slice(Name, T)                                                                                                 \
     typedef struct {                                                                                                   \
         usize count;                                                                                                   \
         T *v COUNTED(count);                                                                                           \
@@ -331,7 +332,7 @@ void CbeltSort(void *v, usize count, usize size, CbeltOrder *order);
 #define SliceOf(Name, a) ((Name){ .count = sizeof(a) / sizeof((a)[0]) + CbeltIsArray(a), .v = (a) })
 
 /* ---- arrays that grow ----
- *     CBELT_ARRAY(HashArray, HashSlice, Hash);      // after its slice
+ *     GrowingArray(HashArray, HashSlice, Hash);      // after its slice
  *     HashArray a = { 0 };
  *     HashArrayPush(arena, &a, h);                  // a.v[i] as in a slice
  *     Hash *h = HashArrayPushInPlace(own_arena, &a); // instead of Push: in place, h stays good
@@ -339,7 +340,7 @@ void CbeltSort(void *v, usize count, usize size, CbeltOrder *order);
  *     HashSlice s = HashArrayView(a);               // what it holds now
  * Growing copies to a place twice as big; a view from before still shows the
  * old place. */
-#define CBELT_ARRAY(Name, Slice, T)                                                                                       \
+#define GrowingArray(Name, ItsSlice, T)                                                                                   \
     typedef struct {                                                                                                      \
         usize count, cap;                                                                                                 \
         T *v COUNTED(count);                                                                                              \
@@ -374,8 +375,8 @@ void CbeltSort(void *v, usize count, usize size, CbeltOrder *order);
         if (count < a->count)                                                                                             \
             a->count = count;                                                                                             \
     }                                                                                                                     \
-    __attribute__((unused)) static inline Slice Name##View(Name a) {                                                      \
-        return (Slice){ .count = a.count, .v = a.v };                                                                     \
+    __attribute__((unused)) static inline ItsSlice Name##View(Name a) {                                                   \
+        return (ItsSlice){ .count = a.count, .v = a.v };                                                                  \
     }                                                                                                                     \
     _Static_assert(1, "")
 
@@ -385,18 +386,18 @@ void CbeltSort(void *v, usize count, usize size, CbeltOrder *order);
  *     Node *n = HeapNew(Node);                      // zeroed
  *     HeapRelease(n);
  * and arrays that grow, and move when they do:
- *     CBELT_HEAP_ARRAY(Ints, IntSlice, i32);        // after its slice
+ *     HeapArray(Ints, IntSlice, i32);        // after its slice
  *     Ints a = { 0 };
  *     IntsPush(&a, 5);                              // pointers into it are no good after this
  *     IntsCut(&a, 1);
  *     IntSlice s = IntsView(a);
  *     IntsRelease(&a);                              // a is empty then, and can be used again
- * With ArenaAlloc and CBELT_ARRAY's PushInPlace an array never moves. */
+ * With ArenaAlloc and GrowingArray's PushInPlace an array never moves. */
 #define HeapNew(T) ((T *)CbeltHeapNew(sizeof(T)))
 void *CbeltHeapNew(usize size);
 void HeapRelease(void *p); /* 0 is fine */
 void *CbeltHeapGrow(void *v, usize elem, usize *cap);
-#define CBELT_HEAP_ARRAY(Name, Slice, T)                                                                               \
+#define HeapArray(Name, ItsSlice, T)                                                                                   \
     typedef struct {                                                                                                   \
         usize count, cap;                                                                                              \
         T *v COUNTED(count);                                                                                           \
@@ -415,8 +416,8 @@ void *CbeltHeapGrow(void *v, usize elem, usize *cap);
         HeapRelease(a->v);                                                                                             \
         *a = (Name){ 0 };                                                                                              \
     }                                                                                                                  \
-    __attribute__((unused)) static inline Slice Name##View(Name a) {                                                   \
-        return (Slice){ .count = a.count, .v = a.v };                                                                  \
+    __attribute__((unused)) static inline ItsSlice Name##View(Name a) {                                                \
+        return (ItsSlice){ .count = a.count, .v = a.v };                                                               \
     }                                                                                                                  \
     _Static_assert(1, "")
 

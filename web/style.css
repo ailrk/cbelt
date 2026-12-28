@@ -35,3 +35,4 @@ figcaption { color: var(--soft); font-size: .92rem; margin-top: .5rem; }
 svg text { font: 13px system-ui, sans-serif; fill: var(--text); }
 svg .mono { font-family: ui-monospace, Menlo, monospace; }
 svg .soft { fill: var(--soft); }
+td em { color: var(--bad); font-style: normal; font-size: .85em; margin-left: .3em; }

@@ -2,8 +2,8 @@
 #define IDS_H
 #include <cbelt.h>
 typedef struct { u8 b[32]; } Hash;
-CBELT_SLICE(HashSlice, Hash);
-CBELT_ARRAY(HashArray, HashSlice, Hash);
+Slice(HashSlice, Hash);
+GrowingArray(HashArray, HashSlice, Hash);
 typedef struct { Hash tree; HashSlice parents; u32 time; } Commit;
 typedef struct Link Link;
 struct Link { Link *next; Hash id; };

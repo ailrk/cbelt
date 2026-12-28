@@ -16,9 +16,9 @@ struct Node {
     Node *next;
     u64 value[5];
 };
-CBELT_SLICE(IntSlice, u32);
-CBELT_HEAP_ARRAY(Ints, IntSlice, u32);
-CBELT_ARRAY(ArenaInts, IntSlice, u32);
+Slice(IntSlice, u32);
+HeapArray(Ints, IntSlice, u32);
+GrowingArray(ArenaInts, IntSlice, u32);
 
 static void *volatile g_sink; /* so that nothing is optimized away */
 

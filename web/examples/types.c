@@ -29,7 +29,7 @@ u32 numbers(Index const *ix, Edge const *e, u32 raw) {
 }
 
 typedef struct { u32 n; } Item;
-CBELT_SLICE(ItemSlice, Item);
+Slice(ItemSlice, Item);
 
 Item *find(ItemSlice all, u32 n) {
     for (usize i = 0; i < all.count; i++)

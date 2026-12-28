@@ -4,27 +4,73 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The base library · cbelt</title>
-<meta name="description" content="Arenas, slices, strings and growing arrays: cbelt.h, cbelt_lib.h and cbelt.c.">
+<meta name="description" content="All of cbelt's base library: arenas, slices, strings and growing arrays.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main>
 <nav><a href="index.html">cbelt</a> <a href="start.html">Start</a> <a href="library.html" aria-current="page">Library</a> <a href="examples.html">Examples</a> <a href="types.html">Types</a> <a href="memory.html">Memory</a> <a href="regions.html">Regions</a> <a href="locks.html">Locks</a> <a href="ideas.html">Ideas</a> <a href="limits.html">Limits</a></nav>
 <h1>The base library</h1>
-<p class="lead">The bare minimum: arenas, slices, strings and growing arrays.</p>
-<p>It is about 1,200 lines in three files: <code>cbelt.h</code>, <code>cbelt_lib.h</code> and <code>cbelt.c</code>. It has no hash tables, files, threads, Unicode or binary formats. Use libc or your own code for those.</p>
-<p>You can use the library without the checker.</p>
+<p class="lead">The bare minimum: arenas, slices, strings and growing arrays. This page has all of it.</p>
+<p>It is about 1,400 lines in three files: <code>cbelt.h</code>, <code>cbelt_lib.h</code> and <code>cbelt.c</code>. It has no hash tables, files, threads, Unicode or binary formats. Use libc or your own code for those. You can use the library without the checker.</p>
+<p><a href="#types">Types</a> · <a href="#arenas">Arenas</a> · <a href="#heap">The heap</a> · <a href="#slices">Slices</a> · <a href="#arrays">Growing arrays</a> · <a href="#counted">Counted pointers</a> · <a href="#strings">Strings</a> · <a href="#building">Building strings</a> · <a href="#buf">Buffers</a> · <a href="#lib">Short names</a> · <a href="#die">Ending the program</a></p>
+<p>The names follow four rules:</p>
+<ul>
+<li><code>Make</code> creates something of a given size. <code>Push</code> adds one more.</li>
+<li>Memory is zeroed, unless the name says <code>NoZero</code>.</li>
+<li><code>Release</code> gives up what you own: an arena, or something on the heap.</li>
+<li><code>Of</code> makes a view of something and copies nothing.</li>
+</ul>
+<p>What is marked <em>unsafe</em> can only be called from code marked <code>CBELT_UNSAFE</code>.</p>
 
-<h2>Arenas</h2>
+<h2 id="types">Types</h2>
+<div class="wide"><table>
+<tbody>
+<tr><td><code>u8</code>, <code>u16</code>, <code>u32</code>, <code>u64</code></td><td>unsigned numbers</td></tr>
+<tr><td><code>i8</code>, <code>i16</code>, <code>i32</code>, <code>i64</code></td><td>signed numbers</td></tr>
+<tr><td><code>f32</code>, <code>f64</code></td><td><code>float</code> and <code>double</code></td></tr>
+<tr><td><code>usize</code>, <code>isize</code></td><td>64 bits, on every system</td></tr>
+<tr><td><code>b32</code></td><td>a yes or no, 1 or 0</td></tr>
+</tbody></table></div>
+
+<h2 id="arenas">Arenas</h2>
 <p>An arena hands out memory and frees all of it at once. Scratch is an arena for work inside one function.</p>
 <pre>ArenaTemp t = ScratchGet(0, 0);
-u32 *counts = PushArray(t.arena, u32, 256);    // zeroed
+u32 *counts = PushArray(t.arena, u32, 256);
 ScratchRelease(t);</pre>
-<p><a href="memory.html">Memory</a> has more on arenas and on the heap.</p>
+<div class="wide"><table>
+<tbody>
+<tr><td><code>ArenaAlloc(cap)</code></td><td>a new arena with room for <code>cap</code> bytes. Be generous: only what is used takes memory. In a browser, big ones are cut</td></tr>
+<tr><td><code>ArenaForever(cap)</code></td><td>the same, for what lasts as long as the program</td></tr>
+<tr><td><code>ArenaRelease(arena)</code></td><td>frees the arena and everything in it</td></tr>
+<tr><td><code>ArenaClear(arena)</code></td><td>empties it, to be used again</td></tr>
+<tr><td><code>ArenaPos(arena)</code></td><td>how many bytes are in use</td></tr>
+<tr><td><code>PushStruct(arena, T)</code></td><td>one <code>T</code>, zeroed</td></tr>
+<tr><td><code>PushArray(arena, T, n)</code></td><td><code>n</code> of them, zeroed</td></tr>
+<tr><td><code>PushArrayNoZero(arena, T, n)</code></td><td>the same with old contents. Not for types with pointers in them</td></tr>
+<tr><td><code>ScratchGet(conflicts, n)</code></td><td>scratch memory, in the <code>arena</code> of what it returns. Pass the arenas you return results on, as in <code>ScratchGet(&amp;arena, 1)</code></td></tr>
+<tr><td><code>ScratchRelease(t)</code></td><td>frees what was pushed since</td></tr>
+<tr><td><code>ScratchThreadFree()</code></td><td>before a thread ends: gives back its scratch memory</td></tr>
+<tr><td><code>ArenaTempBegin(arena)</code>, <code>ArenaTempEnd(t)</code></td><td>the same as scratch, on an arena of yours. In between, push on <code>t.arena</code></td></tr>
+<tr><td><code>ArenaPush(arena, size)</code>, <code>ArenaPushNoZero(arena, size)</code></td><td>bytes without a type <em>unsafe</em></td></tr>
+<tr><td><code>ArenaPushCount(arena, size, n, align)</code>, <code>ArenaPushCountNoZero(…)</code></td><td>what <code>PushArray</code> is made of <em>unsafe</em></td></tr>
+<tr><td><code>ArenaPushAlignedNoZero(arena, size, align)</code></td><td>bytes at a multiple of <code>align</code> <em>unsafe</em></td></tr>
+<tr><td><code>ArenaPushPackedNoZero(arena, size, align)</code></td><td>with no gap to the push before, for arrays that grow in place <em>unsafe</em></td></tr>
+<tr><td><code>ArenaPopTo(arena, pos)</code></td><td>frees all pushed after <code>pos</code> <em>unsafe</em></td></tr>
+</tbody></table></div>
+<p><a href="memory.html">Memory</a> says when to use which, and what cbelt checks.</p>
 
-<h2>Slices</h2>
-<p>A slice is a pointer with its count. <code>CBELT_SLICE</code> makes one for a type:</p>
-<pre data-from="base.c">CBELT_SLICE(U32Slice, u32);
+<h2 id="heap">The heap</h2>
+<p>For things that end one by one.</p>
+<div class="wide"><table>
+<tbody>
+<tr><td><code>HeapNew(T)</code></td><td>one <code>T</code>, zeroed</td></tr>
+<tr><td><code>HeapRelease(p)</code></td><td>frees it. 0 is fine</td></tr>
+</tbody></table></div>
+
+<h2 id="slices">Slices</h2>
+<p>A slice is a pointer with its count, <code>s.v</code> and <code>s.count</code>. <code>Slice</code> makes one for a type:</p>
+<pre data-from="base.c">Slice(U32Slice, u32);
 
 U32Slice squares(Arena *arena, usize n) {
     U32Slice s = U32SliceMake(arena, n);
@@ -32,9 +78,64 @@ U32Slice squares(Arena *arena, usize n) {
         s.v[i] = (u32)(i * i);
     return s;
 }</pre>
-<p>With the bounds flags, <code>s.v[i]</code> past <code>s.count</code> stops the program. So raise the count first, then write: <code>v[n] = x; n++;</code> stops, too. Every slice also has <code>Sub</code>, <code>Copy</code>, <code>Move</code> and <code>Sort</code>.</p>
+<p>With Clang 21 and the bounds flags, <code>s.v[i]</code> past <code>s.count</code> stops the program.</p>
+<div class="wide"><table>
+<tbody>
+<tr><td><code>Slice(U32Slice, u32)</code></td><td>declares the slice and the functions below</td></tr>
+<tr><td><code>U32SliceMake(arena, n)</code>, <code>U32SliceMakeNoZero(arena, n)</code></td><td>a new one with <code>n</code> items</td></tr>
+<tr><td><code>U32SliceSub(s, lo, hi)</code></td><td>the items from <code>lo</code> up to but not including <code>hi</code>, cut to what there is. Not a copy</td></tr>
+<tr><td><code>U32SliceCopy(arena, s)</code></td><td>a copy</td></tr>
+<tr><td><code>U32SliceMove(s, to, from, n)</code></td><td>moves <code>n</code> items inside the slice. They may overlap</td></tr>
+<tr><td><code>U32SliceSort(s, order)</code></td><td>sorts it in place. <code>order(&amp;a, &amp;b)</code> returns less than 0, 0 or more, and has the type <code>CbeltOrder</code></td></tr>
+<tr><td><code>SliceOf(U32Slice, array)</code></td><td>a fixed array as a slice</td></tr>
+</tbody></table></div>
 
-<h3>Several arrays with one count</h3>
+<h2 id="arrays">Growing arrays</h2>
+<pre data-from="base.c">Slice(Words, String8);
+GrowingArray(WordArray, Words, String8);
+
+Words words(Arena *arena, String8 text) {
+    WordArray found = { 0 };
+    while (text.size) {
+        String8 word = Str8Eat(&amp;text, ' ');
+        if (word.size)
+            WordArrayPush(arena, &amp;found, word);
+    }
+    return WordArrayView(found);
+}</pre>
+<div class="wide"><table>
+<tbody>
+<tr><td><code>GrowingArray(WordArray, Words, String8)</code></td><td>an array that grows on an arena, after its slice</td></tr>
+<tr><td><code>WordArrayPush(arena, &amp;a, x)</code></td><td>adds an item. The array may move, and the old place stays readable</td></tr>
+<tr><td><code>WordArrayPushInPlace(arena, &amp;a)</code></td><td>adds a zeroed item and returns a pointer to it. Nothing ever moves, but the arena must be this array's alone</td></tr>
+<tr><td><code>WordArrayCut(&amp;a, n)</code></td><td>keeps the first <code>n</code></td></tr>
+<tr><td><code>WordArrayView(a)</code></td><td>what is in it now, as a slice</td></tr>
+<tr><td><code>HeapArray(Ints, IntSlice, i32)</code></td><td>an array that grows on the heap</td></tr>
+<tr><td><code>IntsPush(&amp;a, x)</code></td><td>adds an item. Pointers into the array are dead after it</td></tr>
+<tr><td><code>IntsCut(&amp;a, n)</code>, <code>IntsView(a)</code></td><td>as above</td></tr>
+<tr><td><code>IntsRelease(&amp;a)</code></td><td>frees it. It can be used again</td></tr>
+</tbody></table></div>
+
+<h2 id="counted">Counted pointers in your own structs</h2>
+<p><code>COUNTED(n)</code> says which field holds the count of a pointer. The count has to come first in the struct.</p>
+<pre data-from="base.c">typedef struct {
+    u32 count;
+    f64 *price COUNTED(count);
+} Prices;
+
+void prices_make(Arena *arena, Prices *p, u32 n) {
+    MakeCounted(arena, p-&gt;price, p-&gt;count, n);
+}</pre>
+<div class="wide"><table>
+<tbody>
+<tr><td><code>MakeCounted(arena, p, count, n)</code></td><td>makes <code>n</code> zeroed items and sets both fields</td></tr>
+<tr><td><code>SetCounted(p, count, slice)</code></td><td>sets both from a slice</td></tr>
+<tr><td><code>PushCountedInPlace(arena, p, count)</code></td><td>one more, zeroed, at <code>p[count - 1]</code>. The arena must be this array's alone</td></tr>
+<tr><td><code>CutCounted(p, count, n)</code></td><td>keeps the first <code>n</code></td></tr>
+</tbody></table></div>
+
+<p>Raise the count before you write: <code>p[count++] = x</code> works, and <code>p[count] = x; count++</code> stops the program.</p>
+<h3 id="tables">Several arrays with one count</h3>
 <p>Arrays that share a count are made together, so that all of them are as long as it says:</p>
 <pre data-from="tables.c">typedef struct {
     u32 nodes;
@@ -48,28 +149,81 @@ MakeTables(v-&gt;nodes, n) {
     MakeTable(arena, v-&gt;y);
     MakeTable(arena, v-&gt;is_open);
 }</pre>
+<div class="wide"><table>
+<tbody>
+<tr><td><code>MakeTables(count, n) { … }</code></td><td>begins the block. The count is 0 until its end</td></tr>
+<tr><td><code>MakeTable(arena, p)</code></td><td>in the block: a new array, zeroed</td></tr>
+<tr><td><code>SetTable(p, slice)</code></td><td>in the block: a slice there is. One that is too short stops the program</td></tr>
+<tr><td><code>RemakeTable(arena, p, count)</code></td><td>outside: makes one of them anew, as long as the others</td></tr>
+</tbody></table></div>
 <p>cbelt reports an array that is missing from the block.</p>
 
-<h2>Strings</h2>
-<p>A <code>String8</code> is bytes with a length. It doesn't need a NUL at the end.</p>
-<pre data-from="base.c">String8 greet(Arena *arena, String8 name) {
-    return Str8Cat3(arena, Str8Lit("hello, "), name, Str8Lit("!"));
-}</pre>
+<h2 id="strings">Strings</h2>
+<p>A <code>String8</code> is bytes with a length, <code>s.str</code> and <code>s.size</code>. It doesn't need a NUL at the end. The functions that take a piece of a string don't copy, and cut to what there is.</p>
+<div class="wide"><table>
+<tbody>
+<tr><td><code>Str8Lit("text")</code></td><td>a literal</td></tr>
+<tr><td><code>Str8Expand(s)</code></td><td>for <code>printf</code>: <code>printf("%.*s", Str8Expand(s))</code></td></tr>
+<tr><td><code>Str8Prefix(s, n)</code>, <code>Str8Suffix(s, n)</code></td><td>the first or last <code>n</code> bytes</td></tr>
+<tr><td><code>Str8Skip(s, n)</code>, <code>Str8Chop(s, n)</code></td><td>without the first or last <code>n</code> bytes</td></tr>
+<tr><td><code>Str8Substr(s, lo, hi)</code></td><td>from <code>lo</code> up to but not including <code>hi</code></td></tr>
+<tr><td><code>Str8Trim(s)</code></td><td>without spaces, tabs and line ends around it</td></tr>
+<tr><td><code>Str8Eat(&amp;s, sep)</code></td><td>takes off what is before the next <code>sep</code>, and the <code>sep</code></td></tr>
+<tr><td><code>Str8EatBytes(&amp;s, n)</code></td><td>takes off the first <code>n</code> bytes</td></tr>
+<tr><td><code>Str8Match(a, b)</code></td><td>are they equal?</td></tr>
+<tr><td><code>Str8Cmp(a, b)</code></td><td>less than 0, 0 or more, byte by byte</td></tr>
+<tr><td><code>Str8HasPrefix(s, prefix)</code></td><td>does it begin with this?</td></tr>
+<tr><td><code>Str8FindByte(s, byte)</code>, <code>Str8FindByteRev(s, byte)</code></td><td>where the first or last one is, or <code>STR8_NOT_FOUND</code></td></tr>
+<tr><td><code>Str8FindSubstr(s, what)</code></td><td>the same for a string</td></tr>
+<tr><td><code>Str8Hash(s)</code></td><td>for hash tables in memory. It differs between machines</td></tr>
+<tr><td><code>Str8ToU64(s, base)</code>, <code>Str8ToI64(s)</code></td><td>the number at the start, up to the first other byte</td></tr>
+<tr><td><code>Str8PathDir(path)</code>, <code>Str8PathBase(path)</code></td><td>what is before and after the last <code>/</code></td></tr>
+<tr><td><code>Str8Of(array)</code></td><td>a fixed array of bytes, such as <code>u8 id[32]</code>, as a string</td></tr>
+<tr><td><code>Str8Into(array, s)</code></td><td>fills a fixed array. The string must have exactly its size</td></tr>
+<tr><td><code>Str8Put(to, at, from)</code></td><td>writes <code>from</code> over <code>to</code>, beginning at <code>at</code>. It has to fit</td></tr>
+<tr><td><code>Str8(p, n)</code>, <code>Str8C(cstr)</code>, <code>Str8Range(from, end)</code></td><td>from a bare pointer <em>unsafe</em></td></tr>
+</tbody></table></div>
 
-<h2>Growing arrays</h2>
-<pre data-from="base.c">CBELT_SLICE(Words, String8);
-CBELT_ARRAY(WordArray, Words, String8);
-
-Words words(Arena *arena, String8 text) {
-    WordArray found = { 0 };
-    while (text.size) {
-        String8 word = Str8Eat(&amp;text, ' ');
-        if (word.size)
-            WordArrayPush(arena, &amp;found, word);
-    }
-    return WordArrayView(found);
+<h2 id="building">Building strings</h2>
+<p>These make a new string on an arena, with a NUL behind it that isn't counted.</p>
+<pre data-from="base.c">String8 list_of(Arena *arena, Words items) {
+    ArenaTemp t = ScratchGet(&amp;arena, 1);
+    String8List parts = { 0 };
+    for (usize i = 0; i &lt; items.count; i++)
+        Str8ListPushF(t.arena, &amp;parts, "- %.*s", Str8Expand(items.v[i]));
+    String8 text = Str8ListJoin(arena, &amp;parts, Str8Lit("\n"));
+    ScratchRelease(t);
+    return text;
 }</pre>
-<p><code>CBELT_HEAP_ARRAY</code> makes the same on the heap.</p>
+<div class="wide"><table>
+<tbody>
+<tr><td><code>Str8Copy(arena, s)</code></td><td>a copy</td></tr>
+<tr><td><code>Str8F(arena, format, …)</code></td><td>as <code>printf</code> would write it</td></tr>
+<tr><td><code>Str8Cat2(arena, a, b)</code>, <code>Str8Cat3(arena, a, b, c)</code></td><td>two or three in one</td></tr>
+<tr><td><code>Str8PathJoin(arena, a, b)</code></td><td>two parts of a path with one <code>/</code> between them</td></tr>
+<tr><td><code>Str8ListPush(arena, &amp;list, s)</code>, <code>Str8ListPushF(arena, &amp;list, format, …)</code></td><td>adds a piece to a <code>String8List</code></td></tr>
+<tr><td><code>Str8ListJoin(arena, &amp;list, sep)</code></td><td>all pieces in one string, with <code>sep</code> between them</td></tr>
+<tr><td><code>Str8CStr(arena, s)</code></td><td>a <code>char *</code> for C functions</td></tr>
+<tr><td><code>Str8Make(arena, n)</code>, <code>Str8MakeNoZero(arena, n)</code></td><td><code>n</code> bytes to fill in. These have no NUL behind them</td></tr>
+</tbody></table></div>
+
+<h2 id="buf">Buffers</h2>
+<p>A <code>Buf</code> writes into a space of known size. More than fits stops the program.</p>
+<pre data-from="base.c">String8 size_line(Arena *arena, String8 name, u64 size) {
+    Buf b = BufMake(arena, name.size + 21);
+    BufStr(&amp;b, name);
+    BufByte(&amp;b, ' ');
+    BufU64(&amp;b, size);
+    return BufDone(&amp;b);
+}</pre>
+<div class="wide"><table>
+<tbody>
+<tr><td><code>BufMake(arena, size)</code></td><td>a new one</td></tr>
+<tr><td><code>BufOn(s)</code></td><td>one over bytes there are, such as <code>BufOn(Str8Of(array))</code></td></tr>
+<tr><td><code>BufStr(&amp;b, s)</code>, <code>BufByte(&amp;b, byte)</code></td><td>writes a string or a byte</td></tr>
+<tr><td><code>BufU64(&amp;b, n)</code></td><td>writes a number in decimal</td></tr>
+<tr><td><code>BufDone(&amp;b)</code></td><td>what was written</td></tr>
+</tbody></table></div>
 
 <h2 id="lib">Short names: <code>cbelt_lib.h</code></h2>
 <p>A second header has 12 small macros that most programs need. They have short names that can clash with other libraries, so you include it separately, and only in <code>.c</code> files.</p>
@@ -91,14 +245,15 @@ usize room_for(u32 size) {
 <tr><td><code>MemZero</code>, <code>MemCopy</code>, <code>MemMatch</code></td><td>zero, copy and compare memory, only in unsafe code</td></tr>
 </tbody></table></div>
 
-<h2>Names</h2>
-<ul>
-<li><code>Make</code> creates something of a given size. <code>Push</code> adds one more.</li>
-<li>Memory is zeroed, unless the name says <code>NoZero</code>.</li>
-<li><code>Release</code> gives up what you own: an arena, or something on the heap.</li>
-<li><code>Of</code> makes a view of something and copies nothing.</li>
-</ul>
-<p>The full list, with comments, is <a href="https://github.com/ailrk/cbelt/blob/master/include/cbelt.h">cbelt.h</a>. </p>
+<h2 id="die">Ending the program</h2>
+<p>When a check fails or memory runs out, the library prints a message and ends the program.</p>
+<div class="wide"><table>
+<tbody>
+<tr><td><code>CbeltDie(message)</code></td><td>does the same for your own code</td></tr>
+<tr><td><code>CbeltSetDieHook(fn)</code></td><td><code>fn(message)</code> is called first. It can clean up, show the message in a window, or exit by itself</td></tr>
+</tbody></table></div>
+
+<p>Settings for the compiler, when it builds <code>cbelt.c</code>: <code>-DCBELT_FILL=0xa5</code> fills memory from <code>NoZero</code> functions with that byte, to find code that reads it too early. Use it for all of your files. <code>-DSCRATCH_RESERVE=…</code> and <code>-D'ARENA_CUT(cap)=…'</code> set the size of scratch and of big arenas, which matters in a browser.</p>
 </main>
 </body>
 </html>

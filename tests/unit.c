@@ -29,8 +29,8 @@ static u32 g_run, g_failed;
         }                                                                                                              \
     } while (0)
 
-CBELT_SLICE(U32Slice, u32);
-CBELT_ARRAY(U32Array, U32Slice, u32);
+Slice(U32Slice, u32);
+GrowingArray(U32Array, U32Slice, u32);
 
 static volatile u64 g_sink;
 
@@ -382,7 +382,7 @@ static void pair_grown_on_shared(void) {
     PushCountedInPlace(shared, two.numbers, two.n);
 }
 
-CBELT_HEAP_ARRAY(Heaps, U32Slice, u32);
+HeapArray(Heaps, U32Slice, u32);
 typedef struct Link Link;
 struct Link {
     Link *next;

@@ -253,9 +253,9 @@ void odd_where(Item *item);
 //@ bad_where : Item 'r ptr -> unit where 'r = 'q
 void bad_where(Item *item);
 //@ type ItemPtrs ('s : region) ('r : region)
-CBELT_SLICE(ItemPtrs, Item *);
+Slice(ItemPtrs, Item *);
 //@ type ItemPtrArray ('s : region) ('r : region)
-CBELT_ARRAY(ItemPtrArray, ItemPtrs, Item *);
+GrowingArray(ItemPtrArray, ItemPtrs, Item *);
 //@ first_of : ItemPtrs 's 'r -> Item 's ptr 's
 Item *first_of(ItemPtrs items) {
     return items.v[0];
@@ -278,4 +278,4 @@ b32 is_it(Item *a, Item *b) {
     return a == b;
 }
 typedef struct { String8 s; u32 *p; void *any; u32 n; } Unsaid; // expect: kind kind
-CBELT_SLICE(NoRegion, u32);               // expect: kind
+Slice(NoRegion, u32);               // expect: kind

@@ -8,14 +8,14 @@
 #include <stdlib.h>
 #include <string.h>
 
-CBELT_SLICE(U32Slice, u32);
+Slice(U32Slice, u32);
 //@ type U32Slice ('r : region)
 //@ type U32Array ('r : region)
 //@ type Mixed ('r : region)
 //@ Mixed.v : u32 ptr 'r
 //@ kind object = commit
 typedef struct { u8 b[32]; } Hash; //@ type Hash ('k : object)
-CBELT_ARRAY(U32Array, U32Slice, u32);
+GrowingArray(U32Array, U32Slice, u32);
 typedef struct { u32 other; u32 n; u32 *v COUNTED(n); } Mixed;
 
 //@ takes_hash : Hash commit -> u32 ptr -> unit
@@ -78,7 +78,7 @@ u32 indexing(Arena *arena, u32 *p, U32Slice s, usize i) {
 }
 
 typedef struct { u32 n; struct { u32 m; char const *deep; } in[2]; } Deep;
-CBELT_SLICE(DeepSlice, Deep);
+Slice(DeepSlice, Deep);
 //@ type DeepSlice ('r : region)
 //@ not_zeroed : Arena 'r ptr -> unit
 void not_zeroed(Arena *arena) {

@@ -1,7 +1,7 @@
 #include <cbelt.h>
 #include <cbelt_lib.h>
 
-CBELT_SLICE(Sizes, u32);
+Slice(Sizes, u32);
 u32 next_size(void);
 
 usize room_for(u32 size) {

@@ -85,7 +85,7 @@ typedef struct { u32 count; u32 *v COUNTED(count); u32 last; } Odd;
 //@ Odd.v : u32 ptr static by u32
 // next line, expect: kind
 //@ Odd.last : u32 by Ix node
-CBELT_SLICE(Heads, u32);
+Slice(Heads, u32);
 //@ type Heads ('r : region)
 //@ Heads.v : Ix node ptr 'r by Ix string
 

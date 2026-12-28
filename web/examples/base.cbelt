@@ -5,3 +5,8 @@ type WordArray ('s : region) ('r : region)
 greet : Arena 'r ptr -> String8 'a -> String8 'r
 squares : Arena 'r ptr -> usize -> U32Slice 'r
 words : Arena 'r ptr -> String8 's -> Words 's 'r
+list_of : Arena 'r ptr -> Words 's 'a -> String8 'r
+size_line : Arena 'r ptr -> String8 'a -> u64 -> String8 'r
+type Prices ('r : region)
+Prices.price : f64 ptr 'r
+prices_make : Arena 'r ptr -> Prices 'r ptr -> u32 -> unit

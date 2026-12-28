@@ -114,8 +114,8 @@ void later(Arena *arena) {
     run_later(work_plain, made);          // expect: region
 }
 
-CBELT_SLICE(PlainSlice, Plain);
-CBELT_SLICE(StringSlice, String8);
+Slice(PlainSlice, Plain);
+Slice(StringSlice, String8);
 //@ type StringSlice ('r : region)
 //@ type PlainSlice ('r : region)
 //@ sorts : PlainSlice 'r -> String8 'a -> unit

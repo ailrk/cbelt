@@ -37,9 +37,9 @@
 #include &lt;stdio.h&gt;
 
 typedef struct { String8 text; u32 count; } Word;
-CBELT_SLICE(WordSlice, Word);
-CBELT_ARRAY(WordArray, WordSlice, Word);
-CBELT_SLICE(Slots, u32);
+Slice(WordSlice, Word);
+GrowingArray(WordArray, WordSlice, Word);
+Slice(Slots, u32);
 
 /* slots: for each hash, 1 + the word's place in words. 0 is an empty slot */
 typedef struct { Arena *arena; WordArray words; Slots slots; } Table;
@@ -334,8 +334,8 @@ printf : char const ptr -&gt; ... -&gt; int</pre>
 #include &lt;stdio.h&gt;
 
 typedef struct { i32 x, y; } Point;
-CBELT_SLICE(PointSlice, Point);
-CBELT_HEAP_ARRAY(Points, PointSlice, Point);
+Slice(PointSlice, Point);
+HeapArray(Points, PointSlice, Point);
 
 typedef struct Stroke Stroke;
 struct Stroke {

@@ -35,7 +35,7 @@ typedef enum {
     Unsaid_Open,   /* what goes in says */
     Unsaid_Param,  /* somewhere that outlives the function, a parameter's */
     Unsaid_Static, /* a global's */
-    Unsaid_Shared, /* the same all through: what CBELT_SLICE makes has one 'r */
+    Unsaid_Shared, /* the same all through: what Slice makes has one 'r */
 } UnsaidRegion;
 
 /* a 'r that is only in a function's result */
@@ -199,7 +199,7 @@ internal SigParam *region_param(SigNode *type, u32 at) {
     return 0;
 }
 
-/* a named type, its brands by the names of its parameters: what CBELT_SLICE
+/* a named type, its brands by the names of its parameters: what Slice
  * makes of Hash shares its 'k. Of a slice's two regions, the first is where what
  * is in it points, and the last where it is itself; an arena is for the slice */
 internal Ty *named_type(Checker *ck, String8 name, Bindings *in) {
@@ -505,7 +505,7 @@ internal Ty *field_type(Checker *ck, Ty *base, CXCursor field, Brand *hidden) {
     SigNode *written = Kind_FindField(ck->l, owner, cx_string(ck->l->arena, clang_getCursorSpelling(field)));
     if (written)
         return type_from_sig(ck, written->sig.type, &in);
-    /* what CBELT_SLICE makes: v points into the slice's 'r. Else nothing is known */
+    /* what Slice makes: v points into the slice's 'r. Else nothing is known */
     for (SigParam *p = type ? type->sig.params : 0; p; p = p->next) {
         if (Kind_IsRegion(p) && !in.shared_name.size)
             in.shared_name = p->name;
@@ -949,7 +949,7 @@ internal Ty *order_of(Checker *ck, Ty *slice, CXType sort) {
     return f;
 }
 
-/* what CBELT_SLICE makes has the slice for its first parameter, or its result */
+/* what Slice makes has the slice for its first parameter, or its result */
 /* is it the array that NamePush and the like are for? */
 internal b32 is_array_of(Checker *ck, String8 function, CXType c) {
     String8 array = Kind_NameOf(ck->l, c);
@@ -959,7 +959,7 @@ internal b32 is_array_of(Checker *ck, String8 function, CXType c) {
             Str8Match(does, Str8Lit("Release")) || Str8Match(does, Str8Lit("Cut")));
 }
 
-/* of the types in fn the one with the most places: what CBELT_SLICE and the like made */
+/* of the types in fn the one with the most places: what Slice and the like made */
 internal SigNode *made_type(Checker *ck, CXCursor fn) {
     CXType type = clang_getCursorType(fn);
     SigNode *most = Kind_FindType(ck->l, Kind_NameOf(ck->l, clang_getResultType(type)));
@@ -1025,7 +1025,7 @@ internal Ty *infer_call(Checker *ck, CXCursor c) {
     if (!is_function && parts.count)
         return call_of_value(ck, c, infer(ck, parts.v[0]));
 
-    /* what CBELT_SLICE makes: each 'k in its types is the same one, and so is where it lives */
+    /* what Slice makes: each 'k in its types is the same one, and so is where it lives */
     b32 made = is_function && made_by_library(ck->l, fn);
     if (made) {
         in.unsaid = Unsaid_Shared;

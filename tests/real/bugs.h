@@ -5,7 +5,7 @@
 
 typedef struct { u8 b[32]; } Hash;
 typedef struct { Hash id, tree; } Commit;
-CBELT_SLICE(Names, String8);
+Slice(Names, String8);
 typedef struct { Names names; } FileList;
 typedef struct { u32 lock, waiting; } Store;
 typedef struct { u32 count; u32 *v COUNTED(count); } Entries;
@@ -20,7 +20,7 @@ void out_write(Out *o, String8 s);
 
 typedef struct { u32 pos, next; i32 super; } Parser;
 typedef struct { i32 start; } Token;
-CBELT_SLICE(Tokens, Token);
+Slice(Tokens, Token);
 usize token_at(i32 token);
 Token *token_new(Tokens all, Parser *p);
 
@@ -35,8 +35,8 @@ f64 expr_eval(Expr const *e);
 void expr_free(Expr *e);
 
 typedef struct { u32 used; } Slot;
-CBELT_SLICE(SlotSlice, Slot);
-CBELT_HEAP_ARRAY(Slots, SlotSlice, Slot);
+Slice(SlotSlice, Slot);
+HeapArray(Slots, SlotSlice, Slot);
 
 u8 const *read_at(u32 at, u32 n);
 u64 number_at(u8 const *p);

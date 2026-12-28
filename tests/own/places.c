@@ -10,8 +10,8 @@ typedef struct {
 //@ type Entry ('v : region) ('k : region)
 //@ Entry.key : String8 'k
 //@ Entry.value : unit ptr 'v
-CBELT_SLICE(EntrySlice, Entry);
-CBELT_HEAP_ARRAY(Entries, EntrySlice, Entry);
+Slice(EntrySlice, Entry);
+HeapArray(Entries, EntrySlice, Entry);
 //@ type EntrySlice ('v : region) ('k : region) ('r : region)
 //@ EntrySlice.v : Entry 'v 'k ptr 'r
 //@ type Entries ('v : region) ('k : region) ('r : region)

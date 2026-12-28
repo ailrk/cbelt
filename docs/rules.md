@@ -27,7 +27,7 @@ says what it promises.
     Commit Repo_ReadCommit(Arena *arena, Repo *r, Hash id);
 
 **Every function has one**: `static`, unsafe, and those of another library that
-safe code calls. Only `main` has none, and what `CBELT_SLICE` and `CBELT_ARRAY`
+safe code calls. Only `main` has none, and what `Slice` and `GrowingArray`
 make. A function that is only right if the caller keeps to something C can't
 say is `unsafe`: it has its signature, and safe code can't call it.
 
@@ -79,7 +79,7 @@ type, or lint says so.
 - `newtype` gives a number a meaning. In the C it stays a `u32`.
   Where the C counts one thing in both, it says both: `newtype At ('t : thing) = int | u32`.
 - `STRUCT.FIELD : TYPE` is a field's type; the `'r` in it is the struct's. Every
-  field with a brand in it has one. What `CBELT_SLICE` and `CBELT_ARRAY` make
+  field with a brand in it has one. What `Slice` and `GrowingArray` make
   needs only its `type`, with the parameters of what it holds.
 - `STRUCT.FIELD : TYPE by Ix node` says of a table what it is indexed by:
   `Index.nodes : Node 'r ptr 'r by Ix node`. A number that means something else is
@@ -160,7 +160,7 @@ kept: nothing is made there.
 
 | Not | But |
 |---|---|
-| `malloc`, `calloc`, `realloc`, `free`, `alloca` | arenas, `ScratchGet`, `HeapNew`, `CBELT_HEAP_ARRAY` |
+| `malloc`, `calloc`, `realloc`, `free`, `alloca` | arenas, `ScratchGet`, `HeapNew`, `HeapArray` |
 | `p[i]`, `*(p + i)`, `p++` on a bare pointer | `s.v[i]` on a slice, `s.str[i]` on a `String8` |
 | setting `v` and `count`, or `str` and `size`, by hand | `NameMake`, `NameSub`, `NamePush`, `Str8Prefix` and the like |
 | `Str8(p, n)`, `Str8Range` | `Str8Lit`, `Str8F`, `Str8Copy`, slicing |
@@ -271,7 +271,7 @@ that is to last as long as the program is `ArenaForever`'s. A field may be own:
 - What needs `clears` of an arena needs it here: a function that frees something out of
   a struct it was given says so.
 
-`CBELT_HEAP_ARRAY(Ints, IntSlice, i32)` makes an array that grows on the heap, with
+`HeapArray(Ints, IntSlice, i32)` makes an array that grows on the heap, with
 `Ints.v : own i32 ptr 'r option`. `IntsPush(&a, x)` may move it, so pointers into it
 are dead after that.
 
@@ -368,7 +368,7 @@ If what is in it points to several places, say what the slice holds, as of a fie
 
 `unit ptr 'r` is a `void *` of which only the place is said.
 
-In what `CBELT_SLICE` and the like make of a type with more than two places, the same
+In what `Slice` and the like make of a type with more than two places, the same
 name is the same place: `Entry ('v) ('k)`, `Entries ('v) ('k) ('r)`.
 
 A struct may have more than one: `type ReachCtx ('r : region) ('s : region)`,

@@ -1809,7 +1809,7 @@ internal b32 zeroes(Walk *w, CXCursor c) {
     return b_true;
 }
 
-/* what CBELT_HEAP_ARRAY makes: IntsPush(&a, x) moves what was in a, and IntsRelease(&a)
+/* what HeapArray makes: IntsPush(&a, x) moves what was in a, and IntsRelease(&a)
  * frees it. a.v owns it */
 internal b32 heap_array(Walk *w, CXCursor c) {
     CXCursor fn = clang_getCursorReferenced(c);

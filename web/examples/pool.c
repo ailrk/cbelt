@@ -8,8 +8,8 @@ typedef struct {
     u32 used;
     u8 buf[BUF];
 } Client;
-CBELT_SLICE(ClientSlice, Client);
-CBELT_ARRAY(ClientArray, ClientSlice, Client);
+Slice(ClientSlice, Client);
+GrowingArray(ClientArray, ClientSlice, Client);
 typedef struct { Arena *arena; ClientArray all; u32 free; } Clients;
 
 ClientId client_add(Clients *cs) {

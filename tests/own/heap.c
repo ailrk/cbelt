@@ -156,9 +156,9 @@ Tree *two(i32 value) {
     t->left->value = value;
     return t;
 }
-CBELT_SLICE(IntSlice, i32);
+Slice(IntSlice, i32);
 //@ type IntSlice ('r : region)
-CBELT_HEAP_ARRAY(Ints, IntSlice, i32);
+HeapArray(Ints, IntSlice, i32);
 //@ type Ints ('r : region)
 //@ Ints.v : own i32 ptr 'r option
 //@ array : b32 -> i32
@@ -189,7 +189,7 @@ void hold(Holder *h, i32 id) {
 void hold_silent(Holder *h, i32 id) {
     IntsPush(&h->ids, id);              // expect: region
 }
-CBELT_HEAP_ARRAY(Unsaid, IntSlice, i32);
+HeapArray(Unsaid, IntSlice, i32);
 //@ type Unsaid ('r : region)
 //@ unsaid : unit -> unit
 void unsaid(void) {
@@ -222,7 +222,7 @@ void second(List *l) {
     HeapRelease(n);
 }
 
-CBELT_ARRAY(OnArena, IntSlice, i32);
+GrowingArray(OnArena, IntSlice, i32);
 //@ type OnArena ('r : region)
 //@ arena_push_stays : Arena 'r ptr -> i32
 i32 arena_push_stays(Arena *arena) {

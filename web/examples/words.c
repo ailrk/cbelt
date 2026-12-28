@@ -4,9 +4,9 @@
 #include <stdio.h>
 
 typedef struct { String8 text; u32 count; } Word;
-CBELT_SLICE(WordSlice, Word);
-CBELT_ARRAY(WordArray, WordSlice, Word);
-CBELT_SLICE(Slots, u32);
+Slice(WordSlice, Word);
+GrowingArray(WordArray, WordSlice, Word);
+Slice(Slots, u32);
 
 /* slots: for each hash, 1 + the word's place in words. 0 is an empty slot */
 typedef struct { Arena *arena; WordArray words; Slots slots; } Table;

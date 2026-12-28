@@ -3,8 +3,8 @@
 #include <stdio.h>
 
 typedef struct { i32 x, y; } Point;
-CBELT_SLICE(PointSlice, Point);
-CBELT_HEAP_ARRAY(Points, PointSlice, Point);
+Slice(PointSlice, Point);
+HeapArray(Points, PointSlice, Point);
 
 typedef struct Stroke Stroke;
 struct Stroke {

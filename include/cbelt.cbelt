@@ -83,7 +83,7 @@ BufByte : Buf 'r ptr -> u8 -> unit
 BufU64 : Buf 'r ptr -> u64 -> unit
 BufDone : Buf 'r ptr -> String8 'r
 
-// behind the macros and what CBELT_SLICE makes: they give the right sizes
+// behind the macros and what Slice makes: they give the right sizes
 unsafe CbeltGrow : Arena 'r ptr -> 'a ptr option -> usize -> usize -> 'a ptr 'r
 CbeltFits : usize -> usize -> usize
 unsafe CbeltCopyInto : 'a ptr -> usize -> String8 'b -> unit

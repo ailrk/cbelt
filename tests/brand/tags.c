@@ -7,7 +7,7 @@ typedef struct { Is kind; Hash id; u32 n; } Entry;
 //@ type Entry (?'k : object)
 //@ Entry.kind : Is 'k
 //@ Entry.id : Hash 'k
-CBELT_SLICE(Entries, Entry);
+Slice(Entries, Entry);
 //@ type Entries ('r : region)
 
 typedef enum { Leaf, Branch } Shape;

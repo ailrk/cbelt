@@ -10,7 +10,7 @@ typedef struct {
 //@ View.box : u32 ptr 'r
 //@ View.changed : u8 ptr 'r
 //@ View.weight : f64 ptr 'r
-CBELT_SLICE(U32s, u32);
+Slice(U32s, u32);
 //@ type U32s ('r : region)
 
 //@ right : Arena 'r ptr -> View 'r ptr -> usize -> unit

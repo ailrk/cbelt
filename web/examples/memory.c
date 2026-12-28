@@ -57,8 +57,8 @@ void pop_leaky(List *l) {
     l->head = n->next;
 }                      // expect: own
 
-CBELT_SLICE(IntSlice, i32);
-CBELT_HEAP_ARRAY(Ints, IntSlice, i32);
+Slice(IntSlice, i32);
+HeapArray(Ints, IntSlice, i32);
 void look(i32 const *n);
 
 void grows(void) {

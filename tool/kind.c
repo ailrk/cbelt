@@ -462,7 +462,7 @@ typedef struct {
     Lint *l;
     String8 owner;
     b32 wanted;  /* a field left out is told */
-    b32 derived; /* made by CBELT_SLICE: its fields' types follow from its own */
+    b32 derived; /* made by Slice: its fields' types follow from its own */
 } FieldWalk;
 
 internal b32 takes_all_of(SigNode *type, SigNode *element) {

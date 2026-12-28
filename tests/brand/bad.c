@@ -160,7 +160,7 @@ void order_loop(Hash c, Hash t, u32 n) {
 }
 
 typedef struct { Hash left_out; Hash id; u32 n; } Loose; // expect: kind
-CBELT_SLICE(LooseHashes, Hash);           // expect: kind kind
+Slice(LooseHashes, Hash);           // expect: kind kind
 //@ Loose.id : Hash commit
 // next line, expect: signature
 //@ Loose.n : u64

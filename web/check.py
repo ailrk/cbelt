@@ -8,7 +8,7 @@
 - a program in examples/ with an a.out prints just that, given a.in, and runs clean with
   the sanitizers
 - every link between the pages leads somewhere
-- library.html has every macro of cbelt_lib.h
+- library.html has all of cbelt.h and cbelt_lib.h, and says what is unsafe
 """
 import collections, html.parser, pathlib, re, subprocess, sys, tempfile
 
@@ -109,10 +109,27 @@ for name, page in pages.items():
             if message and message not in output:
                 problems.append(f"{name}: cbelt doesn't say: {message}")
 
-names = re.findall(r"^#define (\w+)", (pathlib.Path(include) / "cbelt_lib.h").read_text(), re.M)
+# the library's page has all of it, and says of each function whether it is unsafe
 library = (here / "library.html").read_text()
-problems += [f"library.html: {n} of cbelt_lib.h isn't on it" for n in names
-             if not n.startswith(("Cbelt", "CBELT")) and not re.search(rf"\b{n}\b", library)]
+shown_there = re.sub(r"<pre.*?</pre>", "", library, flags=re.S)
+header = (pathlib.Path(include) / "cbelt.h").read_text()
+code = re.sub(r"/\*.*?\*/", "", header, flags=re.S)
+names = set(re.findall(r"^#define (\w+)", (pathlib.Path(include) / "cbelt_lib.h").read_text() + header, re.M))
+names |= set(re.findall(r"^[A-Za-z_][^;{}#=\\]*?\b(\w+)\([^;{}\\]*\)[^;{}\\]*[;{]", code, re.M))
+names |= set(re.findall(r"^typedef \w+ (\w+);", code, re.M))
+names = {n for n in names if not n.startswith(("Cbelt", "CBELT", "__"))}
+names |= {"CbeltDie", "CbeltSetDieHook", "CbeltOrder", "Slice", "GrowingArray", "HeapArray", "CBELT_FILL", "Buf",
+          "String8", "String8List"}
+problems += [f"library.html: {n} isn't on it" for n in sorted(names) if not re.search(rf"(\b|-D){n}\b", shown_there)]
+made = set(re.findall(r"Name##(\w+)", header))
+problems += [f"library.html: what makes Name{n} isn't on it" for n in sorted(made) if not re.search(rf"(U32Slice|WordArray|Ints){n}\b", shown_there)]
+unsafe = set(re.findall(r"^unsafe (\w+)", (pathlib.Path(include) / "cbelt.cbelt").read_text(), re.M)) | {"Str8"}
+for row in re.findall(r"<tr><td>(.*?)</td><td>(.*?)</td></tr>", library):
+    for name in re.findall(r"<code>(\w+)\(", row[0]):
+        if name in names and (name in unsafe) != ("<em>unsafe</em>" in row[1]):
+            problems.append(f"library.html: {name} is {'unsafe' if name in unsafe else 'not unsafe'}")
+    if "<em>unsafe</em>" not in row[1] and any(n in unsafe for n in re.findall(r"<code>(\w+)", row[0])):
+        problems.append(f"library.html: unsafe, and not said: {row[0]}")
 
 print("\n".join(problems) or f"✓ site: {len(said)} examples, {len(pages)} pages, {shown} lines of code, all as cbelt says")
 sys.exit(bool(problems))

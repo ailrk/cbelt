@@ -101,7 +101,7 @@ b32 spelled_in_library(Lint *l, CXSourceLocation loc) {
     return f && f->library;
 }
 
-/* a function CBELT_SLICE makes: written in cbelt.h, but landing elsewhere */
+/* a function Slice makes: written in cbelt.h, but landing elsewhere */
 b32 made_by_library(Lint *l, CXCursor fn) {
     CXSourceLocation start = clang_getRangeStart(clang_getCursorExtent(fn));
     SourceFile *f = place_of(l, start).file;
