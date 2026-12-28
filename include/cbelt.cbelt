@@ -82,6 +82,7 @@ RoomFor : Room ptr -> usize -> usize -> String8 static
 // old views of it are left with nothing
 unsafe RoomFree : Room ptr -> unit
 BufMake : Arena 'r ptr -> usize -> Buf 'r
+BufOn : String8 'r -> Buf 'r
 BufStr : Buf 'r ptr -> String8 'a -> unit
 BufByte : Buf 'r ptr -> u8 -> unit
 BufU64 : Buf 'r ptr -> u64 -> unit
@@ -90,6 +91,7 @@ BufHex : Buf 'r ptr -> String8 'a -> unit
 BufDone : Buf 'r ptr -> String8 'r
 
 // behind the macros and what CBELT_SLICE makes: they give the right sizes
+unsafe CbeltGrow : Arena 'r ptr -> 'a ptr -> usize -> usize -> 'a ptr 'r
 CbeltFits : usize -> usize -> usize
 unsafe CbeltCopyInto : 'a ptr -> usize -> String8 'b -> unit
 unsafe CbeltSort : 'a ptr -> usize -> usize -> ('a const ptr -> 'a const ptr -> int) -> unit

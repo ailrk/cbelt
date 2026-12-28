@@ -537,6 +537,15 @@ u64 Str8EatLE(String8 *s, u32 n) {
     return v;
 }
 
+void *CbeltGrow(Arena *only, void *v, usize count, usize size) {
+    if (v ? v != only->base : ArenaPos(only) != 0)
+        CbeltDie("an array that grows in place shares its arena");
+    ArenaPopTo(only, count * size); /* what was cut off is written over */
+    u8 *next = ArenaPushPacked(only, size, 1);
+    MemZero(next, size);
+    return only->base;
+}
+
 usize CbeltFits(usize count, usize as_field) {
     if (count != as_field)
         CbeltDie("a count too big for its field");
@@ -549,6 +558,10 @@ void CbeltSort(void *v, usize count, usize size, CbeltOrder *order) {
 }
 
 /* ---- a buffer ---- */
+
+Buf BufOn(String8 room) {
+    return (Buf){ .cap = room.size, .v = room.str };
+}
 
 Buf BufMake(Arena *arena, usize cap) {
     return (Buf){ .cap = cap, .v = (u8 *)ArenaPushAligned(arena, cap, 1) };

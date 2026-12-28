@@ -293,6 +293,29 @@ internal void test_bytes(void) {
     two.str[99999] = 2;
     Check(one.str == two.str && two.size == 100000 && RoomFor(&room, MB(1), 3).size == 3);
     RoomFree(&room);
+    Arena *mine = ArenaAlloc(MB(1));
+    struct {
+        u32 n;
+        u32 *v COUNTED(n);
+    } grows = { 0 };
+    for (u32 i = 0; i < 1000; i++) {
+        GrowCounted(mine, grows.v, grows.n);
+        Check(grows.v[grows.n - 1] == 0);
+        grows.v[grows.n - 1] = i;
+    }
+    u32 *stays = grows.v;
+    CutCounted(grows.v, grows.n, 10);
+    GrowCounted(mine, grows.v, grows.n);
+    Check(grows.n == 11 && grows.v == stays && grows.v[9] == 9 && grows.v[10] == 0);
+    CutCounted(grows.v, grows.n, 0);
+    GrowCounted(mine, grows.v, grows.n);
+    Check(grows.n == 1 && grows.v[0] == 0);
+    ArenaRelease(mine);
+    u8 bytes[8];
+    Buf on = BufOn(Str8Array(bytes));
+    BufU64(&on, 1234);
+    BufByte(&on, '.');
+    Check(Str8Match(BufDone(&on), Str8Lit("1234.")));
     Arena *only = ArenaAlloc(MB(1));
     U32Array still = { 0 };
     u32 *first = U32ArrayGrow(only, &still);
@@ -354,7 +377,15 @@ internal void count_of_another(void) {
     PushCounted(ArenaAlloc(MB(1)), two.numbers, two.m, 2);
 }
 
+internal void pair_grown_on_shared(void) {
+    Arena *shared = ArenaAlloc(MB(1));
+    PushStruct(shared, u32);
+    Two two = { 0 };
+    GrowCounted(shared, two.numbers, two.n);
+}
+
 int main(void) {
+    Check(crashes(pair_grown_on_shared));
     Check(crashes(count_of_another));
     Check(crashes(grown_on_shared));
     Check(crashes(moved_past_end));

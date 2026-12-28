@@ -175,6 +175,18 @@ void ScratchThreadFree(void); /* before a worker thread exits */
         (count_field) = CbeltFits(cbelt_slice.count, (__typeof__(count_field))cbelt_slice.count);                      \
         (pointer) = cbelt_slice.v;                                                                                     \
     } while (0)
+/* One more in a counted pair, zeroed: it is the last, pointer[count_field - 1]. None
+ * ever moves, so pointers to them stay good. For that the arena is the pair's alone.
+ *     GrowCounted(ix->node_arena, ix->nodes, ix->node_count); */
+#define GrowCounted(only, pointer, count_field)                                                                        \
+    do {                                                                                                               \
+        if (!CbeltIsPair(pointer, count_field))                                                                        \
+            CbeltDie("this is not the count of that pointer");                                                         \
+        __typeof__(pointer) cbelt_all =                                                                                \
+            (__typeof__(pointer))CbeltGrow((only), (pointer), (count_field), sizeof(*(pointer)));                      \
+        (count_field) = CbeltFits((usize)(count_field) + 1, (__typeof__(count_field))((count_field) + 1));             \
+        (pointer) = cbelt_all;                                                                                         \
+    } while (0)
 /* the first n of a counted pair stay; if there are fewer, all do */
 #define CutCounted(pointer, count_field, n)                                                                            \
     do {                                                                                                               \
@@ -185,15 +197,18 @@ void ScratchThreadFree(void); /* before a worker thread exits */
             (count_field) = (__typeof__(count_field))cbelt_count;                                                      \
     } while (0)
 /* is count_field the one that COUNTED names for the pointer? The compiler knows,
- * and there is nothing left of the question when it is optimized */
+ * and there is nothing left of the question when it is optimized. An older clang
+ * (21) knows it only of arrays at a struct's end: there it isn't asked */
 #ifdef __has_builtin
-#if __has_builtin(__builtin_counted_by_ref)
+#if __has_builtin(__builtin_counted_by_ref) && (!defined(__clang__) || __clang_major__ >= 23)
 #define CbeltIsPair(pointer, count_field) ((void *)__builtin_counted_by_ref(pointer) == (void *)&(count_field))
 #endif
 #endif
 #ifndef CbeltIsPair
 #define CbeltIsPair(pointer, count_field) 1
 #endif
+/* room for one more behind the `count` there are, where they are: they begin the arena */
+void *CbeltGrow(Arena *only, void *v, usize count, usize size);
 /* a u32 count_field can't hold every usize */
 usize CbeltFits(usize count, usize as_field);
 
@@ -368,6 +383,7 @@ typedef struct Buf {
 } Buf;
 
 Buf BufMake(Arena *arena, usize cap);
+Buf BufOn(String8 room); /* over bytes there are: u8 b[24]; BufOn(Str8Array(b)) */
 void BufStr(Buf *b, String8 s);
 void BufByte(Buf *b, u8 byte);
 void BufU64(Buf *b, u64 n);          /* in decimal */
