@@ -14,6 +14,7 @@
  * what is only counted up from them, may be any.
  */
 
+#include "region.h"
 #include "source.h"
 
 #define CBELT_UNSAFE "libclang's interface"
@@ -35,11 +36,13 @@ struct Brand {
     Brand *low;    /* Brand_Open: a named or fixed one that holds all that goes in; 0: nothing does */
 };
 
-/* a named type's brands, in the order of its parameters; brand 0 for a region */
+/* a named type's brands and regions, in the order of its parameters: one of the two is 0 */
 typedef struct BrandList BrandList;
 struct BrandList {
     BrandList *next;
     Brand *brand;
+    Region *region;
+    b32 makes; /* +'r: a region that may widen behind a pointer, too */
 };
 
 typedef enum {
@@ -72,6 +75,7 @@ struct Ty {
     BrandList *brands;
     Ty *inner;      /* Ty_Ptr; Ty_Open: what it turned out to be, or 0 */
     b32 read_only;  /* Ty_Ptr: to const */
+    Region *region; /* Ty_Ptr: what it points into */
     Number *number; /* Ty_Number */
 };
 
@@ -84,6 +88,7 @@ struct Flow {
     String8 what;
     String8 wrong; /* said in place of "wants .. and this is .." */
     b32 failed;
+    Origin *lives, *wanted; /* what is wrong with where it lives, if it is */
 };
 
 typedef enum {
@@ -99,6 +104,8 @@ typedef enum {
 } NumberOpKind;
 
 typedef struct BrandRule BrandRule;
+typedef struct RegionRule RegionRule;
+typedef struct ScratchRule ScratchRule;
 typedef struct NumberRule NumberRule;
 typedef struct NumberOp NumberOp;
 
@@ -106,6 +113,8 @@ typedef struct {
     Lint *l;
     Flow *flows, *last_flow;
     BrandRule *brand_rules, *last_brand_rule;
+    RegionRule *region_rules, *last_region_rule;
+    ScratchRule *scratch_rules;
     NumberRule *number_rules, *last_number_rule;
     NumberOp *number_ops;
 } Solver;
@@ -120,7 +129,11 @@ Ty *Solve_Known(Ty *t);
 void Solve_Say(Solver *s, Ty *from, Ty *to, Relation relation, CXCursor at, String8 what);
 /* a + b and the like: the result's number */
 Ty *Solve_Operator(Solver *s, NumberOpKind op, Ty *a, Ty *b, CXCursor at);
+/* nothing of `region` may be scratch: 'r != scratch */
+void Solve_NoScratch(Solver *s, Region *region, CXCursor at, String8 what);
 void Solve_All(Solver *s);
+/* all origins of what a type points to */
+void Solve_OriginsIn(Solver *s, Ty *t, OriginSet **set);
 
 #undef CBELT_UNSAFE
 

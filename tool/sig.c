@@ -16,6 +16,9 @@ typedef enum {
     Tok_Dot,
     Tok_Equals,
     Tok_Bar,
+    Tok_Plus,
+    Tok_Comma,
+    Tok_NotEqual,
     Tok_Bad
 } TokKind;
 
@@ -53,6 +56,10 @@ internal TokKind one_byte(u8 c) {
         return Tok_Equals;
     case '|':
         return Tok_Bar;
+    case '+':
+        return Tok_Plus;
+    case ',':
+        return Tok_Comma;
     default:
         return Tok_Bad;
     }
@@ -72,6 +79,9 @@ internal void advance(Parser *p) {
         p->kind = n > 1 ? Tok_Var : Tok_Bad;
     } else if (Str8HasPrefix(s, Str8Lit("->"))) {
         p->kind = Tok_Arrow;
+        n = 2;
+    } else if (Str8HasPrefix(s, Str8Lit("!="))) {
+        p->kind = Tok_NotEqual;
         n = 2;
     } else if (Str8HasPrefix(s, Str8Lit("..."))) {
         p->kind = Tok_Dots;
@@ -227,11 +237,15 @@ internal SigParam *parse_params(Parser *p) {
     SigParam *last = 0;
     while (p->kind == Tok_Open && !p->error.size) {
         advance(p);
+        b32 makes = p->kind == Tok_Plus;
+        if (makes)
+            advance(p);
         String8 name = take(p, Tok_Var, Str8Lit("a parameter, as 'k"));
         take(p, Tok_Colon, Str8Lit("':' and its kind"));
         String8 of = take(p, Tok_Ident, Str8Lit("a kind"));
         take(p, Tok_Close, Str8Lit("')'"));
         last = add_param(p, last, name, of);
+        last->makes = makes;
         if (!first)
             first = last;
     }
@@ -262,6 +276,33 @@ internal void parse_type_decl(Parser *p, Sig *sig, b32 is_newtype) {
         fail(p, Str8Lit("('k : KIND) or the end"));
 }
 
+/* 's != 'c, 's = scratch */
+internal SigWhere *parse_where(Parser *p) {
+    SigWhere *first = 0;
+    SigWhere *last = 0;
+    do {
+        advance(p); /* where, or a comma */
+        SigWhere *clause = PushStruct(p->arena, SigWhere);
+        clause->left = take(p, Tok_Var, Str8Lit("a region, as 'r"));
+        b32 is_equal = p->kind == Tok_Equals;
+        if (!is_equal && p->kind != Tok_NotEqual)
+            fail(p, Str8Lit("'!=' or '='"));
+        advance(p);
+        clause->right = p->tok;
+        clause->kind = p->kind == Tok_Var ? Where_Apart : is_equal ? Where_Scratch : Where_NotScratch;
+        b32 is_scratch = tok_is(p, Str8Lit("scratch"));
+        if (!is_scratch && (is_equal || p->kind != Tok_Var))
+            fail(p, Str8Lit("scratch, or after '!=' a region"));
+        advance(p);
+        if (last)
+            last->next = clause;
+        else
+            first = clause;
+        last = clause;
+    } while (p->kind == Tok_Comma && !p->error.size);
+    return first;
+}
+
 /* : TYPE where ... */
 internal void parse_typing(Parser *p, Sig *sig) {
     take(p, Tok_Colon, Str8Lit("':'"));
@@ -271,8 +312,8 @@ internal void parse_typing(Parser *p, Sig *sig) {
     if (!p->error.size && sig->kind == Sig_Val && sig->type->kind != SigType_Fn)
         fail(p, Str8Lit("'->' (a function's type)"));
     if (tok_is(p, Str8Lit("where")))
-        sig->where = Str8Trim(p->rest);
-    else if (p->kind != Tok_End)
+        sig->where = parse_where(p);
+    if (p->kind != Tok_End)
         fail(p, Str8Lit("'->', 'where' or the end"));
 }
 

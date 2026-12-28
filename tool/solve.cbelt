@@ -1,32 +1,42 @@
 // what goes where, solved
-Solve_NewBrand : Solver ptr -> BrandKind -> String8 'a -> Brand ptr
-Solve_NewNamed : Solver ptr -> String8 'a -> Ty ptr
-Solve_NewNumber : Solver ptr -> NumberState -> Ty ptr -> Ty ptr
-Solve_OpenNumber : Solver ptr -> Ty ptr
+
+type Solver ('r : region)
+Solve_NewBrand : Solver 'r ptr -> BrandKind -> String8 'a -> Brand ptr 'r
+Solve_NewNamed : Solver 'r ptr -> String8 'a -> Ty ptr 'r
+Solve_NewNumber : Solver 'r ptr -> NumberState -> Ty ptr -> Ty ptr 'r
+Solve_OpenNumber : Solver 'r ptr -> Ty ptr 'r
 Solve_Known : Ty ptr -> Ty ptr
-new_flow : Solver ptr -> Ty ptr -> Ty ptr -> CXCursor -> String8 'a -> Flow ptr
-add_brands : Solver ptr -> Ty ptr -> Ty ptr -> Relation -> Flow ptr -> unit
-add_types : Solver ptr -> Ty ptr -> Ty ptr -> Relation -> Flow ptr -> unit
-Solve_Say : Solver ptr -> Ty ptr -> Ty ptr -> Relation -> CXCursor -> String8 'a -> unit
-Solve_Operator : Solver ptr -> NumberOpKind -> Ty ptr -> Ty ptr -> CXCursor -> Ty ptr
+new_flow : Solver 'r ptr -> Ty ptr -> Ty ptr -> CXCursor -> String8 'a -> Flow ptr 'r
+add_brands : Solver 'r ptr -> Ty ptr -> Ty ptr -> Relation -> Flow ptr -> unit
+add_types : Solver 'r ptr -> Ty ptr -> Ty ptr -> Relation -> Flow ptr -> unit
+Solve_Say : Solver 'r ptr -> Ty ptr -> Ty ptr -> Relation -> CXCursor -> String8 'a -> unit
+Solve_Operator : Solver 'r ptr -> NumberOpKind -> Ty ptr -> Ty ptr -> CXCursor -> Ty ptr 'r
 number_of : Number ptr -> Number ptr
 same_newtype : Number ptr -> Number ptr -> b32
-raise_number : Solver ptr -> Number ptr -> Number ptr -> b32
-step_op : Solver ptr -> NumberOp ptr -> b32 -> b32
-step_numbers : Solver ptr -> b32 -> b32
-numbers_from_use : Solver ptr -> b32
-join_numbers : Solver ptr -> unit
-check_numbers : Solver ptr -> unit
+raise_number : Solver 'r ptr -> Number ptr -> Number ptr -> b32
+step_op : Solver 'r ptr -> NumberOp ptr -> b32 -> b32
+step_numbers : Solver 'r ptr -> b32 -> b32
+numbers_from_use : Solver 'r ptr -> b32
+join_numbers : Solver 'r ptr -> unit
+check_numbers : Solver 'r ptr -> unit
 brand_of : Brand ptr -> Brand ptr
 known_brand : Brand ptr -> Brand ptr option
 is_any : Brand ptr -> b32
 same_brand : Brand ptr -> Brand ptr -> b32
-is_under : Solver ptr -> Brand ptr -> Brand ptr -> b32
-join_of : Solver ptr -> Brand ptr -> Brand ptr -> Brand ptr
-raise_brand : Solver ptr -> Brand ptr -> Brand ptr -> b32
+is_under : Solver 'r ptr -> Brand ptr -> Brand ptr -> b32
+join_of : Solver 'r ptr -> Brand ptr -> Brand ptr -> Brand ptr 'r
+raise_brand : Solver 'r ptr -> Brand ptr -> Brand ptr -> b32
 join_brands : BrandRule ptr -> unit
-brands_from_use : Solver ptr -> b32
-solve_brands : Solver ptr -> unit
+brands_from_use : Solver 'r ptr -> b32
+solve_brands : Solver 'r ptr -> unit
 type_shown : Arena 'r ptr -> Ty ptr -> String8 'r
-tell : Solver ptr -> Flow ptr -> unit
-Solve_All : Solver ptr -> unit
+tell : Solver 'r ptr -> Flow ptr -> unit
+Solve_All : Solver 'r ptr -> unit
+add_region : Solver 'r ptr -> Region ptr -> Region ptr -> Relation -> Flow ptr -> unit
+join_regions : Solver 'r ptr -> RegionRule ptr -> b32
+raise_region : Solver 'r ptr -> RegionRule ptr -> b32
+solve_regions : Solver 'r ptr -> unit
+Solve_NoScratch : Solver 'r ptr -> Region ptr -> CXCursor -> String8 'a -> unit
+Solve_OriginsIn : Solver 'r ptr -> Ty ptr -> OriginSet ptr ptr -> unit
+tell_region : Solver 'r ptr -> Flow ptr -> unit
+check_scratch : Solver 'r ptr -> unit

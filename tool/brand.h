@@ -1,12 +1,40 @@
 #ifndef BRAND_H
 #define BRAND_H
 
-/* Follows brands through function bodies: a Hash tree does not go where a
- * Hash commit is wanted. Signatures are taken at their word; the brands of
- * local variables are worked out from what is put in them. */
+/* Follows brands and regions through function bodies: a Hash tree does not go
+ * where a Hash commit is wanted, and nothing on scratch goes where it would
+ * outlive it. Signatures are taken at their word; those of local variables
+ * are worked out from what is put in them. */
 
+#include "solve.h"
 #include "source.h"
 
-void Brand_Check(Lint *l);
+#define CBELT_UNSAFE "libclang's interface"
+
+typedef struct Variable Variable;
+struct Variable {
+    Variable *next;
+    CXCursor decl;
+    Ty *type;
+};
+
+/* an arena that is handed to a call */
+typedef struct ArenaUse ArenaUse;
+struct ArenaUse {
+    ArenaUse *next;
+    CXCursor arg;
+    Region *region;
+};
+
+/* what was found out, for own.c: it knows when a scope ends */
+typedef struct {
+    Solver *solver;
+    Variable *variables;
+    ArenaUse *uses;
+} BrandFacts;
+
+BrandFacts Brand_Check(Lint *l);
+
+#undef CBELT_UNSAFE
 
 #endif /* BRAND_H */

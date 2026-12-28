@@ -1,29 +1,34 @@
 // whether annotations are whole
-find_named : Lint ptr -> SigKind -> String8 'a -> String8 'b -> SigNode ptr option
-Kind_FindType : Lint ptr -> String8 'a -> SigNode ptr option
-Kind_FindField : Lint ptr -> String8 'a -> String8 'b -> SigNode ptr option
+find_named : Lint 'r ptr -> SigKind -> String8 'a -> String8 'b -> SigNode ptr 'r option
+Kind_FindType : Lint 'r ptr -> String8 'a -> SigNode ptr 'r option
+Kind_FindField : Lint 'r ptr -> String8 'a -> String8 'b -> SigNode ptr 'r option
 Kind_IsRegion : SigParam 'r ptr -> b32
-without_struct : String8 'a -> String8 'r
-Kind_NameOf : Lint ptr -> CXType -> String8 'r
-complain : Lint ptr -> SigNode ptr -> String8 'a -> unit
+without_struct : String8 'a -> String8 static
+Kind_NameOf : Lint 'r ptr -> CXType -> String8 'r
+complain : Lint 'r ptr -> SigNode ptr -> String8 'a -> unit
 params_said : Arena 'r ptr -> SigParam 'r ptr -> String8 'r
 count_params : SigParam 'r ptr -> u32
-use_var : Lint ptr -> SigNode ptr -> VarKind ptr ptr -> String8 'a -> String8 'b -> unit
-check_arg : Lint ptr -> SigNode ptr -> VarKind ptr ptr -> SigParam 'r ptr -> SigType 'r ptr -> unit
-check_type : Lint ptr -> SigNode ptr -> VarKind ptr ptr -> SigType 'r ptr -> unit
-find_c_type : Lint ptr -> String8 'a -> NamedType ptr option
-check_type_decl : Lint ptr -> SigNode ptr -> unit
-check_field_vars : Lint ptr -> SigNode ptr -> VarKind ptr -> unit
-branded_in : Lint ptr -> CXType -> SigNode ptr option
+use_var : Lint 'r ptr -> SigNode ptr -> VarKind ptr ptr -> String8 'a -> String8 'b -> unit
+check_arg : Lint 'r ptr -> SigNode ptr -> VarKind ptr ptr -> SigParam 'r ptr -> SigType 'r ptr -> unit
+check_type : Lint 'r ptr -> SigNode ptr -> VarKind ptr ptr -> SigType 'r ptr -> unit
+find_c_type : Lint 'r ptr -> String8 'a -> NamedType ptr 'r option
+check_type_decl : Lint 'r ptr -> SigNode ptr -> unit
+check_field_vars : Lint 'r ptr -> SigNode ptr -> VarKind ptr -> unit
+branded_in : Lint 'r ptr -> CXType -> SigNode ptr 'r option
 takes_all_of : SigNode ptr -> SigNode ptr -> b32
 look_field : CXCursor -> CXClientData -> enum CXVisitorResult
-check_struct : Lint ptr -> NamedType ptr -> unit
-Kind_Check : Lint ptr -> unit
-Kind_CheckUnused : Lint ptr -> unit
+check_struct : Lint 'r ptr -> NamedType ptr -> unit
+Kind_Check : Lint 'r ptr -> unit
+Kind_CheckUnused : Lint 'r ptr -> unit
 Kind_IsNumber : SigNode ptr option -> b32
-holds : Lint ptr -> String8 'a -> String8 'b -> u32 -> b32
-Kind_Holds : Lint ptr -> String8 'a -> String8 'b -> b32
-brand_count : Lint ptr -> String8 'a -> u32 -> u32
-Kind_GroupOf : Lint ptr -> String8 'a -> String8 'b -> String8 'r
-is_brand_of : Lint ptr -> String8 'a -> String8 'b -> b32
-check_kind : Lint ptr -> SigNode ptr -> unit
+holds : Lint 'r ptr -> String8 'a -> String8 'b -> u32 -> b32
+Kind_Holds : Lint 'r ptr -> String8 'a -> String8 'b -> b32
+brand_count : Lint 'r ptr -> String8 'a -> u32 -> u32
+Kind_GroupOf : Lint 'r ptr -> String8 'a -> String8 'b -> String8 'r
+is_brand_of : Lint 'r ptr -> String8 'a -> String8 'b -> b32
+check_kind : Lint 'r ptr -> SigNode ptr -> unit
+pointer_in : SigType 'r ptr 'r -> SigType 'r ptr 'r option
+has_region : VarKind ptr -> String8 'a -> b32
+check_signature : Lint 'r ptr -> SigNode ptr -> unit
+lives_somewhere : Lint 'r ptr -> CXType -> b32
+takes_region : SigNode ptr -> b32

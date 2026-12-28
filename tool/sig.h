@@ -3,17 +3,19 @@
 
 /* cbelt's annotations, parsed. No libclang here, and nothing unsafe.
  *
- *   NAME : TYPE [where ...]            a function's signature
+ *   NAME : TYPE [where CLAUSE (, CLAUSE)*]     a function's signature
  *   unsafe NAME : TYPE [where ...]     the same, but safe code can't call it
  *   kind NAME = NAME (| NAME)*         a closed set of brands; a kind among them is a group
- *   type NAME ('a : KIND)*             what a C type takes
+ *   type NAME ('a : KIND)*             what a C type takes; (+'r : region): it only makes things there
  *   newtype NAME ('a : KIND)* = NAME   a number with a meaning, a NAME in C
  *   OWNER.NAME : TYPE                  a struct's field, or a function's local variable
  *
  *   TYPE    type (-> type)*            the last is the result; `...` may be the last parameter
  *   type    own? head suffix*          own: whoever gets it must give it up
  *   head    NAME | struct NAME | enum NAME | 'a | unit | never | ( TYPE )
- *   suffix  ptr | const | option | 'a | ('a : KIND) | NAME     (the last three: arguments, as in Hash commit)
+ *   suffix  ptr | const | option | 'a | ('a : KIND) | NAME     (the last three: arguments, as in Hash commit;
+ *                                                             after ptr: the region it points into)
+ *   CLAUSE  'a != 'b | 'a != scratch | 'a = scratch
  */
 
 #include <cbelt.h>
@@ -53,6 +55,20 @@ struct SigParam {
     SigParam *next;
     String8 name; /* a parameter's with its quote */
     String8 of;   /* its kind */
+    b32 makes;    /* +'r */
+};
+
+typedef enum {
+    Where_Apart,      /* 'a != 'b */
+    Where_NotScratch, /* 'a != scratch */
+    Where_Scratch,    /* 'a = scratch */
+} WhereKind;
+
+typedef struct SigWhere SigWhere;
+struct SigWhere {
+    SigWhere *next;
+    WhereKind kind;
+    String8 left, right;
 };
 
 typedef struct {
@@ -62,7 +78,7 @@ typedef struct {
     SigType *type;    /* Sig_Val, Sig_Field; Sig_Type of a newtype: what it is in C */
     SigParam *params; /* Sig_Type, Sig_Kind */
     b32 unsafe;
-    String8 where; /* as written, not looked at yet */
+    SigWhere *where;
     String8 error; /* empty: it is well formed */
 } Sig;
 

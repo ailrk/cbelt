@@ -3,17 +3,17 @@
 is_counted : CXType -> b32
 look_guarded : CXCursor -> CXClientData -> enum CXVisitorResult
 is_slice : CXType -> b32
-is_guarded : Lint ptr -> CXCursor -> b32
-is_slice_field : Lint ptr -> CXCursor -> b32
+is_guarded : Lint 'r ptr -> CXCursor -> b32
+is_slice_field : Lint 'r ptr -> CXCursor -> b32
 is_banned_function : String8 'a -> b32
-report_no_signature : Lint ptr -> CXCursor -> CXCursor -> unit
-check_function : Lint ptr -> CXCursor -> unit
-check_function_use : Lint ptr -> CXCursor -> CXCursor -> unit
-check_index : Lint ptr -> CXCursor -> unit
-check_cast : Lint ptr -> CXCursor -> unit
-check_implicit : Lint ptr -> CXCursor -> unit
+report_no_signature : Lint 'r ptr -> CXCursor -> CXCursor -> unit
+check_function : Lint 'r ptr -> CXCursor -> unit
+check_function_use : Lint 'r ptr -> CXCursor -> CXCursor -> unit
+check_index : Lint 'r ptr -> CXCursor -> unit
+check_cast : Lint 'r ptr -> CXCursor -> unit
+check_implicit : Lint 'r ptr -> CXCursor -> unit
 look_init : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
-check_init : Lint ptr -> CXCursor -> unit
-check_operator : Lint ptr -> CXCursor -> enum CXCursorKind -> unit
+check_init : Lint 'r ptr -> CXCursor -> unit
+check_operator : Lint 'r ptr -> CXCursor -> enum CXCursorKind -> unit
 check : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
-Lint_Rules : Lint ptr -> unit
+Lint_Rules : Lint 'r ptr -> unit

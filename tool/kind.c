@@ -109,7 +109,7 @@ internal void complain(Lint *l, SigNode *n, String8 what) {
 internal String8 params_said(Arena *arena, SigParam *params) {
     String8List parts = { 0 };
     for (SigParam *p = params; p; p = p->next)
-        Str8ListPushF(arena, &parts, "(%.*s : %.*s)", Str8Expand(p->name), Str8Expand(p->of));
+        Str8ListPushF(arena, &parts, "(%s%.*s : %.*s)", p->makes ? "+" : "", Str8Expand(p->name), Str8Expand(p->of));
     return parts.node_count ? Str8ListJoin(arena, &parts, Str8Lit(" ")) : Str8Lit("nothing");
 }
 
@@ -147,7 +147,8 @@ internal void check_arg(Lint *l, SigNode *n, VarKind **vars, SigParam *param, Si
     if (is_var)
         use_var(l, n, vars, arg->name, param->of);
     String8 brand = is_var ? arg->bound : arg->name;
-    if (brand.size && !is_brand_of(l, brand, param->of))
+    b32 is_static = Kind_IsRegion(param) && Str8Match(brand, Str8Lit("static"));
+    if (brand.size && !is_static && !is_brand_of(l, brand, param->of))
         complain(l, n, Str8F(l->arena, "'%.*s' is no %.*s", Str8Expand(brand), Str8Expand(param->of)));
 }
 
@@ -161,6 +162,13 @@ internal void check_type(Lint *l, SigNode *n, VarKind **vars, SigType *t) {
         return;
     }
     if (t->kind == SigType_Ptr || t->kind == SigType_Const || t->kind == SigType_Option) {
+        check_type(l, n, vars, t->inner);
+        return;
+    }
+
+    if (t->kind == SigType_Arg && t->inner->kind == SigType_Ptr) { /* T ptr 'r */
+        SigParam region = { .name = t->name, .of = Str8Lit("region") };
+        check_arg(l, n, vars, &region, t);
         check_type(l, n, vars, t->inner);
         return;
     }
@@ -195,6 +203,47 @@ internal void check_type(Lint *l, SigNode *n, VarKind **vars, SigType *t) {
         for (u32 i = 0; i < at; i++)
             param = param->next;
         check_arg(l, n, vars, param, arg);
+    }
+}
+
+/* the pointer in T ptr 'r option, or 0 */
+internal SigType *pointer_in(SigType *t) {
+    while (t->kind == SigType_Option || t->kind == SigType_Const)
+        t = t->inner;
+    b32 is_ptr = t->kind == SigType_Ptr || (t->kind == SigType_Arg && t->inner->kind == SigType_Ptr);
+    return is_ptr ? t : 0;
+}
+
+internal b32 has_region(VarKind *vars, String8 name) {
+    for (VarKind *v = vars; v; v = v->next)
+        if (Str8Match(v->name, name) && Str8Match(v->kind, Str8Lit("region")))
+            return b_true;
+    return b_false;
+}
+
+/* A result says where it lives. A region only the result has comes from
+ * nowhere: it is a new scope if it is own, and else static. */
+internal void check_signature(Lint *l, SigNode *n) {
+    SigType *fn = n->sig.type;
+    VarKind *vars = 0;
+    for (SigType *p = fn->params; p; p = p->next)
+        check_type(l, n, &vars, p);
+    VarKind *of_params = vars;
+    check_type(l, n, &vars, fn->inner);
+    for (VarKind *v = vars; v != of_params; v = v->next)
+        if (Str8Match(v->kind, Str8Lit("region")) && !fn->inner->own && !n->sig.unsafe)
+            complain(l, n,
+                     Str8F(l->arena, "nothing given lives in %.*s: write static, if it lasts", Str8Expand(v->name)));
+    SigType *ptr = pointer_in(fn->inner);
+    b32 has_any = b_false;
+    for (VarKind *v = of_params; v; v = v->next)
+        has_any |= Str8Match(v->kind, Str8Lit("region"));
+    if (ptr && ptr->kind == SigType_Ptr && has_any)
+        complain(l, n, Str8Lit("the result doesn't say where it points: ptr 'r, or ptr static"));
+    for (SigWhere *w = n->sig.where; w; w = w->next) {
+        b32 right_known = w->kind != Where_Apart || has_region(vars, w->right);
+        if (!has_region(vars, w->left) || !right_known)
+            complain(l, n, Str8Lit("where speaks of a region the type doesn't have"));
     }
 }
 
@@ -271,6 +320,30 @@ internal SigNode *branded_in(Lint *l, CXType c) {
     return 0;
 }
 
+/* does a field of this type point somewhere? void * and functions aside */
+internal b32 lives_somewhere(Lint *l, CXType c) {
+    CXType plain = clang_getCanonicalType(c);
+    CXType element = clang_getArrayElementType(plain);
+    if (element.kind != CXType_Invalid)
+        return lives_somewhere(l, element);
+    if (plain.kind == CXType_Pointer) {
+        CXType to = clang_getCanonicalType(clang_getPointeeType(plain));
+        return to.kind != CXType_Void && to.kind != CXType_FunctionProto && to.kind != CXType_FunctionNoProto;
+    }
+    SigNode *type = Kind_FindType(l, Kind_NameOf(l, c));
+    for (SigParam *p = type ? type->sig.params : 0; p; p = p->next)
+        if (Kind_IsRegion(p))
+            return b_true;
+    return b_false;
+}
+
+internal b32 takes_region(SigNode *type) {
+    for (SigParam *p = type ? type->sig.params : 0; p; p = p->next)
+        if (Kind_IsRegion(p))
+            return b_true;
+    return b_false;
+}
+
 typedef struct {
     Lint *l;
     String8 owner;
@@ -308,6 +381,15 @@ internal enum CXVisitorResult look_field(CXCursor field, CXClientData data) {
                             Str8Expand(name), Str8Expand(type_said(l->arena, type, b_false))));
     }
     SigNode *branded = found || !w->wanted ? 0 : branded_in(l, type);
+    b32 lives = !found && w->wanted && lives_somewhere(l, type);
+    if (lives && w->derived && !takes_region(Kind_FindType(l, w->owner)))
+        report(l, field, "kind",
+               Str8F(l->arena, "'%.*s' must say where it lives: type %.*s ('r : region)", Str8Expand(w->owner),
+                     Str8Expand(w->owner)));
+    if (lives && !branded && !w->derived)
+        report(l, field, "kind",
+               Str8F(l->arena, "'%.*s.%.*s' has no type, and must say where it points: 'r, or static",
+                     Str8Expand(w->owner), Str8Expand(name)));
     if (!branded)
         return CXVisit_Continue;
     String8 params = params_said(l->arena, branded->sig.params);
@@ -335,7 +417,9 @@ internal void check_struct(Lint *l, NamedType *t) {
         return;
     CXSourceLocation inside = clang_getCursorLocation(clang_getTypeDeclaration(plain));
     FieldWalk w = { .l = l, .owner = name };
-    w.wanted = file->opted || file->beside || file->library;
+    /* what is declared in unsafe is for unsafe */
+    w.wanted = (file->opted || file->beside || file->library) &&
+               !is_unsafe(file, place_of(l, clang_getCursorLocation(t->at)).line);
     w.derived = !file->library && spelled_in_library(l, inside);
     clang_Type_visitFields(plain, look_field, &w);
 }
@@ -349,7 +433,9 @@ void Kind_Check(Lint *l) {
             check_type_decl(l, n);
         else if (n->sig.kind == Sig_Kind)
             check_kind(l, n);
-        else if (n->sig.kind == Sig_Val || n->sig.kind == Sig_Field)
+        else if (n->sig.kind == Sig_Val)
+            check_signature(l, n);
+        else if (n->sig.kind == Sig_Field)
             check_type(l, n, &vars, n->sig.type);
         if (n->sig.kind == Sig_Field)
             check_field_vars(l, n, vars);

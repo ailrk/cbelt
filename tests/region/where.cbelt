@@ -1,0 +1,15 @@
+type StrSlice ('r : region)
+type StrArray ('r : region)
+type U32Slice ('r : region)
+type Item ('r : region)
+Item.name : String8 'r
+Item.counts : u32 ptr 'r
+Program.dir : String8 static
+Program.arena : Arena static ptr static
+
+name_of : Arena 'r ptr -> u32 -> String8 'r
+look : String8 'a -> unit
+look_at : u32 ptr -> unit
+count : Item 'r ptr -> u32
+on_main : Arena 'r ptr -> unit where 'r != scratch
+longer : String8 'a -> String8 'a -> String8 'a

@@ -59,7 +59,7 @@ Hash flows(Hash c, Hash t, Hash some, b32 yes) {
 }
 
 //@ arrays : Arena 'r ptr -> Hash commit -> Hash tree -> unit
-//@ arrays.only_commits : HashArray commit
+//@ arrays.only_commits : HashArray commit 'a
 void arrays(Arena *arena, Hash c, Hash t) {
     HashArray a = { 0 };
     HashArrayPush(arena, &a, c);
@@ -73,7 +73,7 @@ void arrays(Arena *arena, Hash c, Hash t) {
     read_commit(only_commits.v[0]);
 }
 
-//@ generic : Hash 'k -> Link 'k ptr -> Hash 'j -> Hash 'k
+//@ generic : Hash 'k -> Link 'k 'r ptr -> Hash 'j -> Hash 'k
 Hash generic(Hash a, Link *l, Hash other) {
     for (Link *n = l; n; n = n->next)
         if (same(n->id, a))
@@ -144,7 +144,7 @@ void order_loop(Hash c, Hash t, u32 n) {
 }
 
 typedef struct { Hash left_out; Hash id; u32 n; } Loose; // expect: kind
-CBELT_SLICE(LooseHashes, Hash);           // expect: kind
+CBELT_SLICE(LooseHashes, Hash);           // expect: kind kind
 //@ Loose.id : Hash commit
 // next line, expect: signature
 //@ Loose.n : u64

@@ -1,36 +1,49 @@
 // brands through function bodies
-infer : Checker ptr -> CXCursor -> Ty ptr
-walk : Checker ptr -> CXCursor -> unit
-new_type : Checker ptr -> TyKind -> Ty ptr
-pointer_to : Checker ptr -> Ty ptr -> b32 -> Ty ptr
-binding_of : Checker ptr -> Bindings ptr -> String8 'a -> Binding ptr
-named_type : Checker ptr -> String8 'a -> Bindings ptr -> Ty ptr
-type_from_c : Checker ptr -> CXType -> Bindings ptr -> Ty ptr
-type_from_sig : Checker ptr -> SigType 'r ptr -> Bindings ptr -> Ty ptr
-is_looked_at : Checker ptr -> CXCursor -> b32
-goes : Checker ptr -> Ty ptr -> Ty ptr -> CXCursor -> String8 'a -> unit
-written_local : Checker ptr -> String8 'a -> CXType -> Ty ptr option
-variable_type : Checker ptr -> CXCursor -> Ty ptr
-field_type : Checker ptr -> Ty ptr -> CXCursor -> Ty ptr
+
+type Checker ('r : region)
+infer : Checker 'r ptr -> CXCursor -> Ty ptr 'r
+walk : Checker 'r ptr -> CXCursor -> unit
+new_type : Checker 'r ptr -> TyKind -> Ty ptr 'r
+pointer_to : Checker 'r ptr -> Ty ptr -> b32 -> Ty ptr 'r
+binding_of : Checker 'r ptr -> Bindings ptr -> String8 'a -> Binding ptr 'r
+named_type : Checker 'r ptr -> String8 'a -> Bindings ptr -> Ty ptr 'r
+type_from_c : Checker 'r ptr -> CXType -> Bindings ptr -> Ty ptr 'r
+type_from_sig : Checker 'r ptr -> SigType 'r ptr -> Bindings ptr -> Ty ptr 'r
+is_looked_at : Checker 'r ptr -> CXCursor -> b32
+goes : Checker 'r ptr -> Ty ptr -> Ty ptr -> CXCursor -> String8 'a -> unit
+written_local : Checker 'r ptr -> String8 'a -> CXType -> Ty ptr 'r option
+variable_type : Checker 'r ptr -> CXCursor -> Ty ptr 'r
+field_type : Checker 'r ptr -> Ty ptr -> CXCursor -> Ty ptr 'r
 take_field : CXCursor -> CXClientData -> enum CXVisitorResult
-init_value : Checker ptr -> CXCursor -> Ty ptr -> String8 'a -> unit
+init_value : Checker 'r ptr -> CXCursor -> Ty ptr -> String8 'a -> unit
 look_init_part : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
-init_list : Checker ptr -> CXCursor -> Ty ptr -> unit
-argument_said : Checker ptr -> String8 'a -> u32 -> String8 'r
-infer_call : Checker ptr -> CXCursor -> Ty ptr
-infer_operator : Checker ptr -> CXCursor -> Ty ptr
+init_list : Checker 'r ptr -> CXCursor -> Ty ptr -> unit
+argument_said : Checker 'r ptr -> String8 'a -> u32 -> String8 'r
+infer_call : Checker 'r ptr -> CXCursor -> Ty ptr 'r
+infer_operator : Checker 'r ptr -> CXCursor -> Ty ptr 'r
 walk_child : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
-infer_unary : Checker ptr -> CXCursor -> CXCursor -> Ty ptr
-check_function_body : Checker ptr -> CXCursor -> unit
+infer_unary : Checker 'r ptr -> CXCursor -> CXCursor -> Ty ptr 'r
+check_function_body : Checker 'r ptr -> CXCursor -> unit
 look_top : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
-Brand_Check : Lint ptr -> unit
-type_of_name : Checker ptr -> String8 'a -> Bindings ptr -> Ty ptr
-is_c_number : Checker ptr -> String8 'a -> b32
-bound_before : Checker ptr -> Bound ptr -> Brand ptr -> String8 'a -> Bound ptr
-brand_from_arg : Checker ptr -> SigType 'r ptr -> Bindings ptr -> Brand ptr
-local_type : Checker ptr -> CXType -> Ty ptr
-keep_bounds : Checker ptr -> Bindings ptr -> Ty ptr -> CXCursor -> String8 'a -> unit
-as_number : Checker ptr -> Ty ptr -> Ty ptr
-compare : Checker ptr -> Ty ptr -> Ty ptr -> CXCursor -> unit
-arithmetic : Checker ptr -> NumberOpKind -> Ty ptr -> Ty ptr -> CXCursor -> Ty ptr
-either : Checker ptr -> CXCursor -> Ty ptr -> Ty ptr -> Ty ptr
+Brand_Check : Lint 'r ptr -> BrandFacts
+type_of_name : Checker 'r ptr -> String8 'a -> Bindings ptr -> Ty ptr 'r
+is_c_number : Checker 'r ptr -> String8 'a -> b32
+bound_before : Checker 'r ptr -> Bound ptr -> Brand ptr -> String8 'a -> Bound ptr 'r
+brand_from_arg : Checker 'r ptr -> SigType 'r ptr -> Bindings ptr -> Brand ptr 'r
+local_type : Checker 'r ptr -> CXType -> Ty ptr 'r
+keep_bounds : Checker 'r ptr -> Bindings ptr -> Ty ptr -> CXCursor -> String8 'a -> unit
+as_number : Checker 'r ptr -> Ty ptr -> Ty ptr 'r
+compare : Checker 'r ptr -> Ty ptr -> Ty ptr -> CXCursor -> unit
+arithmetic : Checker 'r ptr -> NumberOpKind -> Ty ptr -> Ty ptr -> CXCursor -> Ty ptr 'r
+either : Checker 'r ptr -> CXCursor -> Ty ptr -> Ty ptr -> Ty ptr 'r
+new_origin : Checker 'r ptr -> OriginKind -> String8 'a -> Origin ptr 'r
+static_region : Checker 'r ptr -> Region ptr 'r
+new_scope : Checker 'r ptr -> CXCursor -> Region ptr 'r
+new_region : Checker 'r ptr -> Bindings ptr -> String8 'a -> Region ptr 'r
+unsaid_region : Checker 'r ptr -> Bindings ptr -> Region ptr 'r
+region_from_arg : Checker 'r ptr -> String8 'a -> Bindings ptr -> Region ptr 'r
+is_on_stack : CXCursor -> b32
+note_arena : Checker 'r ptr -> Ty ptr -> Ty ptr -> CXCursor -> unit
+keep_where : Checker 'r ptr -> SigNode ptr -> Bindings ptr -> CXCursor -> String8 'a -> unit
+place_region : Checker 'r ptr -> CXCursor -> Region ptr 'r
+infer_address : Checker 'r ptr -> Ty ptr -> CXCursor -> Ty ptr 'r

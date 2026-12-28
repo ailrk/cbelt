@@ -1,4 +1,4 @@
-/* solve.h: first all numbers, since they say what brands meet; then brands. */
+/* solve.h: first all numbers, since they say what brands meet; then brands; then regions. */
 #include "solve.h"
 #include "kind.h"
 #include <cbelt.h>
@@ -11,6 +11,20 @@ struct BrandRule {
     Brand *from, *to;
     Relation relation;
     Flow *flow;
+};
+
+struct RegionRule {
+    RegionRule *next;
+    Region *from, *to;
+    Relation relation;
+    Flow *flow;
+};
+
+struct ScratchRule {
+    ScratchRule *next;
+    Region *region;
+    CXCursor at;
+    String8 what;
 };
 
 struct NumberRule {
@@ -45,8 +59,11 @@ Ty *Solve_NewNamed(Solver *s, String8 name) {
     BrandList **last = &t->brands;
     for (SigParam *p = type ? type->sig.params : 0; p; p = p->next) {
         BrandList *b = PushStruct(s->l->arena, BrandList);
-        if (!Kind_IsRegion(p))
+        if (Kind_IsRegion(p))
+            b->region = Region_New(s->l->arena);
+        else
             b->brand = Solve_NewBrand(s, Brand_Open, p->name);
+        b->makes = p->makes;
         *last = b;
         last = &b->next;
     }
@@ -86,9 +103,22 @@ internal Flow *new_flow(Solver *s, Ty *from, Ty *to, CXCursor at, String8 what) 
     return f;
 }
 
+internal void add_region(Solver *s, Region *from, Region *to, Relation relation, Flow *flow) {
+    if (relation == Relation_Compared || !from || !to)
+        return;
+    RegionRule *r = PushStruct(s->l->arena, RegionRule);
+    r->from = from;
+    r->to = to;
+    r->relation = relation;
+    r->flow = flow;
+    SLLQueuePush(s->region_rules, s->last_region_rule, r);
+}
+
 internal void add_brands(Solver *s, Ty *from, Ty *to, Relation relation, Flow *flow) {
     BrandList *b = to->brands;
     for (BrandList *a = from->brands; a && b; a = a->next, b = b->next) {
+        if (a->region && b->region)
+            add_region(s, a->region, b->region, a->makes ? Relation_Goes : relation, flow);
         if (!a->brand || !b->brand)
             continue;
         BrandRule *r = PushStruct(s->l->arena, BrandRule);
@@ -116,6 +146,7 @@ internal void add_types(Solver *s, Ty *from, Ty *to, Relation relation, Flow *fl
     if (from->kind != to->kind)
         return; /* C has said it already */
     if (from->kind == Ty_Ptr) {
+        add_region(s, from->region, to->region, relation, flow);
         /* what can be written to from the other side must be the very same */
         add_types(s, from->inner, to->inner, to->read_only ? Relation_Goes : Relation_Same, flow);
     } else if (from->kind == Ty_Number) {
@@ -373,6 +404,88 @@ internal void solve_brands(Solver *s) {
     }
 }
 
+/* ---- regions ---- */
+
+internal b32 join_regions(Solver *s, RegionRule *r) {
+    Region *from = Region_Known(r->from);
+    Region *to = Region_Known(r->to);
+    if (from == to)
+        return b_false;
+    if (from->is && to->is) {
+        if (from->is != to->is && !r->flow->lives) {
+            r->flow->lives = from->is;
+            r->flow->wanted = to->is;
+        }
+        return b_false;
+    }
+    Region *open = from->is ? to : from;
+    Region *kept = from->is ? from : to;
+    /* what went into the one is now in the other: told below, if it may not be */
+    Region *before = Region_New(s->l->arena);
+    before->set = open->set;
+    open->same = kept;
+    if (before->set)
+        add_region(s, before, kept, Relation_Goes, r->flow);
+    return b_true;
+}
+
+internal b32 raise_region(Solver *s, RegionRule *r) {
+    Region *to = Region_Known(r->to);
+    b32 changed = b_false;
+    for (OriginSet *o = Region_Origins(s->l->arena, r->from); o; o = o->next) {
+        if (!to->is)
+            changed |= Region_Add(s->l->arena, &to->set, o->origin);
+        else if (o->origin != to->is && o->origin->kind != Origin_Static && Region_Outlives(o->origin, to->is))
+            changed |= Region_Add(s->l->arena, &to->is->holds, o->origin);
+    }
+    return changed;
+}
+
+internal void solve_regions(Solver *s) {
+    for (RegionRule *r = s->region_rules; r; r = r->next)
+        if (r->relation == Relation_Same)
+            join_regions(s, r);
+    b32 changed = b_true;
+    while (changed) {
+        changed = b_false;
+        for (RegionRule *r = s->region_rules; r; r = r->next)
+            if (r->relation == Relation_Goes)
+                changed |= raise_region(s, r);
+    }
+    for (RegionRule *r = s->region_rules; r; r = r->next) {
+        Region *to = Region_Known(r->to);
+        if (r->relation != Relation_Goes || !to->is)
+            continue;
+        for (OriginSet *o = Region_Origins(s->l->arena, r->from); o; o = o->next) {
+            if (Region_Outlives(o->origin, to->is) || r->flow->lives)
+                continue;
+            r->flow->lives = o->origin;
+            r->flow->wanted = to->is;
+        }
+    }
+}
+
+void Solve_NoScratch(Solver *s, Region *region, CXCursor at, String8 what) {
+    ScratchRule *r = PushStruct(s->l->arena, ScratchRule);
+    r->region = region;
+    r->at = at;
+    r->what = what;
+    r->next = s->scratch_rules;
+    s->scratch_rules = r;
+}
+
+void Solve_OriginsIn(Solver *s, Ty *t, OriginSet **set) {
+    t = Solve_Known(t);
+    if (t->kind == Ty_Ptr) {
+        for (OriginSet *o = t->region ? Region_Origins(s->l->arena, t->region) : 0; o; o = o->next)
+            Region_Add(s->l->arena, set, o->origin);
+        Solve_OriginsIn(s, t->inner, set);
+    }
+    for (BrandList *b = t->kind == Ty_Named ? t->brands : 0; b; b = b->next)
+        for (OriginSet *o = b->region ? Region_Origins(s->l->arena, b->region) : 0; o; o = o->next)
+            Region_Add(s->l->arena, set, o->origin);
+}
+
 /* ---- telling ---- */
 
 internal String8 type_shown(Arena *arena, Ty *t) {
@@ -383,7 +496,7 @@ internal String8 type_shown(Arena *arena, Ty *t) {
         Number *n = number_of(t->number);
         return n->state == Number_New ? type_shown(arena, n->is) : Str8Lit("a plain number");
     }
-    String8 text = t->name;
+    String8 text = t->kind == Ty_Named ? t->name : Str8Lit("something");
     for (BrandList *b = t->brands; b; b = b->next) {
         if (!b->brand)
             continue;
@@ -405,6 +518,36 @@ internal void tell(Solver *s, Flow *f) {
     report(s->l, f->at, "brand", text);
 }
 
+/* why what lives in the one can't go where the other is wanted */
+internal void tell_region(Solver *s, Flow *f) {
+    Arena *arena = s->l->arena;
+    String8 lives = Region_Said(arena, f->lives);
+    String8 wanted = Region_Said(arena, f->wanted);
+    String8 what = f->what.size ? f->what : Str8Lit("this");
+    char const *why = f->lives->kind == Origin_Param   ? ": nothing says it lives as long"
+                      : f->lives->kind == Origin_Scope ? ", which is given up before"
+                                                       : ", which end with it";
+    report(s->l, f->at, "region",
+           Str8F(arena,
+                 "%.*s wants what lives in " MARK_WANT "%.*s" MARK_END ", and this is in " MARK_HAVE "%.*s" MARK_END
+                 "%s",
+                 Str8Expand(what), Str8Expand(wanted), Str8Expand(lives), why));
+}
+
+internal void check_scratch(Solver *s) {
+    for (ScratchRule *r = s->scratch_rules; r; r = r->next) {
+        for (OriginSet *o = Region_Origins(s->l->arena, r->region); o; o = o->next) {
+            Origin *is = o->origin;
+            if (is->kind == Origin_Static || is->no_scratch || (is->kind == Origin_Scope && !is->scratch))
+                continue;
+            String8 said = Region_Said(s->l->arena, is);
+            report(s->l, r->at, "region",
+                   Str8F(s->l->arena, "%.*s must not be scratch, and " MARK_HAVE "%.*s" MARK_END " %s",
+                         Str8Expand(r->what), Str8Expand(said), is->scratch ? "is" : "may be: say 'r != scratch"));
+        }
+    }
+}
+
 void Solve_All(Solver *s) {
     join_numbers(s);
     b32 changed = b_true;
@@ -417,7 +560,12 @@ void Solve_All(Solver *s) {
     }
     check_numbers(s);
     solve_brands(s);
-    for (Flow *f = s->flows; f; f = f->next)
+    solve_regions(s);
+    for (Flow *f = s->flows; f; f = f->next) {
         if (f->failed)
             tell(s, f);
+        if (f->lives)
+            tell_region(s, f);
+    }
+    check_scratch(s);
 }

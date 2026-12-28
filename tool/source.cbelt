@@ -1,31 +1,32 @@
 // what clang says of a file
 
+type Lint ('r : region) // its arena, of one file
 cx_string : Arena 'r ptr -> CXString -> String8 'r
 has_substr : String8 'a -> String8 'b -> b32
 first_time : Arena 'r ptr -> Seen ptr ptr -> String8 'a -> b32
-report_at : Lint ptr -> String8 'a -> u32 -> u32 -> char const ptr -> String8 'b -> unit
+report_at : Lint 'r ptr -> String8 'a -> u32 -> u32 -> char const ptr -> String8 'b -> unit
 clean_path : Arena 'r ptr -> String8 'a -> String8 'r
-file_of : Lint ptr -> CXFile -> SourceFile ptr option
-place_of : Lint ptr -> CXSourceLocation -> Place
-spelled_in_library : Lint ptr -> CXSourceLocation -> b32
-made_by_library : Lint ptr -> CXCursor -> b32
+file_of : Lint 'r ptr -> CXFile -> SourceFile ptr 'r option
+place_of : Lint 'r ptr -> CXSourceLocation -> Place
+spelled_in_library : Lint 'r ptr -> CXSourceLocation -> b32
+made_by_library : Lint 'r ptr -> CXCursor -> b32
 is_unsafe : SourceFile ptr -> u32 -> b32
-report : Lint ptr -> CXCursor -> char const ptr -> String8 'a -> unit
-add_sig : Lint ptr -> String8 'a -> u32 -> u32 -> String8 'b -> SigNode ptr
+report : Lint 'r ptr -> CXCursor -> char const ptr -> String8 'a -> unit
+add_sig : Lint 'r ptr -> String8 'a -> u32 -> u32 -> String8 'b -> SigNode ptr 'r
 goes_on : String8 'a -> String8 'b -> b32
 read_file : Arena 'r ptr -> String8 'a -> b32 ptr -> String8 'r
-read_cbelt_file : Lint ptr -> SourceFile ptr -> unit
-define_is_live : Lint ptr -> SourceFile ptr -> u32 -> b32
-read_tokens : Lint ptr -> SourceFile ptr -> unit
+read_cbelt_file : Lint 'r ptr -> SourceFile ptr -> unit
+define_is_live : Lint 'r ptr -> SourceFile ptr -> u32 -> b32
+read_tokens : Lint 'r ptr -> SourceFile ptr -> unit
 is_int : CXType -> b32
 is_char : CXType -> b32
 is_signed : CXType -> b32
 same_type : CXType -> CXType -> b32
 same_as_parameter : CXType -> CXType -> b32
-names_type : Lint ptr -> String8 'a -> CXType -> b32
-matches : Lint ptr -> SigType 'r ptr -> CXType -> b32 -> b32
+names_type : Lint 'r ptr -> String8 'a -> CXType -> b32
+matches : Lint 'r ptr -> SigType 'r ptr -> CXType -> b32 -> b32
 type_said : Arena 'r ptr -> CXType -> b32 -> String8 'r
-find_sig : Lint ptr -> String8 'a -> SigNode ptr option
+find_sig : Lint 'r ptr -> String8 'a -> SigNode ptr 'r option
 take_child : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
 children_of : CXCursor -> Children
 strip : CXCursor -> CXCursor

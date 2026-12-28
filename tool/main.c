@@ -51,9 +51,9 @@ internal b32 lint_file(Lint *l, CXIndex index, char const *path, char const *con
         if (main_file && !main_file->opted)
             fprintf(stderr, "cbelt: %s does not include cbelt.h itself: not looked at\n", path);
         for (SourceFile *f = l->files; f; f = f->next) {
-            if (f->opted || f->library)
-                read_tokens(l, f);
             read_cbelt_file(l, f);
+            if (f->opted || f->library || f->beside)
+                read_tokens(l, f);
         }
         clang_visitChildren(root, bind_sigs, l);
         for (SigNode *n = l->sigs; n; n = n->next)
@@ -61,8 +61,8 @@ internal b32 lint_file(Lint *l, CXIndex index, char const *path, char const *con
                 report_at(l, n->file, n->line, n->col, "signature", Str8Lit("no function of that name here"));
         Lint_Rules(l);
         Kind_Check(l);
-        Brand_Check(l);
-        Own_Check(l);
+        BrandFacts facts = Brand_Check(l);
+        Own_Check(l, facts);
         Kind_CheckUnused(l);
     }
     clang_disposeTranslationUnit(l->tu);

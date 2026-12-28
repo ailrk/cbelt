@@ -10,6 +10,9 @@
 
 CBELT_SLICE(U32Slice, u32);
 //@ type U32Slice ('r : region)
+//@ type U32Array ('r : region)
+//@ type Mixed ('r : region)
+//@ Mixed.v : u32 ptr 'r
 //@ kind object = commit
 typedef struct { u8 b[32]; } Hash; //@ type Hash ('k : object)
 CBELT_ARRAY(U32Array, U32Slice, u32);
@@ -32,7 +35,7 @@ void wrong_syntax(u32 a);
 // next line, expect: signature
 //@ nobody : u32 -> unit
 // next line, expect: signature
-//@     where 1 = 1
+//@     -> unit
 //@ twice : u32 -> unit
 void twice(u32 a);
 // next line, expect: signature
@@ -41,7 +44,7 @@ void twice(u32 a);
 //@ over_lines : u32
 //@     -> u64 const ptr
 //@     -> ('a ptr -> unit)
-//@     -> 'a ptr -> unit where 'a != scratch
+//@     -> 'a ptr 's -> unit where 's != scratch
 void over_lines(u32 a, u64 const *b, void (*f)(void *), void *c);
 void unsigned_fn(u32 a);        // expect: no-signature
 
@@ -99,7 +102,7 @@ end:
     return;
 }
 
-//@ forging : U32Slice 'r ptr -> u32 ptr -> usize ptr ptr -> unit
+//@ forging : U32Slice 'r ptr 'q -> u32 ptr 'r -> usize ptr 'q ptr -> unit
 void forging(U32Slice *s, u32 *p, usize **out) {
     U32Slice zero = { 0 };
     U32Slice a = { .count = 9, .v = p }; // expect: forged-slice

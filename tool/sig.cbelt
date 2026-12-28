@@ -4,22 +4,47 @@ type Parser ('r : region)
 type Sig ('r : region)
 type SigType ('r : region)
 type SigParam ('r : region)
+type SigWhere ('r : region)
 
-Sig_Parse : Arena 'r ptr -> String8 'r -> Sig 'r
+Parser.arena : Arena 'r ptr 'r
+Parser.rest : String8 'r
+Parser.tok : String8 'r
+Parser.error : String8 'r
+SigType.name : String8 'r
+SigType.bound : String8 'r
+SigType.inner : SigType 'r ptr 'r option
+SigType.params : SigType 'r ptr 'r option
+SigType.next : SigType 'r ptr 'r option
+SigParam.next : SigParam 'r ptr 'r option
+SigParam.name : String8 'r
+SigParam.of : String8 'r
+SigWhere.next : SigWhere 'r ptr 'r option
+SigWhere.left : String8 'r
+SigWhere.right : String8 'r
+Sig.owner : String8 'r
+Sig.name : String8 'r
+Sig.type : SigType 'r ptr 'r option
+Sig.params : SigParam 'r ptr 'r option
+Sig.where : SigWhere 'r ptr 'r option
+Sig.error : String8 'r
+
+
+Sig_Parse : Arena 'r ptr 'r -> String8 'r -> Sig 'r
 is_ident : u8 -> b32
 ident_length : String8 'a -> usize -> usize
 advance : Parser 'r ptr -> unit
 fail : Parser 'r ptr -> String8 'a -> unit
 tok_is : Parser 'r ptr -> String8 'a -> b32
-make : Parser 'r ptr -> SigTypeKind -> String8 'r -> SigType 'r ptr option -> SigType 'r ptr
-parse_arrows : Parser 'r ptr -> SigType 'r ptr
-parse_type : Parser 'r ptr -> SigType 'r ptr
+make : Parser 'r ptr -> SigTypeKind -> String8 'r -> SigType 'r ptr 'r option -> SigType 'r ptr 'r
+parse_arrows : Parser 'r ptr -> SigType 'r ptr 'r
+parse_type : Parser 'r ptr -> SigType 'r ptr 'r
 one_byte : u8 -> TokKind
 take : Parser 'r ptr -> TokKind -> String8 'a -> String8 'r
-add_param : Parser 'r ptr -> SigParam 'r ptr option -> String8 'r -> String8 'r -> SigParam 'r ptr
-parse_params : Parser 'r ptr -> SigParam 'r ptr option
-parse_brands : Parser 'r ptr -> SigParam 'r ptr
+add_param : Parser 'r ptr -> SigParam 'r ptr 'r option -> String8 'r -> String8 'r -> SigParam 'r ptr 'r
+parse_params : Parser 'r ptr -> SigParam 'r ptr 'r option
+parse_brands : Parser 'r ptr -> SigParam 'r ptr 'r
 parse_typing : Parser 'r ptr -> Sig 'r ptr -> unit
-parse_bounded : Parser 'r ptr -> SigType 'r ptr -> SigType 'r ptr
+parse_bounded : Parser 'r ptr -> SigType 'r ptr 'r -> SigType 'r ptr 'r
 parse_type_decl : Parser 'r ptr -> Sig 'r ptr -> b32 -> unit
-parse_own : Parser 'r ptr -> SigType 'r ptr
+parse_own : Parser 'r ptr -> SigType 'r ptr 'r
+parse_where : Parser 'r ptr -> SigWhere 'r ptr 'r

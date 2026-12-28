@@ -15,7 +15,20 @@
 
 #define CBELT_UNSAFE "libclang's interface: raw pointers, callbacks with void *"
 
-#define OWN_MAX 64 /* variables that own something, in one function */
+#define OWN_MAX  64  /* variables that own something, in one function */
+#define VIEW_MAX 256 /* variables that point somewhere */
+
+enum {
+    View_Good = 1 << 0,
+    View_Dead = 1 << 1, /* what it points to is gone */
+};
+
+/* a variable, and all it may point into */
+typedef struct {
+    CXCursor decl;
+    String8 name;
+    OriginSet *origins;
+} View;
 
 enum {
     Own_Never = 1 << 0,
@@ -26,13 +39,15 @@ enum {
 typedef struct {
     CXCursor decl;
     String8 name;
-    u32 depth; /* of the block it is in */
+    u32 depth;         /* of the block it is in */
+    OriginSet *scopes; /* that end when it is given up */
 } Owner;
 
 /* what may be true at one place */
 typedef struct {
     b32 reached;
-    u8 of[OWN_MAX]; /* Own_..., by owner */
+    u8 of[OWN_MAX];    /* Own_..., by owner */
+    u8 view[VIEW_MAX]; /* View_..., by view */
 } State;
 
 /* where break and continue go */
@@ -46,6 +61,9 @@ struct Loop {
 
 typedef struct {
     Lint *l;
+    BrandFacts *facts;
+    View *views;
+    u32 view_count;
     CXCursor function;
     String8 name;
     SigNode *sig;
@@ -106,17 +124,24 @@ internal void merge(State *into, State const *from) {
     }
     for (u32 i = 0; i < OWN_MAX; i++)
         into->of[i] |= from->of[i];
+    for (u32 i = 0; i < VIEW_MAX; i++)
+        into->view[i] |= from->view[i];
 }
 
 internal b32 same_state(State const *a, State const *b) {
-    return a->reached == b->reached && MemMatch(a->of, b->of, sizeof(a->of));
+    return a->reached == b->reached && MemMatch(a->of, b->of, sizeof(a->of)) &&
+           MemMatch(a->view, b->view, sizeof(a->view));
 }
 
-internal void say_at(Walk *w, CXSourceLocation at, String8 what) {
+internal void say_rule(Walk *w, CXSourceLocation at, char const *rule, String8 what) {
     Place p = place_of(w->l, at);
     b32 is_ours = p.file && p.file->opted && !is_unsafe(p.file, p.line);
     if (w->now.reached && !w->quiet && is_ours)
-        report_at(w->l, p.file->name, p.line, p.col, "own", what);
+        report_at(w->l, p.file->name, p.line, p.col, rule, what);
+}
+
+internal void say_at(Walk *w, CXSourceLocation at, String8 what) {
+    say_rule(w, at, "own", what);
 }
 
 internal void say(Walk *w, CXCursor at, String8 what) {
@@ -163,7 +188,105 @@ internal Owner *new_owner(Walk *w, CXCursor decl) {
     o->decl = decl;
     o->name = cx_string(w->l->arena, clang_getCursorSpelling(decl));
     o->depth = w->depth;
+    for (Variable *v = w->facts->variables; v; v = v->next)
+        if (clang_equalCursors(v->decl, clang_getCanonicalCursor(decl)))
+            Solve_OriginsIn(w->facts->solver, v->type, &o->scopes);
     return o;
+}
+
+/* ---- what points where ---- */
+
+internal View *view_of(Walk *w, CXCursor decl) {
+    decl = clang_getCanonicalCursor(decl);
+    for (u32 i = 0; i < w->view_count; i++)
+        if (clang_equalCursors(w->views[i].decl, decl))
+            return &w->views[i];
+    return 0;
+}
+
+/* something new is in it */
+internal void revive(Walk *w, CXCursor decl) {
+    View *v = view_of(w, decl);
+    if (v)
+        w->now.view[v - w->views] = View_Good;
+}
+
+internal b32 dies(OriginSet *origins, OriginSet *gone) {
+    for (OriginSet *g = gone; g; g = g->next) {
+        b32 ends = g->origin->kind == Origin_Scope || g->origin->kind == Origin_Param;
+        for (OriginSet *o = origins; ends && o; o = o->next)
+            if (Region_DiesWith(o->origin, g->origin))
+                return b_true;
+    }
+    return b_false;
+}
+
+/* a scope ends: all that points into it is dead until something new is put there */
+internal void end_scope(Walk *w, Owner *o) {
+    for (u32 i = 0; i < w->view_count; i++) {
+        b32 is_itself = clang_equalCursors(w->views[i].decl, clang_getCanonicalCursor(o->decl));
+        if (!is_itself && dies(w->views[i].origins, o->scopes))
+            w->now.view[i] = View_Dead;
+    }
+}
+
+internal void look_at_view(Walk *w, CXCursor c) {
+    View *v = view_of(w, clang_getCursorReferenced(c));
+    u8 is = v ? w->now.view[v - w->views] : View_Good;
+    if (!(is & View_Dead))
+        return;
+    char const *how = is == View_Dead ? "points" : "may point";
+    say_rule(w, clang_getCursorLocation(c), "region",
+             Str8F(w->l->arena, "'%.*s' %s into a scope that was given up", Str8Expand(v->name), how));
+}
+
+internal b32 is_apart(Walk *w, Origin *scope, Origin *other) {
+    if (other->kind == Origin_Static || (scope->scratch && other->no_scratch))
+        return b_true;
+    return scope->apart && Region_Has(Region_Origins(w->l->arena, scope->apart), other);
+}
+
+/* Something is made in an arena from before a scope that is still open. If the
+ * two are one arena, it is made on top of the scope, and gone with it. */
+internal void look_at_arena(Walk *w, CXCursor arg) {
+    ArenaUse *use = w->facts->uses;
+    while (use && !clang_equalCursors(use->arg, arg))
+        use = use->next;
+    for (u32 i = 0; use && i < w->owner_count; i++) {
+        if (!(w->now.of[i] & Own_Held))
+            continue;
+        Owner *o = &w->owners[i];
+        for (OriginSet *s = o->scopes; s; s = s->next) {
+            if (s->origin->kind != Origin_Scope)
+                continue;
+            for (OriginSet *a = Region_Origins(w->l->arena, use->region); a; a = a->next) {
+                Origin *is = a->origin;
+                b32 is_before = is->kind != Origin_Scope || is->order < s->origin->order;
+                if (is_before && !is_apart(w, s->origin, is))
+                    say_rule(w, clang_getCursorLocation(arg), "region",
+                             Str8F(w->l->arena,
+                                   "this arena may be the one under '%.*s', which is open: what is made here would be "
+                                   "gone with it. Give it to ScratchGet as a conflict",
+                                   Str8Expand(o->name)));
+            }
+        }
+    }
+}
+
+/* one scope ends, and a later one is open that may lie on top of it */
+internal void look_at_order(Walk *w, CXCursor c, Owner *ends) {
+    for (u32 i = 0; i < w->owner_count; i++) {
+        Owner *o = &w->owners[i];
+        if (o == ends || !(w->now.of[i] & Own_Held))
+            continue;
+        for (OriginSet *later = o->scopes; later; later = later->next)
+            for (OriginSet *s = ends->scopes; s; s = s->next)
+                if (later->origin->kind == Origin_Scope && s->origin->kind == Origin_Scope &&
+                    later->origin->order > s->origin->order && !is_apart(w, later->origin, s->origin))
+                    say_rule(w, clang_getCursorLocation(c), "region",
+                             Str8F(w->l->arena, "'%.*s' may lie on top of '%.*s', and must be given up first",
+                                   Str8Expand(o->name), Str8Expand(ends->name)));
+    }
 }
 
 /* ---- giving and taking ---- */
@@ -218,6 +341,16 @@ internal void give(Walk *w, CXCursor c, CXCursor decl, String8 to) {
     else if (*is & Own_Never)
         say(w, c, Str8F(arena, "'%.*s' may own nothing yet", Str8Expand(name)));
     *is = Own_Gone;
+}
+
+/* to a call, which ends it */
+internal void give_to_call(Walk *w, CXCursor c, CXCursor decl, String8 to) {
+    Owner *o = owner_of(w, decl);
+    if (o)
+        look_at_order(w, c, o);
+    give(w, c, decl, to);
+    if (o)
+        end_scope(w, o);
 }
 
 /* c, which may be owned, goes into the variable */
@@ -277,6 +410,7 @@ internal void call(Walk *w, CXCursor c) {
         param = param ? param->next : 0;
         if (!is_own || clang_Cursor_isNull(variable_in(arg)))
             expression(w, is_own && makes_owned(w, arg) ? strip(arg) : arg);
+        look_at_arena(w, arg);
     }
     param = sig ? sig->sig.type->params : 0;
     for (int i = 0; i < count && param; i++, param = param->next) {
@@ -286,7 +420,7 @@ internal void call(Walk *w, CXCursor c) {
         CXCursor decl = variable_in(arg);
         String8 to = Str8F(arena, "'%.*s'", Str8Expand(sig->sig.name));
         if (!clang_Cursor_isNull(decl))
-            give(w, arg, decl, to);
+            give_to_call(w, arg, decl, to);
         else if (!makes_owned(w, arg))
             say(w, arg, Str8F(arena, "%.*s takes what is its own, and it can't be seen who owns this", Str8Expand(to)));
     }
@@ -326,6 +460,7 @@ internal void expression(Walk *w, CXCursor c) {
         Owner *o = owner_of(w, clang_getCursorReferenced(c));
         if (o)
             use(w, c, o);
+        look_at_view(w, c);
         return;
     }
     if (k == CXCursor_StmtExpr) {
@@ -347,6 +482,8 @@ internal void expression(Walk *w, CXCursor c) {
         part(w, parts.v[1]);
         if (clang_Cursor_isNull(to))
             expression(w, parts.v[0]);
+        else
+            revive(w, to);
         return;
     }
     if (parts.count == 2 && (op == CXBinaryOperator_LAnd || op == CXBinaryOperator_LOr)) {
@@ -383,9 +520,12 @@ internal void declaration(Walk *w, CXCursor c) {
             continue;
         CXCursor value = clang_Cursor_getVarDeclInitializer(decl);
         if (clang_Cursor_isNull(value))
+            revive(w, decl); /* nothing is in it yet */
+        if (clang_Cursor_isNull(value))
             continue;
         if (!is_local(decl) || !put(w, value, decl))
             part(w, value);
+        revive(w, decl);
     }
 }
 
@@ -633,15 +773,44 @@ internal void statement(Walk *w, CXCursor c) {
 
 /* ---- functions ---- */
 
-internal void check_ways(Lint *l, CXCursor fn) {
+/* the function's variables that point somewhere that may end */
+internal void take_views(Walk *w, Arena *arena) {
+    w->views = PushArray(arena, View, VIEW_MAX);
+    for (Variable *v = w->facts->variables; v; v = v->next) {
+        CXCursor parent = clang_getCanonicalCursor(clang_getCursorSemanticParent(v->decl));
+        if (!clang_equalCursors(parent, clang_getCanonicalCursor(w->function)))
+            continue;
+        OriginSet *origins = 0;
+        Solve_OriginsIn(w->facts->solver, v->type, &origins);
+        b32 may_end = b_false;
+        for (OriginSet *o = origins; o; o = o->next)
+            may_end |= o->origin->kind == Origin_Scope || o->origin->kind == Origin_Param;
+        if (!may_end)
+            continue;
+        if (w->view_count == VIEW_MAX) {
+            say(w, v->decl,
+                Str8F(w->l->arena, "more than %d variables that point somewhere, too many to follow", VIEW_MAX));
+            return;
+        }
+        View *view = &w->views[w->view_count++];
+        view->decl = v->decl;
+        view->name = cx_string(w->l->arena, clang_getCursorSpelling(v->decl));
+        view->origins = origins;
+    }
+}
+
+internal void check_ways(Lint *l, BrandFacts *facts, CXCursor fn) {
     ArenaTemp t = ScratchGet(&l->arena, 1);
     Walk *w = PushStruct(t.arena, Walk);
     w->l = l;
+    w->facts = facts;
     w->function = fn;
     w->name = cx_string(l->arena, clang_getCursorSpelling(fn));
     w->sig = find_sig(l, w->name);
     w->now.reached = b_true;
     MemSet(w->now.of, Own_Never, sizeof(w->now.of));
+    MemSet(w->now.view, View_Good, sizeof(w->now.view));
+    take_views(w, t.arena);
     w->depth = 1;
     SigType *param = w->sig && !w->sig->sig.error.size ? w->sig->sig.type->params : 0;
     for (int i = 0; param && i < clang_Cursor_getNumArguments(fn); i++, param = param->next) {
@@ -659,14 +828,15 @@ internal void check_ways(Lint *l, CXCursor fn) {
 
 internal enum CXChildVisitResult look_function(CXCursor c, CXCursor parent, CXClientData data) {
     Unused(parent);
-    Lint *l = data;
+    BrandFacts *facts = data;
+    Lint *l = facts->solver->l;
     Place p = place_of(l, clang_getCursorLocation(c));
     b32 is_ours = p.file && p.file->opted && clang_getCursorKind(c) == CXCursor_FunctionDecl;
     if (is_ours && clang_isCursorDefinition(c) && !made_by_library(l, c))
-        check_ways(l, c);
+        check_ways(l, facts, c);
     return CXChildVisit_Continue;
 }
 
-void Own_Check(Lint *l) {
-    clang_visitChildren(clang_getTranslationUnitCursor(l->tu), look_function, l);
+void Own_Check(Lint *l, BrandFacts facts) {
+    clang_visitChildren(clang_getTranslationUnitCursor(l->tu), look_function, &facts);
 }

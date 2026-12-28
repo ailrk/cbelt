@@ -8,4 +8,4 @@ print_spaces : usize -> unit
 tell_pretty : Finding ptr -> unit
 tell_plain : Finding ptr -> unit
 print_rules : Finding ptr ptr -> u32 -> unit
-Tell_All : Lint ptr -> TellStyle -> unit
+Tell_All : Lint 'r ptr -> TellStyle -> unit

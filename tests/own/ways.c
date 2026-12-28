@@ -143,10 +143,11 @@ void taken(ArenaTemp t, b32 early) {
         return;                           // expect: own
     ScratchRelease(t);
 }
+// next line, expect: kind
 //@ not_given : unit -> ArenaTemp 's
 ArenaTemp not_given(void) {
     ArenaTemp t = handed_on();
-    return t;                             // expect: own
+    return t;                             // expect: own region
 }
 //@ moved_away : unit -> unit
 void moved_away(void) {
@@ -158,8 +159,10 @@ void moved_away(void) {
 }
 
 typedef struct { ArenaTemp kept; } Holder;
+//@ type Holder ('r : region)
+//@ Holder.kept : ArenaTemp 'r
 
-//@ lost : Holder ptr -> ArenaTemp 'r -> unit
+//@ lost : Holder 'h ptr -> ArenaTemp 'r -> unit
 void lost(Holder *h, ArenaTemp borrowed) {
     ScratchGet(0, 0);                     // expect: own
     use(ScratchGet(0, 0).arena);          // expect: own
@@ -169,7 +172,7 @@ void lost(Holder *h, ArenaTemp borrowed) {
     t = ScratchGet(0, 0);                 // expect: own
     ScratchRelease(t);
     ArenaTemp k = ScratchGet(0, 0);
-    h->kept = k;                          // expect: own
+    h->kept = k;                          // expect: own region
 #define CBELT_UNSAFE "given up somewhere else"
     ScratchRelease(k);
 #undef CBELT_UNSAFE

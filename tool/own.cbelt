@@ -1,40 +1,53 @@
 // what is owned, along each way
-statement : Walk ptr -> CXCursor -> unit
-expression : Walk ptr -> CXCursor -> unit
+
+type Walk ('r : region)
+statement : Walk 'r ptr -> CXCursor -> unit
+expression : Walk 'r ptr -> CXCursor -> unit
 push_cursor : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
-parts_of : Walk ptr -> CXCursor -> CursorList
+parts_of : Walk 'r ptr -> CXCursor -> CursorList
 offset_of : CXSourceLocation -> u32
 merge : State ptr -> State const ptr -> unit
 same_state : State const ptr -> State const ptr -> b32
-say_at : Walk ptr -> CXSourceLocation -> String8 'a -> unit
-say : Walk ptr -> CXCursor -> String8 'a -> unit
-brace_of : Walk ptr -> CXCursor -> CXSourceLocation
-owner_of : Walk ptr -> CXCursor -> Owner ptr
-index_of : Walk ptr -> Owner ptr -> u32
+say_at : Walk 'r ptr -> CXSourceLocation -> String8 'a -> unit
+say : Walk 'r ptr -> CXCursor -> String8 'a -> unit
+brace_of : Walk 'r ptr -> CXCursor -> CXSourceLocation
+owner_of : Walk 'r ptr -> CXCursor -> Owner ptr 'r
+index_of : Walk 'r ptr -> Owner ptr -> u32
 is_local : CXCursor -> b32
-new_owner : Walk ptr -> CXCursor -> Owner ptr
+new_owner : Walk 'r ptr -> CXCursor -> Owner ptr 'r
 variable_in : CXCursor -> CXCursor
-called : Walk ptr -> CXCursor -> SigNode ptr
-makes_owned : Walk ptr -> CXCursor -> b32
-use : Walk ptr -> CXCursor -> Owner ptr -> unit
-give : Walk ptr -> CXCursor -> CXCursor -> String8 'a -> unit
-put : Walk ptr -> CXCursor -> CXCursor -> b32
-leave : Walk ptr -> CXSourceLocation -> u32 -> char const ptr -> unit
-call : Walk ptr -> CXCursor -> unit
-dropped : Walk ptr -> CXCursor -> unit
-part : Walk ptr -> CXCursor -> unit
-either_way : Walk ptr -> CXCursor -> unit
-declaration : Walk ptr -> CXCursor -> unit
-block : Walk ptr -> CXCursor -> unit
-for_parts : Walk ptr -> CXCursor -> LoopParts
+called : Walk 'r ptr -> CXCursor -> SigNode ptr 'r
+makes_owned : Walk 'r ptr -> CXCursor -> b32
+use : Walk 'r ptr -> CXCursor -> Owner ptr -> unit
+give : Walk 'r ptr -> CXCursor -> CXCursor -> String8 'a -> unit
+put : Walk 'r ptr -> CXCursor -> CXCursor -> b32
+leave : Walk 'r ptr -> CXSourceLocation -> u32 -> char const ptr -> unit
+call : Walk 'r ptr -> CXCursor -> unit
+dropped : Walk 'r ptr -> CXCursor -> unit
+part : Walk 'r ptr -> CXCursor -> unit
+either_way : Walk 'r ptr -> CXCursor -> unit
+declaration : Walk 'r ptr -> CXCursor -> unit
+block : Walk 'r ptr -> CXCursor -> unit
+for_parts : Walk 'r ptr -> CXCursor -> LoopParts
 is_always : CXCursor -> b32
-loop_round : Walk ptr -> LoopParts ptr -> State ptr -> unit
-loop : Walk ptr -> LoopParts -> unit
-switch_cases : Walk ptr -> CXCursor -> State const ptr -> b32 ptr -> unit
-switch_statement : Walk ptr -> CXCursor -> unit
-jump : Walk ptr -> CXCursor -> b32 -> unit
-return_statement : Walk ptr -> CXCursor -> unit
-if_statement : Walk ptr -> CXCursor -> unit
-check_ways : Lint ptr -> CXCursor -> unit
+loop_round : Walk 'r ptr -> LoopParts ptr -> State ptr -> unit
+loop : Walk 'r ptr -> LoopParts -> unit
+switch_cases : Walk 'r ptr -> CXCursor -> State const ptr -> b32 ptr -> unit
+switch_statement : Walk 'r ptr -> CXCursor -> unit
+jump : Walk 'r ptr -> CXCursor -> b32 -> unit
+return_statement : Walk 'r ptr -> CXCursor -> unit
+if_statement : Walk 'r ptr -> CXCursor -> unit
+check_ways : Lint 'r ptr -> BrandFacts ptr -> CXCursor -> unit
 look_function : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
-Own_Check : Lint ptr -> unit
+Own_Check : Lint 'r ptr -> BrandFacts -> unit
+say_rule : Walk 'r ptr -> CXSourceLocation -> char const ptr -> String8 'a -> unit
+view_of : Walk 'r ptr -> CXCursor -> View ptr 'r
+revive : Walk 'r ptr -> CXCursor -> unit
+dies : OriginSet ptr -> OriginSet ptr -> b32
+end_scope : Walk 'r ptr -> Owner ptr -> unit
+look_at_view : Walk 'r ptr -> CXCursor -> unit
+is_apart : Walk 'r ptr -> Origin ptr -> Origin ptr -> b32
+look_at_arena : Walk 'r ptr -> CXCursor -> unit
+look_at_order : Walk 'r ptr -> CXCursor -> Owner ptr -> unit
+give_to_call : Walk 'r ptr -> CXCursor -> CXCursor -> String8 'a -> unit
+take_views : Walk 'r ptr -> Arena 'r ptr -> unit

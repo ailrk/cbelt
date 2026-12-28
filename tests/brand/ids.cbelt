@@ -1,16 +1,17 @@
 kind object = commit | tree | chunk
 kind hash = object | content
 type Hash ('k : hash)
-type HashSlice ('k : hash)
-type HashArray ('k : hash)
-type Link ('k : hash)
+type HashSlice ('k : hash) ('r : region)
+type HashArray ('k : hash) ('r : region)
+type Link ('k : hash) ('r : region)
+type Commit ('r : region)
 
 Commit.tree : Hash tree
-Commit.parents : HashSlice commit
-Link.next : Link 'k ptr
+Commit.parents : HashSlice commit 'r
+Link.next : Link 'k 'r ptr 'r
 Link.id : Hash 'k
 
-read_commit : Hash commit -> Commit
+read_commit : Hash commit -> Commit static
 read_tree : Hash tree -> u32
 same : Hash 'k -> Hash 'k -> b32
 find : String8 'r -> Hash commit ptr -> b32
