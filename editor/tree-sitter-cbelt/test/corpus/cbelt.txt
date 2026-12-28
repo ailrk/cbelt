@@ -1,0 +1,305 @@
+====================
+Signatures, one a line
+====================
+
+a : u32 -> unit
+
+unsafe b : Arena 'r ptr -> String8 'r
+
+---
+
+(source_file
+  (signature
+    (identifier)
+    (function_type
+      (type_identifier)
+      (type_identifier)))
+  (signature
+    (identifier)
+    (function_type
+      (pointer_type
+        (applied_type
+          (type_identifier)
+          (type_variable)))
+      (applied_type
+        (type_identifier)
+        (type_variable)))))
+
+====================
+A declaration over several lines
+====================
+
+a : u32
+    -> 'a const ptr // why
+// between
+    -> u64 ->
+    unit
+  where 'a != scratch
+b : unit -> unit
+
+---
+
+(source_file
+  (signature
+    (identifier)
+    (function_type
+      (type_identifier)
+      (pointer_type
+        (const_type
+          (type_variable)))
+      (comment)
+      (comment)
+      (type_identifier)
+      (type_identifier))
+    (where_clause
+      (type_variable)
+      (operator)
+      (identifier)))
+  (signature
+    (identifier)
+    (function_type
+      (type_identifier)
+      (type_identifier))))
+
+====================
+Functions called as the words
+====================
+
+type : u32 -> unit
+unsafe : u32 -> unit
+unsafe kind : u32 -> unit
+ptr : u32 -> unit
+
+---
+
+(source_file
+  (signature
+    (identifier)
+    (function_type
+      (type_identifier)
+      (type_identifier)))
+  (signature
+    (identifier)
+    (function_type
+      (type_identifier)
+      (type_identifier)))
+  (signature
+    (identifier)
+    (function_type
+      (type_identifier)
+      (type_identifier)))
+  (signature
+    (identifier)
+    (function_type
+      (type_identifier)
+      (type_identifier))))
+
+====================
+Kinds, types and fields
+====================
+
+kind object = commit | tree
+type Hash ('k : object)
+type Repo
+type Pair ('a : object) ('r : region)
+Commit.tree : Hash tree
+Entry.kind : u8
+
+---
+
+(source_file
+  (kind_declaration
+    (identifier)
+    (identifier)
+    (identifier))
+  (type_declaration
+    (identifier)
+    (parameter
+      (type_variable)
+      (identifier)))
+  (type_declaration
+    (identifier))
+  (type_declaration
+    (identifier)
+    (parameter
+      (type_variable)
+      (identifier))
+    (parameter
+      (type_variable)
+      (identifier)))
+  (field_declaration
+    (identifier)
+    (field_identifier)
+    (applied_type
+      (type_identifier)
+      (brand)))
+  (field_declaration
+    (identifier)
+    (field_identifier)
+    (type_identifier)))
+
+====================
+A callback, an option, variadic
+====================
+
+run : u32 -> ('a ptr -> unit) -> struct Foo ptr option -> ... -> enum E
+
+---
+
+(source_file
+  (signature
+    (identifier)
+    (function_type
+      (type_identifier)
+      (parenthesized_type
+        (function_type
+          (pointer_type
+            (type_variable))
+          (type_identifier)))
+      (option_type
+        (pointer_type
+          (tagged_name
+            (identifier))))
+      (variadic)
+      (tagged_name
+        (identifier)))))
+
+====================
+Postfix from left to right
+====================
+
+f : Hash any const ptr option -> unit
+
+---
+
+(source_file
+  (signature
+    (identifier)
+    (function_type
+      (option_type
+        (pointer_type
+          (const_type
+            (applied_type
+              (type_identifier)
+              (brand)))))
+      (type_identifier))))
+
+====================
+Alone, as in a C comment: goes on
+====================
+
+-> ('a ptr -> unit)
+
+---
+
+(source_file
+  (continuation
+    (parenthesized_type
+      (function_type
+        (pointer_type
+          (type_variable))
+        (type_identifier)))))
+
+====================
+Alone, as in a C comment: ends in an arrow
+====================
+
+f : u32 ->
+---
+
+(source_file
+  (signature
+    (identifier)
+    (function_type
+      (type_identifier))))
+
+====================
+Alone, as in a C comment: where
+====================
+
+where 1 = 1
+---
+
+(source_file
+  (continuation
+    (where_clause
+      (number)
+      (operator)
+      (number))))
+
+====================
+A broken line leaves the next alone
+====================
+
+a : u32 -> ) (
+b : u32 -> unit
+
+---
+
+(source_file
+  (ERROR
+    (identifier)
+    (type_identifier)
+    (ERROR))
+  (signature
+    (identifier)
+    (function_type
+      (type_identifier)
+      (type_identifier))))
+
+====================
+No newline at the end
+====================
+
+a : u32 -> unit
+---
+
+(source_file
+  (signature
+    (identifier)
+    (function_type
+      (type_identifier)
+      (type_identifier))))
+
+====================
+A parenthesis left open
+====================
+
+a : (u32
+b : u32 -> unit
+c : u32 -> unit
+
+---
+
+(source_file
+  (ERROR
+    (identifier)
+    (type_identifier))
+  (signature
+    (identifier)
+    (function_type
+      (type_identifier)
+      (type_identifier)))
+  (signature
+    (identifier)
+    (function_type
+      (type_identifier)
+      (type_identifier))))
+
+====================
+Nothing after the colon
+====================
+
+a :
+b : u32 -> unit
+
+---
+
+(source_file
+  (ERROR
+    (identifier))
+  (signature
+    (identifier)
+    (function_type
+      (type_identifier)
+      (type_identifier))))

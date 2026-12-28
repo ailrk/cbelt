@@ -1,0 +1,19 @@
+{
+  "$schema": "https://tree-sitter.github.io/tree-sitter/assets/schemas/config.schema.json",
+  "grammars": [
+    {
+      "name": "cbelt",
+      "camelcase": "Cbelt",
+      "scope": "source.cbelt",
+      "path": ".",
+      "file-types": ["cbelt"],
+      "highlights": "queries/highlights.scm"
+    }
+  ],
+  "metadata": {
+    "version": "0.0.0",
+    "license": "UNLICENSED",
+    "description": "cbelt's signatures"
+  },
+  "bindings": {}
+}
