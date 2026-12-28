@@ -114,6 +114,9 @@ typedef struct {
     b32 reached;
     u8 of[OWN_MAX];    /* Own_..., by owner */
     u8 view[VIEW_MAX]; /* View_..., by view */
+    /* by view: where what is in it now may point, if that is plain to see. 0: anywhere it
+     * ever does */
+    OriginSet *from[VIEW_MAX];
     u8 ptr[PTR_MAX];   /* Ptr_There, Ptr_None or both, by pointer */
     u8 lock[LOCK_MAX]; /* Own_Held, Own_Never, Own_AsBefore, by lock */
 } State;
@@ -203,8 +206,11 @@ internal void merge(State *into, State const *from) {
     }
     for (u32 i = 0; i < OWN_MAX; i++)
         into->of[i] |= from->of[i];
-    for (u32 i = 0; i < VIEW_MAX; i++)
+    for (u32 i = 0; i < VIEW_MAX; i++) {
         into->view[i] |= from->view[i];
+        if (into->from[i] != from->from[i])
+            into->from[i] = 0;
+    }
     for (u32 i = 0; i < LOCK_MAX; i++)
         into->lock[i] |= from->lock[i];
     for (u32 i = 0; i < PTR_MAX; i++)
@@ -213,8 +219,8 @@ internal void merge(State *into, State const *from) {
 
 internal b32 same_state(State const *a, State const *b) {
     return a->reached == b->reached && MemMatch(a->of, b->of, sizeof(a->of)) &&
-           MemMatch(a->view, b->view, sizeof(a->view)) && MemMatch(a->lock, b->lock, sizeof(a->lock)) &&
-           MemMatch(a->ptr, b->ptr, sizeof(a->ptr));
+           MemMatch(a->view, b->view, sizeof(a->view)) && MemMatch(a->from, b->from, sizeof(a->from)) &&
+           MemMatch(a->lock, b->lock, sizeof(a->lock)) && MemMatch(a->ptr, b->ptr, sizeof(a->ptr));
 }
 
 internal void say_rule(Walk *w, CXSourceLocation at, char const *rule, String8 what) {
@@ -515,20 +521,37 @@ internal View *view_of(Walk *w, CXCursor decl) {
     return 0;
 }
 
+/* Where `value` may point: a variable, or a field of one that says where it points. It is
+ * no more than the variable itself may. 0: that isn't plain to see */
+internal OriginSet *origins_now(Walk *w, CXCursor value) {
+    CXCursor c = strip_casts(value);
+    enum CXCursorKind k = clang_getCursorKind(c);
+    Spot s = k == CXCursor_DeclRefExpr || k == CXCursor_MemberRefExpr ? spot_of(w, c) : (Spot){ 0 };
+    if (!is_spot(s) || (k == CXCursor_MemberRefExpr && !s.field))
+        return 0;
+    View *v = view_of(w, s.decl);
+    if (!v)
+        return 0;
+    OriginSet *now = w->now.from[v - w->views];
+    return now ? now : v->origins;
+}
+
 /* something new is in it */
-internal void revive(Walk *w, CXCursor decl) {
+internal void revive(Walk *w, CXCursor decl, OriginSet *from) {
     View *v = view_of(w, decl);
-    if (v)
-        w->now.view[v - w->views] = View_Good;
+    if (!v)
+        return;
+    w->now.view[v - w->views] = View_Good;
+    w->now.from[v - w->views] = from;
 }
 
 /* Something of somebody else's struct is given up, one of the things in its 'r. The
  * struct outlasts that (has_own), and so does what is in memory of its own made
  * here: that is not what is given up, though it may point into 'r, too */
-internal b32 outlasts_field(View *view, OriginSet *gone) {
+internal b32 outlasts_field(View *view, OriginSet *origins, OriginSet *gone) {
     if (view->has_own)
         return b_true;
-    for (OriginSet *o = view->origins; o; o = o->next)
+    for (OriginSet *o = origins; o; o = o->next)
         if (o->origin->kind == Origin_Scope && o->origin->fresh && !Region_Has(gone, o->origin))
             return b_true;
     return b_false;
@@ -536,11 +559,11 @@ internal b32 outlasts_field(View *view, OriginSet *gone) {
 
 /* is_said: the function has a signature. Without, where its parameters point is not
  * known, nor what of it ends */
-internal b32 dies(View *view, OriginSet *gone, b32 kept, b32 is_said) {
-    OriginSet *origins = view->origins;
+internal b32 dies(View *view, OriginSet *now, OriginSet *gone, b32 kept, b32 is_said) {
+    OriginSet *origins = now ? now : view->origins;
     if (!is_said && view->has_own)
         return b_false; /* what it points to, and what was put in it, are not told apart */
-    b32 outlasts = !is_said || outlasts_field(view, gone);
+    b32 outlasts = !is_said || outlasts_field(view, origins, gone);
     for (OriginSet *g = gone; g; g = g->next) {
         b32 ends = g->origin->kind == Origin_Scope || (g->origin->kind == Origin_Param && !outlasts);
         for (OriginSet *o = origins; ends && o; o = o->next)
@@ -571,7 +594,7 @@ internal void end_scopes(Walk *w, CXCursor decl, OriginSet *scopes, b32 kept, b3
         is_itself |= is_cleared && w->views[i].is_arena;
         /* two that each own something have two things: next, when n is freed */
         is_itself |= is_owner(w, w->views[i].decl);
-        if (!is_itself && dies(&w->views[i], scopes, kept, w->sig != 0))
+        if (!is_itself && dies(&w->views[i], w->now.from[i], scopes, kept, w->sig != 0))
             w->now.view[i] = View_Dead;
     }
 }
@@ -616,8 +639,11 @@ internal void look_at_use(Walk *w, ArenaUse *use, Owner *o, Origin *scope) {
                         Str8Expand(name))
                 : Str8F(w->l->arena,
                         "this arena may be the one under '%.*s', which is open: what is made here would be "
-                        "gone with it. Give it to ScratchGet as a conflict",
-                        Str8Expand(name));
+                        "gone with it. %.*s%.*s",
+                        Str8Expand(name),
+                        Str8Expand(scope->scratch ? Str8Lit("Give it to ScratchGet as a conflict")
+                                                  : Str8Lit("If that is meant, push on the arena in '")),
+                        Str8Expand(scope->scratch ? Str8Lit("") : Str8Cat2(w->l->arena, name, Str8Lit(".arena'"))));
         say_rule(w, clang_getCursorLocation(use->arg), "region", what);
     }
 }
@@ -1276,6 +1302,17 @@ internal void forget_pointers(Walk *w, Spot s) {
     }
 }
 
+/* the p of p + n, n + p and p - n */
+internal CXCursor offset_from(CXCursor c) {
+    Children in = children_of(c);
+    if (clang_getCursorKind(c) != CXCursor_BinaryOperator || in.count != 2 || !is_pointer(clang_getCursorType(c)))
+        return clang_getNullCursor();
+    enum CXBinaryOperatorKind op = clang_getCursorBinaryOperatorKind(c);
+    if (op != CXBinaryOperator_Add && op != CXBinaryOperator_Sub)
+        return clang_getNullCursor();
+    return strip_casts(is_pointer(clang_getCursorType(in.v[0])) ? in.v[0] : in.v[1]);
+}
+
 internal u8 null_of(Walk *w, CXCursor c) {
     if (is_zero(c))
         return Ptr_None;
@@ -1299,6 +1336,9 @@ internal u8 null_of(Walk *w, CXCursor c) {
     if (k == CXCursor_BinaryOperator && in.count == 2 &&
         clang_getCursorBinaryOperatorKind(c) == CXBinaryOperator_Assign)
         return null_of(w, in.v[1]);
+    CXCursor based = offset_from(c);
+    if (!clang_Cursor_isNull(based))
+        return null_of(w, based); /* p + 24 is no better than p */
     if (k != CXCursor_DeclRefExpr && k != CXCursor_MemberRefExpr)
         return Ptr_There;
     Pointer *p = is_pointer(clang_getCursorType(c)) ? pointer_at(w, spot_of(w, c)) : 0;
@@ -1322,8 +1362,10 @@ internal void look_at_null(Walk *w, CXCursor c, String8 wants) {
     u8 is = null_of(w, c);
     if (!(is & Ptr_None))
         return;
-    Spot s = spot_of(w, strip_casts(c));
     CXCursor from = strip_casts(c);
+    for (CXCursor in = offset_from(from); !clang_Cursor_isNull(in); in = offset_from(in))
+        from = in;
+    Spot s = spot_of(w, from);
     String8 name =
         is_spot(s) && s.name.size ? Str8F(w->l->arena, "'%.*s'", Str8Expand(s.name))
         : clang_getCursorKind(from) == CXCursor_CallExpr
@@ -1764,9 +1806,10 @@ internal void assign(Walk *w, CursorList parts) {
         look_at_deref(w, strip(parts.v[0]), CXCursor_MemberRefExpr);
         look_at_way(w, parts.v[0]);
     }
+    OriginSet *points = origins_now(w, parts.v[1]);
     if ((is_field || !clang_Cursor_isNull(to)) && put(w, parts.v[1], target)) {
         if (!is_field)
-            revive(w, to);
+            revive(w, to, points);
         return;
     }
     Spot from = spot_of(w, parts.v[1]);
@@ -1778,7 +1821,7 @@ internal void assign(Walk *w, CursorList parts) {
     if (clang_Cursor_isNull(to))
         expression(w, parts.v[0]);
     else
-        revive(w, to);
+        revive(w, to, points);
 }
 
 internal void expression(Walk *w, CXCursor c) {
@@ -1867,16 +1910,17 @@ internal void declaration(Walk *w, CXCursor c) {
         *d = (Declared){ .next = w->declared, .decl = decl, .depth = w->depth };
         w->declared = d;
         if (clang_Cursor_isNull(value))
-            revive(w, decl); /* nothing is in it yet */
+            revive(w, decl, 0); /* nothing is in it yet */
         if (clang_Cursor_isNull(value))
             continue;
         Spot to = { .decl = decl, .name = cx_string(w->l->arena, clang_getCursorSpelling(decl)) };
         u8 is = is_pointer(clang_getCursorType(decl)) ? null_of(w, value) : 0;
         if (is_local(decl))
             note_loan(w, decl, value);
+        OriginSet *points = origins_now(w, value);
         if (!is_local(decl) || !put(w, value, to))
             part(w, value);
-        revive(w, decl);
+        revive(w, decl, points);
         if (is_local(decl)) {
             forget_pointers(w, to);
             if (is)

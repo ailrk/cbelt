@@ -32,7 +32,7 @@ U32Slice squares(Arena *arena, usize n) {
         s.v[i] = (u32)(i * i);
     return s;
 }</pre>
-<p>With the bounds flags, <code>s.v[i]</code> past <code>s.count</code> stops the program. Every slice also has <code>Sub</code>, <code>Copy</code>, <code>Move</code> and <code>Sort</code>.</p>
+<p>With the bounds flags, <code>s.v[i]</code> past <code>s.count</code> stops the program. So raise the count first, then write: <code>v[n] = x; n++;</code> stops, too. Every slice also has <code>Sub</code>, <code>Copy</code>, <code>Move</code> and <code>Sort</code>.</p>
 
 <h2>Strings</h2>
 <p>A <code>String8</code> is bytes with a length. It doesn't need a NUL at the end.</p>

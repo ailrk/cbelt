@@ -170,3 +170,45 @@ void grow(Slots *t, Slot x) {
     SlotsPush(t, x);
     t->v[0].used = 1;
 }
+
+/* ---- a reader of another program's memory: any read may fail ---- */
+
+u64 used_bad(u32 keys) {
+#define CBELT_UNSAFE "an offset into bytes that were read"
+    u8 const *at = read_at(keys, 32) + 24;
+#undef CBELT_UNSAFE
+    return number_at(at);                           // expect: option
+}
+u64 used(u32 keys) {
+    u8 const *k = read_at(keys, 32);
+    return k ? number_at(k) : 0;
+}
+
+/* set to the copy that lasts before the scratch is given up: that is right */
+u32 lasting(Arena *arena, Found *f) {
+    ArenaTemp t = ScratchGet(&arena, 1);
+    u32 *chunks = PushArray(t.arena, u32, 4);
+    f->chunks = PushArray(arena, u32, 4);
+    chunks = f->chunks;
+    ScratchRelease(t);
+    return sum_of(chunks);
+}
+u32 lasting_bad(Arena *arena, Found *f, b32 copy) {
+    ArenaTemp t = ScratchGet(&arena, 1);
+    u32 *chunks = PushArray(t.arena, u32, 4);
+    if (copy)
+        chunks = f->chunks;
+    ScratchRelease(t);
+    return sum_of(chunks);                          // expect: region
+}
+u32 lasting_loop_bad(Arena *arena, Found *f, u32 n) {
+    u32 *chunks = f->chunks;
+    u32 sum = 0;
+    while (n--) {
+        ArenaTemp t = ScratchGet(&arena, 1);
+        sum += sum_of(chunks);                      // expect: region
+        chunks = PushArray(t.arena, u32, 4);
+        ScratchRelease(t);
+    }
+    return sum;
+}

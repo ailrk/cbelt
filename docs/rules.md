@@ -172,6 +172,13 @@ kept: nothing is made there.
 
 Indexing an array whose size is in its type (`u32 a[16]`) is fine.
 
+With the bounds flags the count has to be raised before the item is written: `v[n++] = x`,
+and not `v[n] = x; n++`. A field that is `COUNTED` stands after its count; Clang takes the
+other order only with `-fexperimental-late-parse-attributes`.
+
+A context that may be 0 is `'a ptr option`, in the function that hands it on and in the
+callback.
+
 ## What is own
 
     ScratchGet : Arena 'c ptr ptr -> u32 -> own ArenaTemp 's

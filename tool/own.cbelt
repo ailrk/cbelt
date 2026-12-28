@@ -35,8 +35,10 @@ look_function : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
 Own_Check : Lint 'r ptr -> BrandFacts -> unit
 say_rule : Walk 'r ptr -> CXSourceLocation -> char const ptr -> String8 'a -> unit
 view_of : Walk 'r ptr -> CXCursor -> View ptr 'r
-revive : Walk 'r ptr -> CXCursor -> unit
-dies : View ptr -> OriginSet ptr -> b32 -> b32 -> b32
+revive : Walk 'r ptr -> CXCursor -> OriginSet ptr 'r option -> unit
+origins_now : Walk 'r ptr -> CXCursor -> OriginSet ptr 'r option
+offset_from : CXCursor -> CXCursor
+dies : View ptr -> OriginSet ptr option -> OriginSet ptr option -> b32 -> b32 -> b32
 look_at_view : Walk 'r ptr -> CXCursor -> unit
 is_apart : Walk 'r ptr -> Origin ptr -> Origin ptr -> b32
 take_views : Walk 'r ptr -> Arena 'r ptr -> unit
@@ -92,7 +94,7 @@ give_to_call : Walk 'r ptr -> CXCursor -> Spot -> String8 'a -> b32 -> b32 -> un
 take_value : Walk 'r ptr -> CXCursor -> b32 -> String8 'a -> Taken
 put : Walk 'r ptr -> CXCursor -> Spot -> b32
 either_way : Walk 'r ptr -> CXCursor -> b32 -> CXCursor -> unit
-outlasts_field : View ptr -> OriginSet ptr -> b32
+outlasts_field : View ptr -> OriginSet ptr option -> OriginSet ptr option -> b32
 strip_casts : CXCursor -> CXCursor
 note_put : Walk 'r ptr -> CXCursor -> Owner ptr -> unit
 is_all_option : Walk 'r ptr -> Spot -> b32

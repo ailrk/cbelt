@@ -37,4 +37,9 @@ void expr_free(Expr *e);
 typedef struct { u32 used; } Slot;
 CBELT_SLICE(SlotSlice, Slot);
 CBELT_HEAP_ARRAY(Slots, SlotSlice, Slot);
+
+u8 const *read_at(u32 at, u32 n);
+u64 number_at(u8 const *p);
+typedef struct { u32 *chunks; } Found;
+u32 sum_of(u32 const *p);
 #endif

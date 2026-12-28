@@ -69,3 +69,14 @@ type Slots ('r : region)
 Slots.v : own Slot ptr 'r option
 grow_bad : clears Slots 'r ptr -> Slot -> unit
 grow : clears Slots 'r ptr -> Slot -> unit
+
+read_at : u32 -> u32 -> u8 const ptr static option
+number_at : u8 const ptr -> u64
+used_bad : u32 -> u64
+used : u32 -> u64
+type Found ('r : region)
+Found.chunks : u32 ptr 'r
+sum_of : u32 const ptr -> u32
+lasting : Arena 'r ptr -> Found 'r ptr -> u32
+lasting_bad : Arena 'r ptr -> Found 'r ptr -> b32 -> u32
+lasting_loop_bad : Arena 'r ptr -> Found 'r ptr -> u32 -> u32

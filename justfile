@@ -24,6 +24,8 @@ test:
     mkdir -p dist
     {{cc}} {{warn}} {{bounds}} -O2 -g src/cbelt.c tests/unit.c -o dist/unit
     dist/unit
+    {{cc}} {{warn}} {{bounds}} -DCBELT_FILL=0xa5 -O2 -g src/cbelt.c tests/unit.c -o dist/unit-filled
+    dist/unit-filled
     {{cc}} {{warn}} {{checked}} src/cbelt.c tests/unit.c -o dist/unit-checked
     dist/unit-checked
     {{cc}} {{warn}} {{checked}} src/cbelt.c {{tool}} -lclang -o dist/cbelt-checked

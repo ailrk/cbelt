@@ -73,6 +73,13 @@ __attribute__((noinline)) static u8 str_at(String8 s, usize i) {
     return s.str[i];
 }
 
+static b32 all_are(u8 const *p, usize n, u8 byte) {
+    for (usize i = 0; i < n; i++)
+        if (p[i] != byte)
+            return 0;
+    return 1;
+}
+
 static void in_range(void) {
     Arena *a = ArenaAlloc(MB(1));
     g_sink = slice_at(U32SliceMake(a, 4), 3) + str_at(Str8Lit("abc"), 2);
@@ -129,6 +136,11 @@ static void after_big_release(void) {
 #endif
 
 static void test_arena(void) {
+#ifdef CBELT_FILL
+    Arena *filled = ArenaAlloc(MB(1));
+    Check(all_are((u8 *)PushArrayNoZero(filled, u32, 100), 400, CBELT_FILL));
+    ArenaRelease(filled);
+#endif
     Arena *a = ArenaAlloc(MB(64));
     u64 *x = PushArray(a, u64, 100);
     b32 zero = 1;
@@ -464,13 +476,6 @@ static void counted_after(void) {
 static u32 junk_random(u32 *state, u32 n) {
     *state = *state * 1664525u + 1013904223u;
     return (*state >> 8) % n;
-}
-
-static b32 all_are(u8 const *p, usize n, u8 byte) {
-    for (usize i = 0; i < n; i++)
-        if (p[i] != byte)
-            return 0;
-    return 1;
 }
 
 static u8 *str8_zeroed(Arena *arena, usize n) {

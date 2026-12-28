@@ -439,8 +439,17 @@ String8 type_said(Arena *arena, CXType c, b32 pointee) {
         c = clang_getCanonicalType(c);
     if (c.kind == CXType_Void)
         return pointee ? Str8Lit("'a") : Str8Lit("unit");
+    /* int a[4], as a parameter */
+    CXType item = clang_getArrayElementType(c);
+    if (item.kind != CXType_Invalid && !pointee)
+        return Str8Cat2(arena, type_said(arena, clang_getUnqualifiedType(item), b_true),
+                        clang_isConstQualifiedType(item) ? Str8Lit(" const ptr") : Str8Lit(" ptr"));
     if (c.kind == CXType_Pointer) {
         CXType in = clang_getPointeeType(c);
+        enum CXTypeKind to = clang_getCanonicalType(in).kind;
+        if (in.kind != CXType_Typedef && in.kind != CXType_Elaborated &&
+            (to == CXType_FunctionProto || to == CXType_FunctionNoProto)) /* (A -> B) is a pointer already */
+            return type_said(arena, clang_getCanonicalType(in), b_true);
         char const *k = clang_isConstQualifiedType(in) ? " const ptr" : " ptr";
         return Str8Cat2(arena, type_said(arena, clang_getUnqualifiedType(in), b_true), Str8C(k));
     }

@@ -34,6 +34,12 @@ want_apart=$(printf 'apart.c:11 no-signature\napart.cbelt:6 signature\napart.cbe
 config() { "$cbelt" lint config.c -- $args "$@" | sed -nE 's/^([a-z.]+:[0-9]+):.*\[([a-z-]+)\]$/\1 \2/p' | sort | tr '\n' ','; }
 [ "$(config)" = "config.cbelt:10 signature,config.cbelt:3 kind,config.cbelt:7 kind," ] || { echo "config.c: got: $(config)"; fail=1; }
 [ "$(config -DWITH_PARENT)" = "config.c:11 brand,config.cbelt:10 signature,config.cbelt:3 kind,config.cbelt:7 kind," ] || { echo "config.c, WITH_PARENT: got: $(config -DWITH_PARENT)"; fail=1; }
+# a signature that is proposed is taken when it is written down
+proposed='void f(int a[4], void (*fn)(int, char const *), unsigned char const *(*g)(void));'
+sig=$(printf '#include <cbelt.h>\n%s\nint main(void) { f(0, 0, 0); return 0; }\n' "$proposed" >proposed_test.c; "$cbelt" lint proposed_test.c -- $args | sed -nE 's/.*from its C type: (.*) \[no-signature\]/\1/p')
+printf '#include <cbelt.h>\n//@ %s\n%s\nint main(void) { return 0; }\n' "$sig" "$proposed" >proposed_test.c
+[ -n "$sig" ] && "$cbelt" lint proposed_test.c -- $args >/dev/null || { echo "the proposed signature isn't taken: $sig"; fail=1; }
+rm -f proposed_test.c
 # in colour: the line it is about, and a mark under the word
 pretty=$("$cbelt" lint --pretty bad.c -- $args | sed 's/\x1b\[[0-9;]*m//g' | grep -A3 "'malloc'" | tail -2)
 [ "$pretty" = "$(printf '%s\n%s' "$(grep -n 'malloc(4)' bad.c | sed 's/: */ | /')" '   |           ^^^^^^')" ] || { echo "--pretty: got:"; echo "$pretty"; fail=1; }

@@ -94,7 +94,12 @@ _Noreturn void CbeltDie(char const *msg);
  *     ScratchRelease(t);                   // everything since is gone
  *
  * Under AddressSanitizer, memory not pushed is poisoned and there is a gap
- * after each push, so running from one object into the next is caught. */
+ * after each push, so running from one object into the next is caught. Things
+ * pushed one after another are no array then: that takes PushInPlace, or
+ * ArenaPushPackedNoZero.
+ *
+ * -DCBELT_FILL=0xa5 fills what the NoZero pushes give, to find code that reads
+ * it before it is written: build once with it and once without, and compare. */
 
 typedef struct Arena {
     u8 *base;
@@ -125,7 +130,7 @@ void *CbeltPushSlow(Arena *arena, usize elem, usize count, usize align);
 void CbeltZeroUsed(Arena *arena, void *mem, usize size);
 /* count elements; dies if the size doesn't fit. At least 8-aligned */
 __attribute__((unused)) static inline void *ArenaPushCountNoZero(Arena *arena, usize elem, usize count, usize align) {
-#ifndef CBELT_ASAN
+#if !defined(CBELT_ASAN) && !defined(CBELT_FILL)
     usize size, to = align < 8 ? 8 : align;
     usize start = (arena->pos + to - 1) & ~(to - 1);
     /* the base is aligned to 16 */

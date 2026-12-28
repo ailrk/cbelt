@@ -36,6 +36,12 @@
 #define ARENA_GAP      0
 #endif
 
+#ifdef CBELT_FILL
+#define IS_FILLED 1
+#else
+#define IS_FILLED 0
+#endif
+
 #define AlignUpPow2(x, p) (((x) + ((p) - 1)) & ~((usize)(p) - 1))
 #define IsPow2(x)         ((x) != 0 && ((x) & ((x) - 1)) == 0)
 #define Unlikely(x)       __builtin_expect(!!(x), 0)
@@ -311,6 +317,9 @@ static void *arena_push(Arena *arena, usize size, usize align, usize gap) {
         arena_back(arena, next);
     u8 *mem = arena->base + start;
     Unpoison(mem, size);
+#ifdef CBELT_FILL
+    memset(mem, CBELT_FILL, size);
+#endif
     Poison(arena->base + end, Min(gap + KB(64), arena->cap - end));
     arena->pos = next;
     if (ARENA_GAP && next > arena->peak)
@@ -346,7 +355,7 @@ void *CbeltPushSlow(Arena *arena, usize elem, usize count, usize align) {
 /* mem was just pushed: what of it was written to before is zeroed */
 void CbeltZeroUsed(Arena *arena, void *mem, usize size) {
     usize start = (usize)((u8 *)mem - arena->base);
-    if (ARENA_GAP)
+    if (ARENA_GAP || IS_FILLED)
         MemZero(mem, size);
     else if (start < arena->peak)
         MemZero(mem, Min(size, arena->peak - start));
