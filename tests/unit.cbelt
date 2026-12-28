@@ -41,3 +41,10 @@ all_are : u8 const ptr -> usize -> u8 -> b32
 arenas_are_zeroed : unit -> unit
 arenas_of_a_thread : unit ptr static -> unit ptr static
 arenas_in_threads : unit -> unit
+match_length : String8 'a -> usize -> usize -> usize -> usize
+match_past_end : unit -> unit
+match_to_the_end : unit -> unit
+write_paths : u32 -> u32 -> unit
+more_paths_than_room : unit -> unit
+as_many_paths_as_room : unit -> unit
+counted_after : unit -> unit

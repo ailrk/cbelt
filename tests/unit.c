@@ -429,6 +429,51 @@ internal void heap_past_end(void) {
     g_sink = a.v[g_sink ? 1 : a.count];
 }
 
+/* ---- mistakes real programs had, that show when they run ---- */
+
+/* a compressor compared one byte more than there is. `last` was the check that was missing */
+internal usize match_length(String8 s, usize a, usize b, usize last) {
+    usize n = 0;
+    while (b + n < last && s.str[a + n] == s.str[b + n])
+        n++;
+    return n;
+}
+internal void match_past_end(void) {
+    String8 s = Str8Prefix(Str8Lit("abcabcabc"), 6);
+    g_sink = match_length(s, 0, 3, s.size + 1);
+}
+internal void match_to_the_end(void) {
+    String8 s = Str8Prefix(Str8Lit("abcabcabc"), 6);
+    g_sink = match_length(s, 0, 3, s.size);
+}
+
+/* room was made for the folders of the project, and written were those above them, too */
+internal void write_paths(u32 room, u32 count) {
+    U32Slice paths = U32SliceMake(ArenaAlloc(MB(1)), room);
+    for (u32 i = 0; i < count; i++)
+        paths.v[i] = i;
+    g_sink = paths.v[0];
+}
+internal void more_paths_than_room(void) {
+    write_paths(46, 145);
+}
+internal void as_many_paths_as_room(void) {
+    write_paths(46, 46);
+}
+
+/* written first, and counted after */
+internal void counted_after(void) {
+    struct {
+        u32 count;
+        u32 *v COUNTED(count);
+    } list = { 0 };
+    list.v = PushArray(ArenaAlloc(MB(1)), u32, 8);
+    volatile u32 at = list.count;
+    list.v[at] = 1;
+    list.count++;
+    g_sink = list.count;
+}
+
 /* Whatever was done to an arena before, a zeroed push is zero. All that is pushed is
  * filled with junk, so what is wrongly taken for fresh is seen */
 internal u32 junk_random(u32 *state, u32 n) {
@@ -530,6 +575,11 @@ int main(void) {
     arenas_in_threads();
     heap();
     Check(crashes(heap_past_end));
+    Check(crashes(match_past_end));
+    Check(!crashes(match_to_the_end));
+    Check(crashes(more_paths_than_room));
+    Check(!crashes(as_many_paths_as_room));
+    Check(crashes(counted_after));
     Check(crashes(pair_grown_on_shared));
     Check(crashes(count_of_another));
     Check(crashes(grown_on_shared));

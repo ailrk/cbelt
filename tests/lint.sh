@@ -43,9 +43,15 @@ pretty=$("$cbelt" lint --pretty bad.c -- $args | sed 's/\x1b\[[0-9;]*m//g' | gre
 "$cbelt" lint missing.c -- $args 2>&1 | grep -qE '0 found|nothing found' && { echo "missing.c: said that nothing was found"; fail=1; }
 "$cbelt" lint good.c -- $args -DCBELT_UNSAFE >/dev/null 2>&1; [ $? = 2 ] || { echo "-DCBELT_UNSAFE: let pass"; fail=1; }
 
+# Str8Lit takes a literal and nothing else: of `c ? "a" : "b"` it once took the size of a
+# pointer, and a message was cut off
+lit() { printf '#include <cbelt.h>\nString8 f(int c) { (void)c; return Str8Lit(%s); }\n' "$1" | ${CC:-clang} $args -x c -fsyntax-only - 2>/dev/null; }
+lit '"there is"' || { echo "Str8Lit: refuses a literal"; fail=1; }
+lit 'c ? "there is" : "there are"' && { echo "Str8Lit: takes what is no literal"; fail=1; }
+
 # brands: every one that goes where it shouldn't
 cd ../brand || exit 2
-for file in bad.c numbers.c tags.c ../own/ways.c ../own/arenas.c ../own/kept.c ../own/option.c ../own/heap.c ../own/places.c ../region/bad.c ../callback/bad.c ../lock/bad.c; do
+for file in bad.c numbers.c tags.c ../own/ways.c ../own/arenas.c ../own/kept.c ../own/option.c ../own/heap.c ../own/places.c ../region/bad.c ../callback/bad.c ../lock/bad.c ../real/bugs.c; do
     want_brand=$(wanted $file)
     got=$("$cbelt" lint $file -- $args | sed -nE 's/^([^:]+):([0-9]+):.*\[([a-z-]+)\]$/\2 \3/p')
     if ! diff <(sort -n <<<"$want_brand") <(sort -n <<<"$got"); then echo "$file: < wanted, > got"; fail=1; fi

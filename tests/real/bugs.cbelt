@@ -1,0 +1,71 @@
+kind object = commit | tree
+type Hash ('k : object)
+Commit.id : Hash commit
+Commit.tree : Hash tree
+type Names ('r : region)
+type FileList ('r : region)
+FileList.names : Names 'r
+Store.waiting : u32 under lock
+Entries.v : u32 ptr static
+parse : Arena 'r ptr -> String8 'a -> FileList 'r
+count_files : Hash tree -> u32
+SpinLock : locks u32 ptr -> unit
+SpinUnlock : unlocks u32 ptr -> unit
+read_files_bad : Arena 'r ptr -> String8 'a -> FileList 'r
+read_files : Arena 'r ptr -> String8 'a -> FileList 'r
+flush_bad : Store ptr -> u32
+flush : Store ptr -> u32
+decode_bad : Entries ptr -> u32 -> unit
+decode : Arena static ptr -> Entries ptr -> u32 -> unit
+changed_bad : Commit -> u32
+changed : Commit -> u32
+
+type Out ('r : region)
+Out.arena : own Arena 'r ptr 'r
+out_number : Out 'r ptr -> u32 -> String8 'r
+out_write : clears Out 'r ptr -> String8 'a -> unit
+two_lines_bad : clears Out 'r ptr -> u32 -> unit
+two_lines : clears Out 'r ptr -> u32 -> unit
+
+kind thing = byte | token | symbol
+newtype At ('t : thing) = i32 | u32
+Parser.pos : At byte
+Parser.next : At token
+Parser.super : At token
+Token.start : At byte
+type Tokens ('r : region)
+token_at : At token -> usize
+token_new : Tokens 'r -> Parser ptr -> Token ptr 'r option
+open_bad : Parser ptr -> unit
+open_here : Parser ptr -> unit
+parent_bad : Tokens 'r -> Parser const ptr -> i32
+parent : Tokens 'r -> Parser const ptr -> i32
+string_bad : Tokens 'r -> Parser ptr -> unit
+string : Tokens 'r -> Parser ptr -> b32
+
+match_here : Pattern const ptr -> At symbol -> At byte -> b32
+star_bad : Pattern const ptr -> At symbol -> At byte -> b32
+star : Pattern const ptr -> At symbol -> At byte -> b32
+
+fopen : char const ptr -> char const ptr -> own FILE ptr 's option
+fclose : own FILE ptr -> int
+read_all : FILE ptr -> i32
+load_bad : char const ptr -> i32
+load_untested : char const ptr -> i32
+load : char const ptr -> i32
+
+type Expr ('v : region) ('r : region)
+Expr.arena : own Arena 'r ptr 'r option
+Expr.x : f64 const ptr 'v
+expr_make : String8 'a -> f64 const ptr 'v -> own Expr 'v 's ptr 's option
+expr_eval : Expr 'v 'r const ptr -> f64
+expr_free : own Expr 'v 'r ptr option -> unit
+eval_bad : String8 'a -> f64 const ptr 'v -> f64
+eval_leaks : String8 'a -> f64 const ptr 'v -> f64
+eval : String8 'a -> f64 const ptr 'v -> f64
+
+type SlotSlice ('r : region)
+type Slots ('r : region)
+Slots.v : own Slot ptr 'r option
+grow_bad : clears Slots 'r ptr -> Slot -> unit
+grow : clears Slots 'r ptr -> Slot -> unit
