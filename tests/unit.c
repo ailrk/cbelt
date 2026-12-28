@@ -492,6 +492,112 @@ static void too_many_tables(void) {
     make_tables(&t, ArenaAlloc(GB(8)), (usize)1 << 32, 0);
 }
 
+/* ---- hash maps ---- */
+
+enum {
+    MAP_KEYS = 3000
+};
+static u32 map_random(u32 *state) {
+    *state = *state * 1664525 + 1013904223;
+    return *state >> 8;
+}
+/* many adds, and the same in a plain array: both have to agree */
+static b32 map_agrees(Arena *arena, u32 round) {
+    ArenaTemp t = ScratchGet(&arena, 1);
+    U32Slice want = U32SliceMake(t.arena, MAP_KEYS);
+    HashMap m = { .arena = arena, .most = round % 3 ? 0 : 700 };
+    Str8HashMap s = { .arena = arena, .most = m.most };
+    if (round % 4 == 1)
+        HashMapReserve(&m, round * 50), Str8HashMapReserve(&s, round * 50);
+    u64 step = (u64)1 << round % 50;
+    u32 state = round + 1, count = 0;
+    b32 is_right = 1;
+    for (u32 i = 1; i <= MAP_KEYS; i++) {
+        u32 k = map_random(&state) % (round % 2 ? MAP_KEYS : 600);
+        b32 was = want.v[k] != 0, is_full = !was && m.most && count == m.most, is_new = 1, is_new_text = 1;
+        u64 *n = HashMapAdd(&m, k * step, &is_new);
+        u64 *of_text = Str8HashMapAdd(&s, Str8F(arena, "key %u", k), &is_new_text);
+        is_right &= is_new == (!was && !is_full) && is_new_text == is_new;
+        if (!n || !of_text) {
+            is_right &= is_full && !n && !of_text;
+            continue;
+        }
+        is_right &= !is_full && *n == want.v[k] && *of_text == want.v[k];
+        *n = *of_text = want.v[k] = i;
+        count += !was;
+    }
+    is_right &= m.count == count && s.count == count;
+    for (u32 k = 0; k < MAP_KEYS; k++) {
+        u64 *n = HashMapFind(&m, k * step), *of_text = Str8HashMapFind(&s, Str8F(arena, "key %u", k));
+        is_right &= n ? *n == want.v[k] && want.v[k] : !want.v[k];
+        is_right &= of_text ? *of_text == want.v[k] && want.v[k] : !want.v[k];
+    }
+    ScratchRelease(t);
+    return is_right;
+}
+static void test_hash_maps(void) {
+    Arena *a = ArenaAlloc(MB(16));
+    HashMap none = { 0 };
+    Str8HashMap no_text = { 0 };
+    Check(!HashMapFind(&none, 0) && !HashMapFind(&none, 5) && !Str8HashMapFind(&no_text, Str8Lit("")));
+    for (u32 round = 0; round < 60; round++) {
+        ArenaClear(a);
+        Check(map_agrees(a, round));
+    }
+    /* evenly spaced keys, as addresses are, and some that differ high up: found in few steps */
+    for (u32 round = 0; round < 14; round++) {
+        ArenaClear(a);
+        HashMap even = { .arena = a };
+        u32 slots = 1024u << round / 2, count = slots / 2 - slots / 16;
+        u64 steps = 0, step = round % 2 ? 64 : (u64)1 << 40;
+        for (u32 i = 0; i < count; i++)
+            HashMapAdd(&even, ((u64)0x7f12 << 32) + i * step, 0);
+        for (u32 i = 0, run = 0; i < even.room - 1; i++) {
+            run = even.keys[i] ? run + 1 : 0;
+            steps += run;
+        }
+        Check(steps / count < 16);
+    }
+    ArenaClear(a);
+    HashMap m = { .arena = a };
+    u64 *zero = HashMapAdd(&m, 0, 0), *last = HashMapAdd(&m, ~(u64)0, 0);
+    Check(zero && last && zero != last && m.count == 2 && !HashMapFind(&m, 1));
+    Str8HashMap s = { .arena = a };
+    b32 is_new;
+    Check(Str8HashMapAdd(&s, Str8Lit("b"), 0) && Str8HashMapAdd(&s, Str8Lit(""), 0) &&
+          Str8HashMapAdd(&s, Str8Lit("a"), 0));
+    Check(Str8HashMapAdd(&s, Str8Lit("b"), &is_new) && !is_new && s.count == 3);
+    Check(Str8Match(s.items[0].key, Str8Lit("b")) && Str8Match(s.items[2].key, Str8Lit("a")));
+    ArenaRelease(a);
+}
+#if defined(__linux__) && !defined(ASAN)
+/* the limit counts what may be written to, as a system that doesn't overcommit does */
+static void arena_under_limit(void) {
+    /* what the tests before have, and 200 MB */
+    unsigned long long has = 0;
+    char line[200];
+    FILE *f = fopen("/proc/self/status", "r");
+    while (f && fgets(line, sizeof(line), f))
+        sscanf(line, "VmData: %llu", &has);
+    if (f)
+        fclose(f);
+    struct rlimit limit = { KB(has) + MB(200), KB(has) + MB(200) };
+    if (setrlimit(RLIMIT_DATA, &limit))
+        abort();
+    Arena *a = ArenaAlloc(GB(8)), *b = ArenaAlloc(GB(64));
+    u8 *p = PushArray(a, u8, MB(50)), *q = PushArray(b, u8, MB(50));
+    p[MB(50) - 1] = q[MB(50) - 1] = 1;
+    ArenaClear(a);
+    if (p[MB(40)] || !q[MB(50) - 1])
+        abort();
+    ArenaRelease(a), ArenaRelease(b);
+}
+#endif
+static void map_without_arena(void) {
+    HashMap m = { 0 };
+    HashMapAdd(&m, 1, 0);
+}
+
 /* ---- mistakes real programs had, that show when they run ---- */
 
 /* a compressor compared one byte more than there is. `last` was the check that was missing */
@@ -692,6 +798,10 @@ static Alone const g_alone[] = {
     { "tables_past_count", tables_past_count, 0, 1 },
     { "too_many_tables", too_many_tables, 0, 0 },
     { "table_too_short", table_too_short, 0, 0 },
+    { "map_without_arena", map_without_arena, 0, 0 },
+#if defined(__linux__) && !defined(ASAN)
+    { "arena_under_limit", arena_under_limit, 1, 0 },
+#endif
     { "string_past_end", string_past_end, 0, 1 },
 #ifdef ASAN
     { "bare_pointer_into_next", bare_pointer_into_next, 0, 0 },
@@ -726,6 +836,7 @@ int main(int argc, char **argv) {
     test_arena();
     test_slice();
     test_tables();
+    test_hash_maps();
     test_string();
 #ifndef NO_FORK
     for (u32 i = 0; i < count; i++) {

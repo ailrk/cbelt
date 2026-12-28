@@ -200,6 +200,16 @@ shorter than the count ends the program.
 
     String8 id = Str8Prefix(Str8Of(p->id), p->id_len);     // and read again
 
+**Hash maps.** `HashMapFind` and `HashMapAdd` give a pointer to the value that may be 0, so
+it is tested first (option):
+
+    u64 *at = Str8HashMapFind(&ix->by_name, name);
+    return at ? node_of(*at) : NODE_NONE;
+
+What comes out is a plain number. If it is an `Ix node`, one small unsafe function says so:
+`node_of : u64 -> Ix node`. The pointer is good until the next `Add` to that map; nothing
+reports it if it is used after that.
+
 A `.c` file that is included into another is checked with it, if it includes `<cbelt.h>`
 itself.
 

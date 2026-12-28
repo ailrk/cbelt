@@ -1,16 +1,7 @@
 type Word ('r : region)
 type WordSlice ('r : region)
-type WordArray ('r : region)
-type Slots ('r : region)
-type Table ('r : region)
 Word.text : String8 'r
-Table.arena : Arena 'r ptr 'r
-Table.words : WordArray 'r
-Table.slots : Slots 'r
 
-find_slot : Table 'r const ptr -> String8 'a -> usize
-grow : Table 'r ptr -> unit
-count_word : Table 'r ptr -> String8 'r -> unit
 is_letter : u8 -> b32
 next_word : String8 'r ptr -> String8 'r
 by_count : Word 'a const ptr -> Word 'b const ptr -> int

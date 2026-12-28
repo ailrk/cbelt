@@ -526,4 +526,61 @@ void BufByte(Buf *b, u8 byte);
 void BufU64(Buf *b, u64 n); /* in decimal */
 String8 BufDone(Buf *b);
 
+/* ---- hash maps ----
+ * A number, or text, to a number: a count, or the place of something in an array.
+ *     HashMap m = { .arena = arena };
+ *     b32 is_new;
+ *     u64 *n = HashMapAdd(&m, addr, &is_new);   // the value there, or a new one: 0
+ *     u64 *was = HashMapFind(&m, addr);         // 0: not there
+ * A pointer to a value is good until the next Add: the map may grow then. It grows on its
+ * arena, and the old copy stays there; HashMapReserve, if you know how many there will be.
+ * With `.most = n`, Add gives 0 for a new key when there are n: test it.
+ * Keys can't be taken out. A HashMap has no order; keep a list of your own to go through
+ * them. Find writes nothing, so threads may share a map that is made. */
+
+typedef struct {
+    Arena *arena;
+    u32 count, most;         /* most: Add gives 0 past it; 0: none */
+    u32 room;                /* a power of two, and one more: the last is for key 0 */
+    u64 *keys COUNTED(room); /* 0: free */
+    u64 *values COUNTED(room);
+} HashMap;
+
+typedef struct {
+    String8 key; /* not copied: the text has to live as long as the map */
+    u64 value;
+} Str8HashMapItem;
+typedef struct {
+    Arena *arena;
+    u32 count, most;
+    u32 room;
+    Str8HashMapItem *items COUNTED(room); /* in the order they were added */
+    u32 slot_count;
+    u64 *slots COUNTED(slot_count); /* half of the hash << 32 | the item's place + 1; 0: free */
+} Str8HashMap;
+
+void HashMapReserve(HashMap *m, u32 count);
+u64 *HashMapAdd(HashMap *m, u64 key, b32 *is_new); /* is_new may be 0 */
+void Str8HashMapReserve(Str8HashMap *m, u32 count);
+u64 *Str8HashMapFind(Str8HashMap const *m, String8 key);
+u64 *Str8HashMapAdd(Str8HashMap *m, String8 key, b32 *is_new);
+
+/* where key is, or would be. There is room: a map is never more than half full */
+__attribute__((unused)) static inline u32 CbeltMapPlace(HashMap const *m, u64 key) {
+    if (!key)
+        return m->room - 1;
+    u64 h = (key ^ key >> 32) * 0x9e3779b97f4a7c15ull;
+    u32 mask = m->room - 2;
+    u32 at = (u32)(h >> __builtin_clzll(mask)); /* the highest bits: with others, evenly spaced addresses bunch up */
+    while (m->keys[at] && m->keys[at] != key)
+        at = (at + 1) & mask;
+    return at;
+}
+__attribute__((unused)) static inline u64 *HashMapFind(HashMap const *m, u64 key) {
+    if (!m->room)
+        return 0;
+    u32 at = CbeltMapPlace(m, key);
+    return m->keys[at] ? &m->values[at] : 0;
+}
+
 #endif /* CBELT_H */

@@ -12,7 +12,7 @@
 <nav><a href="index.html" aria-current="page">cbelt</a> <a href="start.html">Start</a> <a href="library.html">Library</a> <a href="examples.html">Examples</a> <a href="types.html">Types</a> <a href="memory.html">Memory</a> <a href="regions.html">Regions</a> <a href="locks.html">Locks</a> <a href="ideas.html">Ideas</a> <a href="limits.html">Limits</a></nav>
 <h1>cbelt</h1>
 <p class="lead">A type checker and a minimal base library for C.</p>
-<p>You write signatures for your functions in a separate file, and cbelt checks the C against them. The base library is about 1,200 lines: arenas, slices, strings and growing arrays, with their signatures.</p>
+<p>You write signatures for your functions in a separate file, and cbelt checks the C against them. The base library is about 1,500 lines: arenas, slices, strings, growing arrays and hash maps, with their signatures.</p>
 <p>This function has two bugs. cbelt reports both:</p>
 <pre data-from="notes_bad.c">u32 files_in(Hash commit) {
     ArenaTemp t = ScratchGet(0, 0);

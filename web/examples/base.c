@@ -51,3 +51,20 @@ typedef struct {
 void prices_make(Arena *arena, Prices *p, u32 n) {
     MakeCounted(arena, p->price, p->count, n);
 }
+
+String8 most_common(Arena *arena, Words items) {
+    ArenaTemp t = ScratchGet(&arena, 1);
+    Str8HashMap counts = { .arena = t.arena };
+    String8 best = Str8Lit("");
+    u64 most = 0;
+    for (usize i = 0; i < items.count; i++) {
+        u64 *n = Str8HashMapAdd(&counts, items.v[i], 0);
+        if (n && ++*n > most) {
+            most = *n;
+            best = items.v[i];
+        }
+    }
+    String8 kept = Str8Copy(arena, best);
+    ScratchRelease(t);
+    return kept;
+}

@@ -95,3 +95,11 @@ Item *gives(Item *i) {
         return i->next;                   // expect: option
     return 0;                             // expect: option
 }
+//@ in_map : HashMap 'r ptr -> u64 -> u64
+u64 in_map(HashMap *m, u64 key) {
+    u64 *there = HashMapFind(m, key);
+    u64 *made = HashMapAdd(m, key, 0);
+    if (there)
+        key += *there;
+    return key + *made;                   // expect: option
+}

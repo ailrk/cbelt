@@ -4,16 +4,16 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>The base library · cbelt</title>
-<meta name="description" content="All of cbelt's base library: arenas, slices, strings and growing arrays.">
+<meta name="description" content="All of cbelt's base library: arenas, slices, strings, growing arrays and hash maps.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main>
 <nav><a href="index.html">cbelt</a> <a href="start.html">Start</a> <a href="library.html" aria-current="page">Library</a> <a href="examples.html">Examples</a> <a href="types.html">Types</a> <a href="memory.html">Memory</a> <a href="regions.html">Regions</a> <a href="locks.html">Locks</a> <a href="ideas.html">Ideas</a> <a href="limits.html">Limits</a></nav>
 <h1>The base library</h1>
-<p class="lead">The bare minimum: arenas, slices, strings and growing arrays. This page has all of it.</p>
-<p>It is about 1,400 lines in three files: <code>cbelt.h</code>, <code>cbelt_lib.h</code> and <code>cbelt.c</code>. It has no hash tables, files, threads, Unicode or binary formats. Use libc or your own code for those. You can use the library without the checker.</p>
-<p><a href="#types">Types</a> · <a href="#arenas">Arenas</a> · <a href="#heap">The heap</a> · <a href="#slices">Slices</a> · <a href="#arrays">Growing arrays</a> · <a href="#counted">Counted pointers</a> · <a href="#strings">Strings</a> · <a href="#building">Building strings</a> · <a href="#buf">Buffers</a> · <a href="#lib">Short names</a> · <a href="#die">Ending the program</a></p>
+<p class="lead">The bare minimum: arenas, slices, strings, growing arrays and hash maps. This page has all of it.</p>
+<p>It is about 1,500 lines in three files: <code>cbelt.h</code>, <code>cbelt_lib.h</code> and <code>cbelt.c</code>. It has no files, threads, Unicode or binary formats. Use libc or your own code for those. You can use the library without the checker.</p>
+<p><a href="#types">Types</a> · <a href="#arenas">Arenas</a> · <a href="#heap">The heap</a> · <a href="#slices">Slices</a> · <a href="#arrays">Growing arrays</a> · <a href="#counted">Counted pointers</a> · <a href="#strings">Strings</a> · <a href="#building">Building strings</a> · <a href="#buf">Buffers</a> · <a href="#maps">Hash maps</a> · <a href="#lib">Short names</a> · <a href="#die">Ending the program</a></p>
 <p>The names follow four rules:</p>
 <ul>
 <li><code>Make</code> creates something of a given size. <code>Push</code> adds one more.</li>
@@ -175,7 +175,7 @@ MakeTables(v-&gt;nodes, n) {
 <tr><td><code>Str8HasPrefix(s, prefix)</code></td><td>does it begin with this?</td></tr>
 <tr><td><code>Str8FindByte(s, byte)</code>, <code>Str8FindByteRev(s, byte)</code></td><td>where the first or last one is, or <code>STR8_NOT_FOUND</code></td></tr>
 <tr><td><code>Str8FindSubstr(s, what)</code></td><td>the same for a string</td></tr>
-<tr><td><code>Str8Hash(s)</code></td><td>for hash tables in memory. It differs between machines</td></tr>
+<tr><td><code>Str8Hash(s)</code></td><td>a number made of the text, for tables in memory. It differs between machines</td></tr>
 <tr><td><code>Str8ToU64(s, base)</code>, <code>Str8ToI64(s)</code></td><td>the number at the start, up to the first other byte</td></tr>
 <tr><td><code>Str8PathDir(path)</code>, <code>Str8PathBase(path)</code></td><td>what is before and after the last <code>/</code></td></tr>
 <tr><td><code>Str8Of(array)</code></td><td>a fixed array of bytes, such as <code>u8 id[32]</code>, as a string</td></tr>
@@ -224,6 +224,35 @@ MakeTables(v-&gt;nodes, n) {
 <tr><td><code>BufU64(&amp;b, n)</code></td><td>writes a number in decimal</td></tr>
 <tr><td><code>BufDone(&amp;b)</code></td><td>what was written</td></tr>
 </tbody></table></div>
+
+<h2 id="maps">Hash maps</h2>
+<p>A <code>HashMap</code> finds a number by a number, and a <code>Str8HashMap</code> finds a number by a text. The number can be a count, or the place of something in an array.</p>
+<pre data-from="base.c">String8 most_common(Arena *arena, Words items) {
+    ArenaTemp t = ScratchGet(&amp;arena, 1);
+    Str8HashMap counts = { .arena = t.arena };
+    String8 best = Str8Lit("");
+    u64 most = 0;
+    for (usize i = 0; i &lt; items.count; i++) {
+        u64 *n = Str8HashMapAdd(&amp;counts, items.v[i], 0);
+        if (n &amp;&amp; ++*n &gt; most) {
+            most = *n;
+            best = items.v[i];
+        }
+    }
+    String8 kept = Str8Copy(arena, best);
+    ScratchRelease(t);
+    return kept;
+}</pre>
+<div class="wide"><table>
+<tbody>
+<tr><td><code>HashMapAdd(&amp;m, key, &amp;is_new)</code></td><td>the value for <code>key</code>, as a pointer. A new key begins with the value 0. <code>is_new</code> says whether it was new, and may be 0</td></tr>
+<tr><td><code>HashMapFind(&amp;m, key)</code></td><td>the value, as a pointer, or 0 if the key isn't there</td></tr>
+<tr><td><code>HashMapReserve(&amp;m, n)</code></td><td>makes room for <code>n</code> keys at once. A map that grows leaves its old copies on the arena</td></tr>
+<tr><td><code>Str8HashMapAdd(&amp;m, text, &amp;is_new)</code>, <code>Str8HashMapFind(&amp;m, text)</code>, <code>Str8HashMapReserve(&amp;m, n)</code></td><td>the same with text as the key. The text isn't copied, so it has to live as long as the map</td></tr>
+<tr><td><code>m.items[i].key</code>, <code>m.items[i].value</code></td><td>of a <code>Str8HashMap</code>: what is in it, in the order it was added, up to <code>m.count</code></td></tr>
+</tbody></table></div>
+<p>A map begins as <code>{ .arena = arena }</code>. With <code>.most = n</code> it takes at most <code>n</code> keys, and <code>Add</code> returns 0 for a new one after that. Any number can be a key, 0 too. Keys can't be taken out, and a <code>HashMap</code> has no order.</p>
+<p>A pointer to a value is good until the next <code>Add</code> to the same map. cbelt doesn't report it if you keep one longer.</p>
 
 <h2 id="lib">Short names: <code>cbelt_lib.h</code></h2>
 <p>A second header has 12 small macros that most programs need. They have short names that can clash with other libraries, so you include it separately, and only in <code>.c</code> files.</p>

@@ -84,3 +84,10 @@ void by_hand(Arena *arena, View *v, usize n) {
         v->nodes = 9;                                // expect: forged-slice
     }
 }
+//@ maps : Arena 'r ptr -> u32
+u32 maps(Arena *arena) {
+    HashMap m = { .arena = arena, .most = 5 };
+    HashMap forged = { .arena = arena, .count = 5 }; // expect: forged-slice
+    m.count = 3;                                     // expect: forged-slice
+    return m.count + forged.count;
+}

@@ -193,6 +193,17 @@ internal void check_implicit(Lint *l, CXCursor c) {
         report(l, c, "pointer-cast", Str8Lit("a void * becomes a pointer to something"));
 }
 
+/* a hash map begins with these two, and they say nothing of what is in it */
+internal b32 begins_a_map(Lint *l, CXCursor field) {
+    ArenaTemp t = ScratchGet(0, 0);
+    String8 name = cx_string(t.arena, clang_getCursorSpelling(field));
+    String8 of = cx_string(t.arena, clang_getTypeSpelling(clang_getCursorType(clang_getCursorSemanticParent(field))));
+    b32 yes = spelled_in_library(l, clang_getCursorLocation(field)) && has_substr(of, Str8Lit("HashMap")) &&
+              (Str8Match(name, Str8Lit("arena")) || Str8Match(name, Str8Lit("most")));
+    ScratchRelease(t);
+    return yes;
+}
+
 typedef struct {
     Lint *l;
     b32 names, guarded, value; /* fields are named; a guarded one is; something not zero is given */
@@ -203,7 +214,8 @@ internal enum CXChildVisitResult look_init(CXCursor c, CXCursor parent, CXClient
     Init *in = data;
     if (clang_getCursorKind(c) == CXCursor_MemberRef) {
         in->names = b_true;
-        in->guarded |= is_guarded(in->l, clang_getCursorReferenced(c));
+        CXCursor field = clang_getCursorReferenced(c);
+        in->guarded |= is_guarded(in->l, field) && !begins_a_map(in->l, field);
         return CXChildVisit_Continue;
     }
     /* .f = x is one thing with f and x in it */

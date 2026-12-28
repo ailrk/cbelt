@@ -82,6 +82,25 @@ cbelt's arenas poison what isn't pushed and leave gaps of 16 bytes.
 - A brand that only a result has (`eat_hash : ... -> Hash 'k`) is a claim nobody checks. It
   is for the place where bytes become values.
 
+## Hash maps
+
+Three programs had 22 hash tables, nearly all the same loop. The library has two maps, from a
+number or a text to a number, and no macro for keys of any type.
+
+- `HashMap` has keys and values in two arrays, at most half full. A list of items with a table
+  of places beside it would keep the order they were added in, but was up to 3.5 times slower
+  to look something up in.
+- The slot is the highest bits of a product. Addresses at even distances, as objects of one
+  size have, then spread well: at most 4 steps on average, where the bits in the middle took
+  up to 50. Neighbours stay near each other, which is faster than a full mix.
+- `Str8HashMap` has that list, as the text must be read in any case. Half of the hash is in
+  the table, so most texts that differ are never read.
+- `Find` and `Add` give a pointer, not an index: a test that is forgotten is found by the rule
+  there is for what may be 0.
+- A pointer to a value that is kept over an `Add` isn't found, nor is one into a `GrowingArray`
+  over a `Push`. The old copy is still there on the arena, so nothing else is overwritten, but
+  what is written to it is lost.
+
 ## Ownership
 
 What may be true of a variable is a set: held, gone, never had. Sets are joined where paths
@@ -147,6 +166,9 @@ Arenas should be cheap enough for one small tree. `just bench` measures them nex
 
 - `ready` says how much of an arena can be used at once. On Windows memory is committed step
   by step, and `ready` grows with it. Elsewhere it is all of it.
+- Reserved memory can't be written to until an arena needs it. A system that doesn't
+  overcommit (`vm.overcommit_memory` = 2) counts all that can be, touched or not, and would
+  refuse an arena of some GB.
 - In WebAssembly nothing can be reserved, so every arena is from `malloc`, and a big one is
   cut: above 64 MB to a 128th, between 32 and 384 MB. `ARENA_CUT` and `SCRATCH_RESERVE` can
   be set when `cbelt.c` is compiled.

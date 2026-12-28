@@ -3,39 +3,8 @@
 #include <cbelt_lib.h>
 #include <stdio.h>
 
-typedef struct { String8 text; u32 count; } Word;
+typedef struct { String8 text; u64 count; } Word;
 Slice(WordSlice, Word);
-GrowingArray(WordArray, WordSlice, Word);
-Slice(Slots, u32);
-
-/* slots: for each hash, 1 + the word's place in words. 0 is an empty slot */
-typedef struct { Arena *arena; WordArray words; Slots slots; } Table;
-
-static usize find_slot(Table const *t, String8 text) {
-    usize at = Str8Hash(text) % t->slots.count;
-    for (;; at = (at + 1) % t->slots.count) {
-        u32 place = t->slots.v[at];
-        if (!place || Str8Match(t->words.v[place - 1].text, text))
-            return at;
-    }
-}
-
-static void grow(Table *t) {
-    t->slots = SlotsMake(t->arena, Max(t->slots.count * 2, 64));
-    for (u32 i = 0; i < t->words.count; i++)
-        t->slots.v[find_slot(t, t->words.v[i].text)] = i + 1;
-}
-
-static void count_word(Table *t, String8 text) {
-    if (t->words.count * 2 >= t->slots.count)
-        grow(t);
-    usize at = find_slot(t, text);
-    if (!t->slots.v[at]) {
-        WordArrayPush(t->arena, &t->words, (Word){ .text = text });
-        t->slots.v[at] = (u32)t->words.count;
-    }
-    t->words.v[t->slots.v[at] - 1].count++;
-}
 
 static b32 is_letter(u8 c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
@@ -77,16 +46,21 @@ static String8 read_input(Arena *arena) {
 
 int main(void) {
     Arena *arena = ArenaAlloc(GB(1));
-    Table table = { .arena = arena };
     String8 text = read_input(arena);
-    for (String8 word = next_word(&text); word.size; word = next_word(&text))
-        count_word(&table, word);
+    Str8HashMap counts = { .arena = arena };
+    for (String8 word = next_word(&text); word.size; word = next_word(&text)) {
+        u64 *count = Str8HashMapAdd(&counts, word, 0);
+        if (count)
+            ++*count;
+    }
 
-    WordSlice words = WordArrayView(table.words);
+    WordSlice words = WordSliceMake(arena, counts.count);
+    for (u32 i = 0; i < words.count; i++)
+        words.v[i] = (Word){ .text = counts.items[i].key, .count = counts.items[i].value };
     WordSliceSort(words, by_count);
     WordSlice top = WordSliceSub(words, 0, 5);
     for (usize i = 0; i < top.count; i++)
-        printf("%4u %.*s\n", top.v[i].count, Str8Expand(top.v[i].text));
+        printf("%4u %.*s\n", (u32)top.v[i].count, Str8Expand(top.v[i].text));
     ArenaRelease(arena);
     return 0;
 }

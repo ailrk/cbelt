@@ -14,18 +14,19 @@
 <p class="lead">Complete programs, with explanations.</p>
 <p>These are whole programs you can build and run, and cbelt has no complaints about any of them.</p>
 <ul>
-<li><a href="#words">Counting words</a>: strings, arrays and a hash table in an arena</li>
+<li><a href="#words">Counting words</a>: strings, a slice and a hash map in an arena</li>
 <li><a href="#calc">A calculator</a>: a parser and a tree in scratch memory</li>
 <li><a href="#sketch">Undo</a>: a list and growing arrays on the heap</li>
 <li><a href="#primes">Counting primes</a>: threads and a lock</li>
 </ul>
 
 <h2 id="words">Counting words</h2>
-<p>The five most common words in a text, with a small hash table.</p>
+<p>The five most common words in a text, with a hash map from the library.</p>
 <h3>What to look at</h3>
 <ul>
-<li><strong>There is only one arena.</strong> The text, the words and the hash table all live in it, so a single <code>ArenaRelease</code> at the end of <code>main</code> is enough.</li>
+<li><strong>There is only one arena.</strong> The text, the words and the hash map all live in it, so a single <code>ArenaRelease</code> at the end of <code>main</code> is enough.</li>
 <li><strong>Words aren't copied.</strong> A <code>String8</code> is a pointer and a length, so <code>next_word</code> can return a piece of the text itself. The <code>'r</code> in <code>String8 'r ptr -&gt; String8 'r</code> says that the word lives where the text does.</li>
+<li><strong>A count may be missing.</strong> <code>Str8HashMapAdd</code> returns 0 when a map has its limit. This one has none, but cbelt wants the test in any case.</li>
 <li><strong><code>by_count</code> is typed.</strong> C only sees <code>void const *</code>, but the signature says <code>Word</code>. Sorting anything else with it is an error.</li>
 <li><strong>Only <code>read_input</code> is unsafe,</strong> because <code>fread</code> wants a bare pointer.</li>
 </ul>
@@ -36,39 +37,8 @@
 #include &lt;cbelt_lib.h&gt;
 #include &lt;stdio.h&gt;
 
-typedef struct { String8 text; u32 count; } Word;
+typedef struct { String8 text; u64 count; } Word;
 Slice(WordSlice, Word);
-GrowingArray(WordArray, WordSlice, Word);
-Slice(Slots, u32);
-
-/* slots: for each hash, 1 + the word's place in words. 0 is an empty slot */
-typedef struct { Arena *arena; WordArray words; Slots slots; } Table;
-
-static usize find_slot(Table const *t, String8 text) {
-    usize at = Str8Hash(text) % t-&gt;slots.count;
-    for (;; at = (at + 1) % t-&gt;slots.count) {
-        u32 place = t-&gt;slots.v[at];
-        if (!place || Str8Match(t-&gt;words.v[place - 1].text, text))
-            return at;
-    }
-}
-
-static void grow(Table *t) {
-    t-&gt;slots = SlotsMake(t-&gt;arena, Max(t-&gt;slots.count * 2, 64));
-    for (u32 i = 0; i &lt; t-&gt;words.count; i++)
-        t-&gt;slots.v[find_slot(t, t-&gt;words.v[i].text)] = i + 1;
-}
-
-static void count_word(Table *t, String8 text) {
-    if (t-&gt;words.count * 2 &gt;= t-&gt;slots.count)
-        grow(t);
-    usize at = find_slot(t, text);
-    if (!t-&gt;slots.v[at]) {
-        WordArrayPush(t-&gt;arena, &amp;t-&gt;words, (Word){ .text = text });
-        t-&gt;slots.v[at] = (u32)t-&gt;words.count;
-    }
-    t-&gt;words.v[t-&gt;slots.v[at] - 1].count++;
-}
 
 static b32 is_letter(u8 c) {
     return (c &gt;= 'a' &amp;&amp; c &lt;= 'z') || (c &gt;= 'A' &amp;&amp; c &lt;= 'Z');
@@ -110,33 +80,29 @@ static String8 read_input(Arena *arena) {
 
 int main(void) {
     Arena *arena = ArenaAlloc(GB(1));
-    Table table = { .arena = arena };
     String8 text = read_input(arena);
-    for (String8 word = next_word(&amp;text); word.size; word = next_word(&amp;text))
-        count_word(&amp;table, word);
+    Str8HashMap counts = { .arena = arena };
+    for (String8 word = next_word(&amp;text); word.size; word = next_word(&amp;text)) {
+        u64 *count = Str8HashMapAdd(&amp;counts, word, 0);
+        if (count)
+            ++*count;
+    }
 
-    WordSlice words = WordArrayView(table.words);
+    WordSlice words = WordSliceMake(arena, counts.count);
+    for (u32 i = 0; i &lt; words.count; i++)
+        words.v[i] = (Word){ .text = counts.items[i].key, .count = counts.items[i].value };
     WordSliceSort(words, by_count);
     WordSlice top = WordSliceSub(words, 0, 5);
     for (usize i = 0; i &lt; top.count; i++)
-        printf("%4u %.*s\n", top.v[i].count, Str8Expand(top.v[i].text));
+        printf("%4u %.*s\n", (u32)top.v[i].count, Str8Expand(top.v[i].text));
     ArenaRelease(arena);
     return 0;
 }</pre>
 <p><code>words.cbelt</code></p>
 <pre data-whole="words.cbelt">type Word ('r : region)
 type WordSlice ('r : region)
-type WordArray ('r : region)
-type Slots ('r : region)
-type Table ('r : region)
 Word.text : String8 'r
-Table.arena : Arena 'r ptr 'r
-Table.words : WordArray 'r
-Table.slots : Slots 'r
 
-find_slot : Table 'r const ptr -&gt; String8 'a -&gt; usize
-grow : Table 'r ptr -&gt; unit
-count_word : Table 'r ptr -&gt; String8 'r -&gt; unit
 is_letter : u8 -&gt; b32
 next_word : String8 'r ptr -&gt; String8 'r
 by_count : Word 'a const ptr -&gt; Word 'b const ptr -&gt; int

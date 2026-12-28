@@ -119,7 +119,7 @@ names |= set(re.findall(r"^[A-Za-z_][^;{}#=\\]*?\b(\w+)\([^;{}\\]*\)[^;{}\\]*[;{
 names |= set(re.findall(r"^typedef \w+ (\w+);", code, re.M))
 names = {n for n in names if not n.startswith(("Cbelt", "CBELT", "__"))}
 names |= {"CbeltDie", "CbeltSetDieHook", "CbeltOrder", "Slice", "GrowingArray", "HeapArray", "CBELT_FILL", "Buf",
-          "String8", "String8List"}
+          "String8", "String8List", "HashMap", "Str8HashMap"}
 problems += [f"library.html: {n} isn't on it" for n in sorted(names) if not re.search(rf"(\b|-D){n}\b", shown_there)]
 made = set(re.findall(r"Name##(\w+)", header))
 problems += [f"library.html: what makes Name{n} isn't on it" for n in sorted(made) if not re.search(rf"(U32Slice|WordArray|Ints){n}\b", shown_there)]

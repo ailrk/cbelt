@@ -10,3 +10,4 @@ size_line : Arena 'r ptr -> String8 'a -> u64 -> String8 'r
 type Prices ('r : region)
 Prices.price : f64 ptr 'r
 prices_make : Arena 'r ptr -> Prices 'r ptr -> u32 -> unit
+most_common : Arena 'r ptr -> Words 's 'a -> String8 'r

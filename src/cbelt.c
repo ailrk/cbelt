@@ -125,27 +125,31 @@ static void os_release(void *mem, usize size) {
 
 #else
 
-#define OS_BACK_STEP (~(usize)0) /* all of it at once: the system backs what is touched */
+#define OS_BACK_STEP MB(1)
 
-static void *os_map(void *at, usize size, int more) {
+static void *os_map(void *at, usize size, int may, int more) {
     int flags = MAP_PRIVATE | MAP_ANONYMOUS | more;
 #ifdef MAP_NORESERVE
     flags |= MAP_NORESERVE;
 #endif
-    void *mem = mmap(at, size, PROT_READ | PROT_WRITE, flags, -1, 0);
+    void *mem = mmap(at, size, may, flags, -1, 0);
     return mem == MAP_FAILED ? 0 : mem;
 }
 static void *os_reserve(usize size) {
-    return os_map(0, size, 0);
+    return os_map(0, size, PROT_NONE, 0);
 }
+/* Bit by bit: a system that doesn't overcommit (vm.overcommit_memory = 2) counts all that may
+ * be written to, touched or not, and would refuse an arena of some GB */
 static void os_back(void *at, usize size) {
-    (void)at, (void)size;
+    if (mprotect(at, size, PROT_READ | PROT_WRITE))
+        CbeltDie("out of memory");
 }
+/* what is given back can still be read and written, so `backed` stays as it is */
 static b32 os_give_back(void *at, usize size) {
 #ifdef __linux__
     return madvise(at, size, MADV_DONTNEED) == 0;
 #else
-    return os_map(at, size, MAP_FIXED) != 0; /* new pages in the place of the old ones */
+    return os_map(at, size, PROT_READ | PROT_WRITE, MAP_FIXED) != 0; /* new pages in the place of the old ones */
 #endif
 }
 static void os_release(void *mem, usize size) {
@@ -238,17 +242,17 @@ static void arena_give_back(Arena *arena, usize keep) {
 /* memory for all up to `end`, an offset from the base */
 static void arena_back(Arena *arena, usize end) {
     usize want = AlignUpPow2(ARENA_HEADER + end, (usize)KB(64));
-    if (want - arena->backed < OS_BACK_STEP)
-        want = arena->backed + OS_BACK_STEP;
+    usize step = Max(OS_BACK_STEP, arena->backed / 8); /* a big one asks less often */
+    if (want - arena->backed < step)
+        want = AlignUpPow2(arena->backed + step, (usize)KB(64));
     want = Min(want, arena->mapped);
     os_back((u8 *)arena + arena->backed, want - arena->backed);
     arena->backed = want;
     arena->ready = Min(want - ARENA_HEADER, arena->cap);
 }
 
-Arena *ArenaAlloc(usize cap) {
+static Arena *arena_make(usize cap) {
     usize total;
-    cap = ARENA_CUT(cap);
     if (__builtin_add_overflow(cap, (usize)ARENA_HEADER, &total) || total > (usize)1 << 62)
         CbeltDie("an arena too big to reserve");
     Arena *arena = 0;
@@ -280,6 +284,10 @@ Arena *ArenaAlloc(usize cap) {
      * poisoned a piece at a time, ahead of the pushes (arena_push) */
     Poison(arena->base, Min(cap, (usize)KB(64)));
     return arena;
+}
+
+Arena *ArenaAlloc(usize cap) {
+    return arena_make(ARENA_CUT(cap));
 }
 
 Arena *ArenaForever(usize cap) {
@@ -390,7 +398,7 @@ void ArenaTempEnd(ArenaTemp temp) {
 ArenaTemp ScratchGet(Arena **conflict, u32 count) {
     for (u32 i = 0; i < SCRATCH_COUNT; i++) {
         if (!g_scratch[i])
-            g_scratch[i] = ArenaAlloc(SCRATCH_RESERVE);
+            g_scratch[i] = arena_make(SCRATCH_RESERVE); /* as big as it says: not cut */
         b32 blocked = 0;
         for (u32 j = 0; j < count; j++)
             blocked |= conflict[j] == g_scratch[i];
@@ -802,4 +810,128 @@ void BufU64(Buf *b, u64 n) {
 
 String8 BufDone(Buf *b) {
     return Str8(b->v, b->at);
+}
+
+/* ---- hash maps ---- */
+
+#define MAP_MOST (1u << 30)
+
+Slice(Str8HashMapItems, Str8HashMapItem);
+Slice(MapSlots, u64);
+
+/* how many slots for so many: at most half of them are filled */
+static u32 map_slots(Arena *arena, u32 count) {
+    if (!arena)
+        CbeltDie("a hash map without an arena");
+    if (count > MAP_MOST)
+        CbeltDie("too many for a hash map");
+    u32 n = 16;
+    while (n / 2 < count)
+        n *= 2;
+    return n;
+}
+
+void HashMapReserve(HashMap *m, u32 count) {
+    u32 n = map_slots(m->arena, count);
+    if (n < m->room)
+        return;
+    HashMap old = *m;
+    MakeTables(m->room, n + 1) {
+        MakeTable(m->arena, m->keys);
+        MakeTable(m->arena, m->values);
+    }
+    for (u32 i = 0; i < old.room; i++) {
+        if (!old.keys[i])
+            continue;
+        u32 at = i == old.room - 1 ? n : CbeltMapPlace(m, old.keys[i]);
+        m->keys[at] = old.keys[i];
+        m->values[at] = old.values[i];
+    }
+}
+
+u64 *HashMapAdd(HashMap *m, u64 key, b32 *is_new) {
+    if (is_new)
+        *is_new = 0;
+    u32 at = 0;
+    if (m->room) {
+        at = CbeltMapPlace(m, key);
+        if (m->keys[at])
+            return &m->values[at];
+    }
+    if (m->most && m->count == m->most)
+        return 0;
+    if (m->count >= m->room / 2) {
+        HashMapReserve(m, m->count + 1);
+        at = CbeltMapPlace(m, key);
+    }
+    m->keys[at] = key ? key : 1;
+    m->count++;
+    if (is_new)
+        *is_new = 1;
+    return &m->values[at];
+}
+
+void Str8HashMapReserve(Str8HashMap *m, u32 count) {
+    u32 n = map_slots(m->arena, count);
+    if (count > m->room) {
+        Str8HashMapItems items = Str8HashMapItemsMake(m->arena, count);
+        for (u32 i = 0; i < m->count; i++)
+            items.v[i] = m->items[i];
+        SetCounted(m->items, m->room, items);
+    }
+    if (n <= m->slot_count)
+        return;
+    MapSlots slots = MapSlotsMake(m->arena, n);
+    for (u32 i = 0; i < m->slot_count; i++) {
+        u64 s = m->slots[i];
+        if (!s)
+            continue;
+        u32 at = (u32)(s >> 32) & (n - 1);
+        while (slots.v[at])
+            at = (at + 1) & (n - 1);
+        slots.v[at] = s;
+    }
+    SetCounted(m->slots, m->slot_count, slots);
+}
+
+/* the slot key is in, or the free one where it goes */
+static u32 text_slot(Str8HashMap const *m, String8 key, u32 hash) {
+    u32 mask = m->slot_count - 1;
+    u32 at = hash & mask;
+    for (; m->slots[at]; at = (at + 1) & mask) {
+        u64 s = m->slots[at];
+        if ((u32)(s >> 32) == hash && Str8Match(m->items[(u32)s - 1].key, key))
+            break;
+    }
+    return at;
+}
+
+u64 *Str8HashMapFind(Str8HashMap const *m, String8 key) {
+    if (!m->slot_count)
+        return 0;
+    u32 is = (u32)m->slots[text_slot(m, key, (u32)(Str8Hash(key) >> 32))];
+    return is ? &m->items[is - 1].value : 0;
+}
+
+u64 *Str8HashMapAdd(Str8HashMap *m, String8 key, b32 *is_new) {
+    if (is_new)
+        *is_new = 0;
+    u32 hash = (u32)(Str8Hash(key) >> 32), at = 0;
+    if (m->slot_count) {
+        at = text_slot(m, key, hash);
+        u32 is = (u32)m->slots[at];
+        if (is)
+            return &m->items[is - 1].value;
+    }
+    if (m->most && m->count == m->most)
+        return 0;
+    if (m->count == m->room) {
+        Str8HashMapReserve(m, m->room ? m->room * 2 : 8);
+        at = text_slot(m, key, hash);
+    }
+    m->items[m->count] = (Str8HashMapItem){ .key = key };
+    m->slots[at] = (u64)hash << 32 | ++m->count;
+    if (is_new)
+        *is_new = 1;
+    return &m->items[m->count - 1].value;
 }

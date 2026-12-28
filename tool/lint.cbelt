@@ -35,3 +35,4 @@ look_ends : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
 for_ends : CXCursor -> CXCursor ptr -> CXCursor ptr -> unit
 look_count_set : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
 check_tables : Lint 'r ptr -> CXCursor -> unit
+begins_a_map : Lint 'r ptr -> CXCursor -> b32

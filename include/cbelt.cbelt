@@ -94,3 +94,21 @@ unsafe CbeltSort : 'a ptr -> usize -> usize -> ('a const ptr -> 'a const ptr -> 
 CbeltHeapNew : usize -> own 'a ptr 's
 HeapRelease : own 'a ptr option -> unit
 unsafe CbeltHeapGrow : 'a ptr option -> usize -> usize ptr -> 'a ptr static
+
+type HashMap ('r : region)
+HashMap.arena : Arena 'r ptr 'r
+HashMap.keys : u64 ptr 'r
+HashMap.values : u64 ptr 'r
+type Str8HashMapItem ('k : region)
+Str8HashMapItem.key : String8 'k
+type Str8HashMap ('r : region) ('k : region)
+Str8HashMap.arena : Arena 'r ptr 'r
+Str8HashMap.items : Str8HashMapItem 'k ptr 'r
+Str8HashMap.slots : u64 ptr 'r
+HashMapReserve : HashMap 'r ptr -> u32 -> unit
+HashMapFind : HashMap 'r const ptr -> u64 -> u64 ptr 'r option
+HashMapAdd : HashMap 'r ptr -> u64 -> b32 ptr option -> u64 ptr 'r option
+Str8HashMapReserve : Str8HashMap 'r 'k ptr -> u32 -> unit
+Str8HashMapFind : Str8HashMap 'r 'k const ptr -> String8 'a -> u64 ptr 'r option
+Str8HashMapAdd : Str8HashMap 'r 'k ptr -> String8 'k -> b32 ptr option -> u64 ptr 'r option
+CbeltMapPlace : HashMap 'r const ptr -> u64 -> u32
