@@ -400,3 +400,40 @@ f : Arena 'r ptr -> char ptr 'r option where 'r != scratch
       (type_variable)
       (operator)
       (identifier))))
+
+====================
+Locks, tags and constants
+====================
+
+SpinLock : locks u32 ptr -> unit
+Repo.dur : Hash object under dur_lock
+type Entry (?'k : object)
+Entry_Dir : EntryKind tree
+
+---
+
+(source_file
+  (signature
+    (identifier)
+    (function_type
+      (owned_type
+        (pointer_type
+          (type_identifier)))
+      (type_identifier)))
+  (field_declaration
+    (identifier)
+    (field_identifier)
+    (applied_type
+      (type_identifier)
+      (brand))
+    (identifier))
+  (type_declaration
+    (identifier)
+    (parameter
+      (type_variable)
+      (identifier)))
+  (signature
+    (identifier)
+    (applied_type
+      (type_identifier)
+      (brand))))

@@ -181,6 +181,16 @@
           }
         ]
       },
+      "lock": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
       "struct": {
         "multiple": false,
         "required": true,
@@ -831,6 +841,10 @@
     "named": false
   },
   {
+    "type": "?",
+    "named": false
+  },
+  {
     "type": "brand",
     "named": true
   },
@@ -857,6 +871,14 @@
   },
   {
     "type": "kind",
+    "named": false
+  },
+  {
+    "type": "locked",
+    "named": false
+  },
+  {
+    "type": "locks",
     "named": false
   },
   {
@@ -898,6 +920,14 @@
   {
     "type": "type_variable",
     "named": true
+  },
+  {
+    "type": "under",
+    "named": false
+  },
+  {
+    "type": "unlocks",
+    "named": false
   },
   {
     "type": "unsafe",

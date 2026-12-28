@@ -6,7 +6,7 @@
 // that goes on with the one before must stand alone, too: continuation.
 
 // words with a meaning somewhere, which are names all the same before a `:`
-const WORDS = ['type', 'newtype', 'kind', 'unsafe', 'where', 'ptr', 'const', 'option', 'own', 'struct', 'enum'];
+const WORDS = ['type', 'newtype', 'kind', 'unsafe', 'where', 'ptr', 'const', 'option', 'own', 'locks', 'unlocks', 'locked', 'under', 'struct', 'enum'];
 
 const named = ($, as) => [
   as.name === 'identifier' ? as : alias($.identifier, as),
@@ -48,6 +48,7 @@ module.exports = grammar({
       field('field', choice(...named($, $.field_identifier))),
       ':',
       field('type', $._arrows),
+      optional(seq('under', field('lock', $.identifier))),
     ),
 
     type_declaration: $ => seq(
@@ -64,7 +65,7 @@ module.exports = grammar({
       field('type', alias($.identifier, $.type_identifier)),
     ),
 
-    parameter: $ => seq('(', optional('+'), field('name', $.type_variable), ':', field('kind', $.identifier), ')'),
+    parameter: $ => seq('(', optional(choice('+', '?')), field('name', $.type_variable), ':', field('kind', $.identifier), ')'),
 
     kind_declaration: $ => seq(
       'kind',
@@ -102,8 +103,8 @@ module.exports = grammar({
       $.owned_type,
     ),
 
-    // own ArenaTemp 'r: own is of all that follows
-    owned_type: $ => prec(-1, seq('own', $._type)),
+    // own ArenaTemp 'r, locks u32 ptr: the word is of all that follows
+    owned_type: $ => prec(-1, seq(choice('own', 'locks', 'unlocks', 'locked'), $._type)),
     tagged_name: $ => seq(choice('struct', 'enum'), field('name', $.identifier)),
     parenthesized_type: $ => seq('(', $._arrows, ')'),
     pointer_type: $ => seq($._type, 'ptr'),

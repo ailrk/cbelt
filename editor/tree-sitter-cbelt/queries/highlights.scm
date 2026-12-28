@@ -25,7 +25,7 @@
 (where_clause (identifier) @variable)
 
 ["type" "newtype" "kind" "struct" "enum"] @keyword.type
-["unsafe" "own"] @keyword.modifier
+["unsafe" "own" "locks" "unlocks" "locked" "under"] @keyword.modifier
 "where" @keyword
 ["ptr" "const" "option"] @type.qualifier
 
@@ -35,7 +35,9 @@
 
 (variadic) @punctuation.special
 (number) @number
-["->" "=" "|" "+"] @operator
+["->" "=" "|" "+" "?"] @operator
 (operator) @operator
 ["(" ")"] @punctuation.bracket
 [":" "." ","] @punctuation.delimiter
+
+(field_declaration lock: (identifier) @variable.member)
