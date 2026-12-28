@@ -1,6 +1,6 @@
 # cbelt: design
 
-Status, 2026-12-27: library, linter and checker are built, and tried on six files
+Status, 2026-12-27: library, linter and checker are built, and tried on eight files
 of gyt. What the rules are is in `rules.md`; here is why, and what isn't there.
 
 cbelt is a base library, a linter and an ML-style type checker for a disciplined
@@ -85,7 +85,7 @@ Windows and wasm. gyt has its own of what it needs.
 
 ## Next
 
-1. More of gyt, `gyt_repo.c` first: most other files call it. Then a part of a
+1. More of gyt: the commands, on top of what is done. Then a part of a
    long-running program, where arenas and locks live longer than one command.
 2. Signatures or wrappers for libc: safe code can't print yet.
 3. Datatype views and typestate, if a mistake we have seen asks for them.
@@ -193,7 +193,7 @@ That needs no analysis of aliases, and the reader sees what the checker sees. Th
 price: by another name it is another lock, and correct code may have to be
 written with one name.
 
-In gyt each lock and unlock was taken out or doubled, one at a time: 88 of 88
+In gyt each lock and unlock was taken out or doubled, one at a time: 98 of 98
 noticed (`just cbelt-locks`). Not seen: two locks taken in two orders, and data
 that is shared but has no `under`.
 
@@ -212,12 +212,12 @@ A brand that only a result has (`eat_hash : ... -> Hash 'k`) is a claim nobody
 checks. It is for where bytes become values. They are easy to find, by reading
 the signatures, and there should be few.
 
-## Six files of gyt (2026-12-27)
+## Eight files of gyt (2026-12-27)
 
-`gyt_gc.c`, `gyt_store.c`, `gyt_pack.c`, `base_lz.c`, `gyt_proto.c` and `gyt_index.c`
-are ported in `.cache/gyt`. All of gyt's tests pass; add, gc, status, log and a
-clone take as long as before, within the noise. A status of 20,000 files is some 5%
-slower (24 ms, now 25). LZ alone, on 16 MB, is some 7% slower for the checks.
+`gyt_gc.c`, `gyt_store.c`, `gyt_pack.c`, `base_lz.c`, `gyt_proto.c`, `gyt_index.c`,
+`gyt_chunk.c` and `gyt_repo.c` are ported in `.cache/gyt`. All of gyt's tests pass; add, gc, status, log and a
+clone take as long as before, within the noise. A status of 20,000 files is some 2 to 5%
+slower. LZ alone, on 16 MB, is some 7% slower for the checks.
 
 What each asked of cbelt that wasn't there:
 
@@ -229,6 +229,7 @@ What each asked of cbelt that wasn't there:
 | lz | arrays as slices, loads, runs; what isn't zeroed holds no pointers |
 | proto | room that is used again; tags |
 | index | elements moved in a slice; a counted pair cut; parameters of a struct that is only named |
+| repo | a slice copied; lists of pointers; two pointers compared wherever they point |
 
 Found in gyt on the way, and mended in the copy only:
 
@@ -238,6 +239,13 @@ Found in gyt on the way, and mended in the copy only:
 - `Manifest_Decode` leaves a count of chunks beside a null list of them.
 - A test (`exact insert offset`) fails by itself once in 256 runs: it puts "hello"
   into random bytes, and a byte after it may be an h.
+
+Found in cbelt by the last of them: a pointer to anywhere could be pushed on a list of
+pointers; a function that says `locks` was not held to it; a lock taken on one branch
+counted as held after it.
+
+`WorkStack` keeps items of any size as bytes, so its push and pop stay unsafe. Its type
+doesn't say of what it is a stack, so a worker that pops something else is not seen.
 
 Found in the port, by gyt's tests and not by cbelt: `Min(n, body_avail(c))` called
 it twice. cbelt's `Min` now evaluates once.
