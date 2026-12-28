@@ -210,6 +210,19 @@ internal int u32_order(void const *a, void const *b) {
     return x < y ? -1 : x > y;
 }
 
+internal u32 next_number(void) {
+    static u32 n;
+    return ++n;
+}
+
+internal void test_once(void) {
+    u32 fixed[MaxConst(2, 3)] = { 0 };
+    Check(ArrayCount(fixed) == 3);
+    Check(Min(next_number(), 5u) == 1 && next_number() == 2);
+    Check(Clamp(1u, next_number(), 9u) == 3 && next_number() == 4);
+    Check(Max(Min(3, 4), Min(1, 2)) == 3 && Min((u64)7, 8u) == 7);
+}
+
 internal void test_bytes(void) {
     Arena *a = ArenaAlloc(MB(1));
     u8 id[4] = { 0xde, 0xad, 0x00, 0x0f };
@@ -333,6 +346,7 @@ int main(void) {
     Check(crashes(load_past_end));
     Check(crashes(put_past_end));
     Check(crashes(run_past_end));
+    test_once();
     test_bytes();
     test_arena();
     test_slice();

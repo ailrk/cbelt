@@ -13,10 +13,21 @@
 #define internal static
 #define global   static
 
+/* Each argument is evaluated once, so Min(n, ReadSome(c)) reads once. For what
+ * must be a constant (an array's size) there is MinConst */
+#define Min(a, b)              CbeltPick(<, a, b, __COUNTER__)
+#define Max(a, b)              CbeltPick(>, a, b, __COUNTER__)
+#define Clamp(lo, x, hi)       Min(Max(lo, x), hi)
+#define MinConst(a, b)         ((a) < (b) ? (a) : (b))
+#define MaxConst(a, b)         ((a) > (b) ? (a) : (b))
+#define CbeltPick(is, a, b, n) CbeltPick2(is, a, b, n)
+#define CbeltPick2(is, a, b, n)                                                                                        \
+    __extension__({                                                                                                    \
+        __auto_type cbelt_a##n = (a);                                                                                  \
+        __auto_type cbelt_b##n = (b);                                                                                  \
+        cbelt_a##n is cbelt_b##n ? cbelt_a##n : cbelt_b##n;                                                            \
+    })
 #define ArrayCount(a)     (sizeof(a) / sizeof((a)[0]))
-#define Min(a, b)         ((a) < (b) ? (a) : (b))
-#define Max(a, b)         ((a) > (b) ? (a) : (b))
-#define Clamp(lo, x, hi)  (Min(Max((lo), (x)), (hi)))
 #define AlignUpPow2(x, p) (((x) + ((p) - 1)) & ~((usize)(p) - 1))
 #define IsPow2(x)         ((x) != 0 && ((x) & ((x) - 1)) == 0)
 

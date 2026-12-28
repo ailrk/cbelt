@@ -30,3 +30,5 @@ load_past_end : unit -> unit
 put_past_end : unit -> unit
 run_past_end : unit -> unit
 room_too_small : unit -> unit
+next_number : unit -> u32
+test_once : unit -> unit
