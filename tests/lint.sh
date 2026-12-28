@@ -1,0 +1,24 @@
+#!/usr/bin/env bash
+# the linter on files with known mistakes: every one found, and nothing else
+# usage: tests/lint.sh PATH/TO/cbelt
+set -u
+cd "$(dirname "$0")/lint" || exit 2
+cbelt=$1 fail=0
+args="-std=c11 -I../../include"
+
+# "expect: RULE..." is about its own line, "next line, expect:" about the one below
+want=$(awk 'NR > 1 && match($0, /expect: /) {
+    at = NR + ($0 ~ /next line, expect:/)
+    n = split(substr($0, RSTART + 8), r, " ")
+    for (i = 1; i <= n; i++) print at, r[i]
+}' bad.c)
+got=$("$cbelt" lint bad.c -- $args | grep -E '^bad\.c:' | sed -E 's/^bad\.c:([0-9]+):.*\[([a-z-]+)\]$/\1 \2/')
+if ! diff <(sort -n <<<"$want") <(sort -n <<<"$got"); then echo "bad.c: < wanted, > got"; fail=1; fi
+"$cbelt" lint bad.c -- $args >/dev/null; [ $? = 1 ] || { echo "bad.c: exit code"; fail=1; }
+
+"$cbelt" lint good.c -- $args || { echo "good.c: something found"; fail=1; }
+"$cbelt" lint not_opted.c -- $args 2>&1 | grep -q 'not looked at' || { echo "not_opted.c: not said"; fail=1; }
+"$cbelt" lint missing.c -- $args >/dev/null 2>&1; [ $? = 2 ] || { echo "missing.c: exit code"; fail=1; }
+"$cbelt" lint good.c -- $args -DCBELT_UNSAFE >/dev/null 2>&1; [ $? = 2 ] || { echo "-DCBELT_UNSAFE: let pass"; fail=1; }
+[ $fail = 0 ] && echo "lint: $(wc -l <<<"$want") mistakes found, nothing else"
+exit $fail

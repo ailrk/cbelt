@@ -1,0 +1,127 @@
+/* Each line with a mistake says which: `expect: RULE`. Nothing else may be reported. */
+#include "other.h"
+#include <cbelt.h>
+#include <cbelt_short.h>
+#include <setjmp.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+CBELT_SLICE(U32Slice, u32);
+typedef struct { u8 b[32]; } Hash;
+
+//@ val takes_hash : Hash commit -> u32 ptr -> unit
+void takes_hash(Hash h, u32 *p);
+// next line, expect: signature
+//@ val wrong_count : u32 -> unit
+void wrong_count(u32 a, u32 b);
+// next line, expect: signature
+//@ val wrong_type : u32 -> u64
+u32 wrong_type(u32 a);
+// next line, expect: signature
+//@ val wrong_const : char ptr -> unit
+void wrong_const(char const *s);
+// next line, expect: signature
+//@ val wrong_syntax : u32 ->
+void wrong_syntax(u32 a);
+// next line, expect: signature
+//@ val nobody : u32 -> unit
+// next line, expect: signature
+//@     where 1 = 1
+//@ val twice : u32 'a -> unit
+void twice(u32 a);
+// next line, expect: signature
+//@ val twice : u32 'b -> unit
+void twice(u32 a);
+//@ val over_lines : u32
+//@     -> u64 const ptr
+//@     -> ('a ptr -> unit)
+//@     -> 'a ptr -> unit where 'a != scratch
+void over_lines(u32 a, u64 const *b, void (*f)(void *), void *c);
+void unsigned_fn(u32 a);
+
+//@ val indexing : Arena 'r ptr -> u32 ptr -> U32Slice 'r -> usize -> u32
+u32 indexing(Arena *arena, u32 *p, U32Slice s, usize i) {
+    u32 fixed[4] = { 0 };
+    u32 x = p[i];              // expect: bare-index
+    x += s.v[i];
+    x += fixed[i];
+    x += (u32) "abc"[i];
+    x += i[p];                 // expect: bare-index
+    u32 *q = s.v;
+    x += q[i];                 // expect: bare-index
+    x += *(p + i);             // expect: pointer-arithmetic
+    p++;                       // expect: pointer-arithmetic
+    p += 2;                    // expect: pointer-arithmetic
+    x += (u32)(p - q);
+    String8 str = Str8Lit("abc");
+    x += str.str[i];
+    U32Slice made = U32SliceMake(arena, 4);
+    x += U32SliceSub(made, 1, 2).v[i];
+    u32 *arr = PushArray(arena, u32, x);
+    x += PushArray(arena, u32, p[i])[0]; // expect: bare-index bare-index
+    return x + arr[0];         // expect: bare-index
+}
+
+//@ val calls : Arena 'r ptr -> unit
+void calls(Arena *arena) {
+    void *m = malloc(4);       // expect: banned-call
+    void (*f)(void *) = free;  // expect: banned-call
+    f(m);
+    MemZero(m, 4);             // expect: banned-call
+    unsigned_fn(1);            // expect: no-signature
+    puts("x");                 // expect: no-signature
+    other_raw(0);              // expect: no-signature
+    ArenaPush(arena, 4);       // expect: no-signature
+    twice(1);
+    u32 *p = m;                // expect: pointer-cast
+    p = (u32 *)m;              // expect: pointer-cast
+    p = (u32 *)(usize)4;       // expect: pointer-cast
+    p = 0;
+    p = null;
+    p = (u32 *)0;
+    u32 const *c = p;
+    p = (u32 *)c;              // expect: pointer-cast
+    m = p;
+    goto end;                  // expect: goto
+end:
+    return;
+}
+
+//@ val forging : U32Slice 'r ptr -> u32 ptr -> usize ptr ptr -> unit
+void forging(U32Slice *s, u32 *p, usize **out) {
+    U32Slice zero = { 0 };
+    U32Slice a = { .count = 9, .v = p }; // expect: forged-slice
+    U32Slice b = { 9, p };     // expect: forged-slice
+    s->count = 9;              // expect: forged-slice
+    s->count++;                // expect: forged-slice
+    s->v = p;                  // expect: forged-slice
+    *out = &s->count;          // expect: forged-slice
+    *s = zero;
+    String8 str = Str8(p, 4);  // expect: forged-slice
+    union { u32 a; f32 b; } u; // expect: union
+    u.a = 1;
+    Unused(a); Unused(b); Unused(str); Unused(u);
+}
+
+#define DEREF(p) ((p)[1])
+#define CBELT_UNSAFE "for a while"
+//@ val in_unsafe : u32 ptr -> u32
+u32 in_unsafe(u32 *p) {
+    return p[1] + DEREF(p);
+}
+#undef CBELT_UNSAFE
+#if 0
+#define CBELT_UNSAFE "never read"
+#endif
+/* #define CBELT_UNSAFE "in a comment" */
+
+//@ val after_unsafe : u32 ptr -> u32
+u32 after_unsafe(u32 *p) {
+    u32 x = DEREF(p);          // expect: bare-index
+#define CBELT_UNSAFE "inside a function"
+    x += p[2];
+#undef CBELT_UNSAFE
+    return x + p[3] + in_unsafe(p); // expect: bare-index
+}
+#define CBELT_UNSAFE // expect: unsafe-reason

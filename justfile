@@ -1,0 +1,41 @@
+cc      := env_var_or_default("CC", "clang")
+warn    := "-std=c11 -Wall -Wextra -Wshadow -Iinclude"
+# s.v[i] past s.count traps
+bounds  := "-fsanitize=bounds -fsanitize-trap=bounds"
+checked := "-g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined -fno-omit-frame-pointer"
+
+tool    := "tool/sig.c tool/lint.c"
+tool_bin := "dist/cbelt"
+sources := "include/*.h src/*.c tool/*.c tool/*.h tests/*.c"
+
+# list recipes
+default:
+    @just --list
+
+# the library and the tool: dist/libcbelt.a, dist/cbelt
+build:
+    mkdir -p dist
+    {{cc}} {{warn}} {{bounds}} -O2 -g -c src/cbelt.c -o dist/cbelt.o
+    ar rcs dist/libcbelt.a dist/cbelt.o
+    {{cc}} {{warn}} {{bounds}} -O2 -g {{tool}} dist/libcbelt.a -lclang -o dist/cbelt
+
+# every test, optimized with bounds checks, then with the sanitizers
+test:
+    mkdir -p dist
+    {{cc}} {{warn}} {{bounds}} -O2 -g src/cbelt.c tests/unit.c -o dist/unit
+    dist/unit
+    {{cc}} {{warn}} {{checked}} src/cbelt.c tests/unit.c -o dist/unit-checked
+    dist/unit-checked
+    {{cc}} {{warn}} {{checked}} src/cbelt.c {{tool}} -lclang -o dist/cbelt-checked
+    ASAN_OPTIONS=detect_leaks=0 bash tests/lint.sh "$PWD/dist/cbelt-checked"
+    ASAN_OPTIONS=detect_leaks=0 just tool_bin=dist/cbelt-checked lint
+
+# cbelt's own code, by its own rules
+lint:
+    {{tool_bin}} lint src/cbelt.c {{tool}} tests/unit.c -- -std=c11 -Iinclude -Itool
+
+fmt:
+    clang-format -i {{sources}}
+
+fmt-check:
+    clang-format --dry-run -Werror {{sources}}

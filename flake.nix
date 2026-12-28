@@ -1,0 +1,47 @@
+{
+  description = "cbelt: a base library and tools for a safer dialect of plain C";
+
+  inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+
+  outputs = { self, nixpkgs }:
+    let
+      name = "cbelt";
+      # the version, in one place: VERSION
+      version = nixpkgs.lib.removeSuffix "\n" (builtins.readFile ./VERSION);
+      systems = [ "x86_64-linux" "aarch64-linux" ];
+      forAll = f: nixpkgs.lib.genAttrs systems (system: f nixpkgs.legacyPackages.${system});
+    in
+    {
+      packages = forAll (pkgs: {
+        default = pkgs.clangStdenv.mkDerivation {
+          pname = name;
+          inherit version;
+          src = pkgs.lib.cleanSource ./.;
+          nativeBuildInputs = [ pkgs.just pkgs.makeWrapper ];
+          buildInputs = [ pkgs.llvmPackages.libclang ];
+          buildPhase = ''
+            runHook preBuild
+            just cc=$CC build
+            runHook postBuild
+          '';
+          doCheck = true;
+          checkPhase = "just cc=$CC test";
+          installPhase = ''
+            install -Dm644 -t $out/include include/*.h
+            install -Dm644 -t $out/lib dist/libcbelt.a
+            install -Dm755 -t $out/bin dist/cbelt
+            # it asks clang where the system's headers are
+            wrapProgram $out/bin/cbelt --set-default CBELT_CLANG ${pkgs.clang}/bin/clang
+          '';
+          meta.mainProgram = name;
+        };
+      });
+
+      devShells = forAll (pkgs: {
+        default = pkgs.mkShell.override { stdenv = pkgs.clangStdenv; } {
+          buildInputs = [ pkgs.llvmPackages.libclang ];
+          packages = [ pkgs.just pkgs.clang-tools pkgs.gdb ];
+        };
+      });
+    };
+}

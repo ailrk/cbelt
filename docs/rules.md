@@ -1,0 +1,86 @@
+# The rules of cbelt C
+
+Status: a draft. `cbelt lint` checks most of them; what it can't see is at the
+end. The language stays plain C: these rules only take things away.
+
+    cbelt lint src/*.c -- -std=c11 -Isrc      # after --: the compiler's arguments
+
+## Which files
+
+A `.c` or `.h` file is held to the rules if it includes `<cbelt.h>` itself.
+Getting it through another header doesn't count.
+
+    #define CBELT_UNSAFE "why this is fine"
+    ...
+    #undef CBELT_UNSAFE
+
+lets what stands between break the rules. Without the `#undef` it lasts to the
+end of that file, never into the file that included it.
+
+Unsafe lets a function's body pass, not its signature: safe code calls only
+functions that have one, so an unsafe function still says what it promises.
+
+## Signatures
+
+    //@ val Repo_ReadCommit : Arena 'r ptr -> Repo ptr -> Hash commit -> Commit 'r
+    Commit Repo_ReadCommit(Arena *arena, Repo *r, Hash id);
+
+It may stand anywhere in a file that includes `<cbelt.h>`, so a function of
+another library can be given one, too. A line of `//@` that doesn't begin with
+`val` or `type` goes on with the one above.
+
+| Written | In C |
+|---|---|
+| `T ptr`, `T const ptr` | `T *`, `T const *` |
+| `'a ptr` | `void *` |
+| `unit` | `void`, or no parameters |
+| `(A -> B)` | a pointer to a function |
+| `A -> ... -> B` | variadic |
+| `Hash commit`, `Commit 'r`, `T ptr option`, `where ...` | nothing: these are for the checker |
+
+With what is for the checker taken off, it must be exactly the function's C
+type, or lint says so. **What brands, regions, `option` and `where` mean is not
+checked yet.**
+
+## What safe code does not do
+
+| Not | But |
+|---|---|
+| `malloc`, `calloc`, `realloc`, `free`, `alloca` | arenas, `ScratchGet` |
+| `p[i]`, `*(p + i)`, `p++` on a bare pointer | `s.v[i]` on a slice, `s.str[i]` on a `String8` |
+| setting `v` and `count`, or `str` and `size`, by hand | `NameMake`, `NameSub`, `Str8Prefix` and the like |
+| `Str8(p, n)`, `Str8Range` | `Str8Lit`, `Str8F`, `Str8Copy`, slicing |
+| casts between pointer types, or of a number to a pointer | a function of the library |
+| `union` | a struct with a tag, for now |
+| `memcpy`, `strcpy`, `sprintf` and their like | `Str8Copy`, `Str8F` |
+| `goto`, `setjmp`, `longjmp` | `return`, a helper function |
+
+Indexing an array whose size is in its type (`u32 a[16]`) is fine.
+
+Every `ScratchGet` and `ArenaTempBegin` is ended once on each way out of its
+function, and nothing pushed on it is used after. An arena results are
+returned on is passed to `ScratchGet` as a conflict.
+
+## Open questions
+
+- Casts of `void *ctx` in thread functions: unsafe until the checker knows
+  polymorphic signatures?
+- `ArenaPushNoZero` and the like give memory with old contents. Is that safe?
+- Most of libc has no signature, so safe code can't print yet: signatures for it,
+  or wrappers in the library?
+
+## What is enforced today
+
+| Mistake | Caught by |
+|---|---|
+| the table above, missing or wrong signatures | `cbelt lint` |
+| `s.v[i]` past `count` | `-fsanitize=bounds`, in any build |
+| an array's size that wraps, an arena that is full | the library, always |
+| no scratch arena free of the conflicts | the library, always |
+| running from one arena object into the next | AddressSanitizer, up to a gap of 16 bytes |
+| using scratch after its release, until it is pushed on again | AddressSanitizer |
+| `u32 *p = s.v; p[i]` past `count`, inside the arena | nothing in a normal build |
+| two slices of one array overlapping, data races, leaks onto a long-lived arena | nothing |
+| a scratch scope not ended, or used after, in a build without ASan | nothing |
+| a call through a function pointer, to a function without a signature | nothing |
+| local variables read before they are set | the compiler's warnings, some of them |

@@ -1,0 +1,212 @@
+#include "cbelt.h"
+#include "cbelt_short.h"
+
+#define CBELT_UNSAFE "tests: break the rules on purpose, to see them caught"
+
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/resource.h>
+#include <sys/wait.h>
+#include <unistd.h>
+
+global u32 g_run, g_failed;
+#define Check(c)                                                                                                       \
+    do {                                                                                                               \
+        g_run++;                                                                                                       \
+        if (!(c)) {                                                                                                    \
+            g_failed++;                                                                                                \
+            printf("%s:%d: %s\n", __FILE__, __LINE__, #c);                                                             \
+        }                                                                                                              \
+    } while (0)
+
+CBELT_SLICE(U32Slice, u32);
+
+global volatile u64 g_sink;
+
+/* fn in a process of its own: did it end badly? */
+internal b32 crashes(void (*fn)(void)) {
+    fflush(stdout);
+    pid_t pid = fork();
+    if (pid == 0) {
+        setrlimit(RLIMIT_CORE, &(struct rlimit){ 0 }); /* it is meant to crash */
+        if (!freopen("/dev/null", "w", stderr))
+            _exit(0);
+        fn();
+        _exit(0);
+    }
+    int status = 0;
+    if (pid < 0 || waitpid(pid, &status, 0) != pid)
+        return b_false;
+    return !(WIFEXITED(status) && WEXITSTATUS(status) == 0);
+}
+
+/* read where the compiler can't see the index */
+__attribute__((noinline)) internal u32 slice_at(U32Slice s, usize i) {
+    return s.v[i];
+}
+__attribute__((noinline)) internal u8 str_at(String8 s, usize i) {
+    return s.str[i];
+}
+
+internal void in_range(void) {
+    Arena *a = ArenaAlloc(MB(1));
+    g_sink = slice_at(U32SliceMake(a, 4), 3) + str_at(Str8Lit("abc"), 2);
+}
+internal void slice_past_end(void) {
+    g_sink = slice_at(U32SliceMake(ArenaAlloc(MB(1)), 4), 7);
+}
+internal void string_past_end(void) {
+    g_sink = str_at(Str8Prefix(Str8Lit("abcdef"), 3), 4);
+}
+internal void count_wraps(void) {
+    g_sink = (u64)PushArrayNoZero(ArenaAlloc(MB(1)), u64, ((usize)1 << 61) + 1);
+}
+internal void size_wraps(void) {
+    Arena *a = ArenaAlloc(MB(1));
+    ArenaPush(a, 64);
+    g_sink = (u64)ArenaPush(a, ~(usize)0 - 32);
+}
+internal void arena_full(void) {
+    ArenaPush(ArenaAlloc(KB(4)), KB(4) + 1);
+}
+internal void scratch_conflicts(void) {
+    Arena *both[2] = { ScratchGet(0, 0).arena, 0 };
+    both[1] = ScratchGet(both, 1).arena;
+    ScratchGet(both, 2);
+}
+#if defined(__SANITIZE_ADDRESS__)
+#define ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define ASAN 1
+#endif
+#endif
+#ifdef ASAN
+internal void bare_pointer_into_next(void) {
+    Arena *a = ArenaAlloc(MB(1));
+    u32 *p = PushArray(a, u32, 4);
+    PushArray(a, u32, 4);
+    u32 volatile i = 4;
+    g_sink = p[i];
+}
+internal void after_release(void) {
+    ArenaTemp t = ScratchGet(0, 0);
+    u32 *p = PushArray(t.arena, u32, 4);
+    ScratchRelease(t);
+    g_sink = *(u32 volatile *)p;
+}
+internal void after_big_release(void) {
+    ArenaTemp t = ScratchGet(0, 0);
+    u8 *p = PushArray(t.arena, u8, MB(16));
+    ScratchRelease(t);
+    g_sink = *(u8 volatile *)(p + MB(9));
+}
+#endif
+
+internal void test_arena(void) {
+    Arena *a = ArenaAlloc(MB(64));
+    u64 *x = PushArray(a, u64, 100);
+    b32 zero = b_true;
+    for (u32 i = 0; i < 100; i++)
+        zero &= x[i] == 0;
+    Check(zero);
+    Check((usize)ArenaPushAligned(a, 1, 64) % 64 == 0);
+
+    ArenaTemp t = ArenaTempBegin(a);
+    u8 *big = PushArrayNoZero(a, u8, MB(16));
+    MemSet(big, 0xff, MB(16));
+    ArenaTempEnd(t);
+    Check(ArenaPos(a) == t.pos);
+    big = PushArray(a, u8, MB(16)); /* zeroed though it was used and given back */
+    Check(big[0] == 0 && big[MB(8)] == 0 && big[MB(16) - 1] == 0);
+
+    ArenaClear(a);
+    u32 *p0 = ArenaPushPacked(a, sizeof(u32) * 3, _Alignof(u32));
+    u32 *p1 = ArenaPushPacked(a, sizeof(u32) * 5, _Alignof(u32));
+    Check(p1 == p0 + 3);
+    for (u32 i = 0; i < 8; i++)
+        p0[i] = i;
+    Check(p1[4] == 7);
+    ArenaRelease(a);
+
+    ArenaTemp s = ScratchGet(0, 0);
+    ArenaTemp u = ScratchGet(&s.arena, 1);
+    Check(s.arena != u.arena);
+    ScratchRelease(u);
+    ScratchRelease(s);
+    ScratchThreadFree();
+
+    Arena *full = ArenaAlloc(KB(4)); /* the last byte can be used */
+    u8 *all = ArenaPushPacked(full, KB(4), 1);
+    all[KB(4) - 1] = 1;
+    Check(ArenaPos(full) == KB(4));
+    ArenaRelease(full);
+}
+
+internal void test_slice(void) {
+    Arena *a = ArenaAlloc(MB(1));
+    U32Slice s = U32SliceMake(a, 5);
+    for (usize i = 0; i < s.count; i++)
+        s.v[i] = (u32)i;
+    U32Slice m = U32SliceSub(s, 1, 3);
+    Check(m.count == 2 && m.v[0] == 1 && m.v[1] == 2);
+    Check(U32SliceSub(s, 3, 99).count == 2);
+    Check(U32SliceSub(s, 4, 2).count == 0);
+    Check(U32SliceSub((U32Slice){ 0 }, 0, 9).count == 0);
+    ArenaRelease(a);
+}
+
+internal void test_string(void) {
+    Arena *a = ArenaAlloc(MB(1));
+    String8 s = Str8Lit("  one two  ");
+    Check(Str8Match(Str8Trim(s), Str8Lit("one two")));
+    Check(Str8Match(Str8Substr(s, 2, 5), Str8Lit("one")));
+    Check(Str8Substr(s, 99, 100).size == 0 && Str8Skip(s, 99).size == 0);
+    Check(Str8FindSubstr(s, Str8Lit("two")) == 6);
+    Check(Str8FindSubstr(s, Str8Lit("three")) == STR8_NOT_FOUND);
+    Check(Str8FindByte(Str8(0, 0), 'x') == STR8_NOT_FOUND);
+    String8 rest = Str8Lit("a,b");
+    Check(Str8Match(Str8Eat(&rest, ','), Str8Lit("a")) && Str8Match(Str8Eat(&rest, ','), Str8Lit("b")) && !rest.size);
+    Check(Str8Cmp(Str8Lit("a"), Str8Lit("ab")) < 0 && Str8Cmp(Str8Lit("b"), Str8Lit("ab")) > 0);
+
+    String8List l = { 0 };
+    Str8ListPush(a, &l, Str8Lit("x"));
+    Str8ListPush(a, &l, Str8(0, 0));
+    Str8ListPushF(a, &l, "%d", 42);
+    l.total_size = 0; /* a list that lies about itself is still joined right */
+    Check(Str8Match(Str8ListJoin(a, &l, Str8Lit("--")), Str8Lit("x----42")));
+    String8List none = { 0 };
+    Check(Str8ListJoin(a, &none, Str8Lit(",")).size == 0);
+
+    Check(Str8Match(Str8F(a, "%s-%03d", "n", 7), Str8Lit("n-007")));
+    Check(strcmp(Str8CStr(a, Str8Prefix(Str8Lit("hello"), 4)), "hell") == 0);
+    Check(Str8Match(Str8PathJoin(a, Str8Lit("a/"), Str8Lit("b")), Str8Lit("a/b")));
+    Check(Str8Match(Str8PathDir(Str8Lit("a/b/c")), Str8Lit("a/b")));
+    Check(Str8Match(Str8PathBase(Str8Lit("a/b/c")), Str8Lit("c")));
+    Check(Str8ToU64(Str8Lit("ff"), 16) == 255 && Str8ToI64(Str8Lit("-12x")) == -12);
+    Check(Str8ToI64(Str8Lit("-9223372036854775808")) == INT64_MIN);
+    Check(Str8IsHex(Str8Lit("0af")) && !Str8IsHex(Str8Lit("0AF")) && !Str8IsHex(Str8(0, 0)));
+    ArenaRelease(a);
+}
+
+int main(void) {
+    test_arena();
+    test_slice();
+    test_string();
+
+    Check(!crashes(in_range));
+    Check(crashes(slice_past_end));
+    Check(crashes(string_past_end));
+    Check(crashes(count_wraps));
+    Check(crashes(size_wraps));
+    Check(crashes(arena_full));
+    Check(crashes(scratch_conflicts));
+#ifdef ASAN
+    Check(crashes(bare_pointer_into_next));
+    Check(crashes(after_release));
+    Check(crashes(after_big_release));
+#endif
+    printf("%u checks, %u failed\n", g_run, g_failed);
+    return g_failed != 0;
+}
