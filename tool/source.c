@@ -312,6 +312,24 @@ internal b32 same_as_parameter(CXType named, CXType c) {
     return same_type(named, c);
 }
 
+/* `T ptr` may be said of a void *: it is more than C knows, and brand.c holds
+ * the callers to it. T must be something there is */
+internal b32 tells_void(Lint *l, SigType *t, CXType pointee) {
+    b32 is_const = b_false;
+    for (; t->kind == SigType_Const || t->kind == SigType_Arg; t = t->inner)
+        is_const |= t->kind == SigType_Const;
+    if (pointee.kind != CXType_Void || is_const != (clang_isConstQualifiedType(pointee) != 0))
+        return b_false;
+    if (t->kind != SigType_Name)
+        return b_false;
+    b32 known = b_false;
+    for (NamedType *n = l->types; n; n = n->next)
+        known |= Str8Match(n->name, t->name);
+    for (SigNode *n = l->sigs; n; n = n->next)
+        known |= n->sig.kind == Sig_Type && Str8Match(n->sig.name, t->name);
+    return known;
+}
+
 internal b32 names_type(Lint *l, String8 name, CXType c) {
     if (Str8Match(name, Str8Lit("unit")) || Str8Match(name, Str8Lit("never")))
         return c.kind == CXType_Void;
@@ -344,7 +362,10 @@ b32 matches(Lint *l, SigType *t, CXType c, b32 top) {
         /* a field that is an array: what it is where it is used */
         if (c.kind == CXType_ConstantArray)
             return matches(l, t->inner, clang_getArrayElementType(c), b_false);
-        return c.kind == CXType_Pointer && matches(l, t->inner, clang_getPointeeType(c), b_false);
+        if (c.kind != CXType_Pointer)
+            return b_false;
+        return tells_void(l, t->inner, clang_getPointeeType(c)) ||
+               matches(l, t->inner, clang_getPointeeType(c), b_false);
     case SigType_Fn: {
         if (c.kind == CXType_Pointer)
             c = clang_getCanonicalType(clang_getPointeeType(c));

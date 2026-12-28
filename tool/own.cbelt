@@ -47,8 +47,9 @@ dies : OriginSet ptr -> OriginSet ptr -> b32
 end_scope : Walk 'r ptr -> Owner ptr -> unit
 look_at_view : Walk 'r ptr -> CXCursor -> unit
 is_apart : Walk 'r ptr -> Origin ptr -> Origin ptr -> b32
-look_at_arena : Walk 'r ptr -> CXCursor -> unit
 look_at_order : Walk 'r ptr -> CXCursor -> Owner ptr -> unit
 give_to_call : Walk 'r ptr -> CXCursor -> CXCursor -> String8 'a -> unit
 take_views : Walk 'r ptr -> Arena 'r ptr -> unit
 value_in_variable : Walk 'r ptr -> CXCursor -> CXCursor
+look_at_use : Walk 'r ptr -> ArenaUse ptr -> Owner ptr -> Origin ptr -> unit
+look_at_arenas : Walk 'r ptr -> CXCursor -> unit

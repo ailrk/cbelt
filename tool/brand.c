@@ -84,6 +84,8 @@ internal Ty *new_type(Checker *ck, TyKind kind) {
 }
 
 internal Ty *pointer_to(Checker *ck, Ty *inner, b32 read_only) {
+    if (inner->kind == Ty_Function)
+        return inner; /* f and &f are one */
     Ty *t = new_type(ck, Ty_Ptr);
     t->inner = inner;
     t->region = Region_New(ck->l->arena);
@@ -131,7 +133,12 @@ internal Binding *binding_of(Checker *ck, Bindings *in, String8 name) {
     b->name = name;
     b->brand = Solve_NewBrand(&ck->solver, in->fixed ? Brand_Fixed : Brand_Open, name);
     b->brand->strict = !in->fixed;
-    b->type = in->fixed ? &g_plain : new_type(ck, Ty_Open);
+    b->type = new_type(ck, in->fixed ? Ty_Abstract : Ty_Open);
+    if (in->fixed) {
+        b->type->name = name;
+        String8 said = Str8F(ck->l->arena, "an arena in %.*s", Str8Expand(name));
+        b->type->region = Region_Of(ck->l->arena, new_origin(ck, Origin_Param, said));
+    }
     b->region = new_region(ck, in, name);
     b->next = in->first;
     in->first = b;
@@ -197,10 +204,25 @@ internal Ty *type_from_c(Checker *ck, CXType c, Bindings *in) {
 internal b32 is_c_number(Checker *ck, String8 name) {
     if (Kind_FindType(ck->l, name))
         return b_false;
+    if (Str8Match(name, Str8Lit("char")) || Str8Match(name, Str8Lit("int")))
+        return b_true;
     for (NamedType *t = ck->l->types; t; t = t->next)
         if (Str8Match(t->name, name))
             return is_int(clang_getCanonicalType(t->type));
     return b_false;
+}
+
+/* DIR and struct __dirstream are one struct: the name its values have here */
+internal String8 one_name(Checker *ck, String8 name) {
+    if (Kind_FindType(ck->l, name))
+        return name;
+    for (NamedType *t = ck->l->types; t; t = t->next) {
+        b32 is_it = Str8Match(t->name, name) && clang_getCanonicalType(t->type).kind == CXType_Record;
+        String8 one = is_it ? Kind_NameOf(ck->l, t->type) : (String8){ 0 };
+        if (one.size)
+            return one;
+    }
+    return name;
 }
 
 internal Bound *bound_before(Checker *ck, Bound *rest, Brand *brand, String8 group) {
@@ -232,6 +254,20 @@ internal Region *region_from_arg(Checker *ck, String8 name, Bindings *in) {
     return binding_of(ck, in, name)->region;
 }
 
+internal Ty *type_from_sig(Checker *ck, SigType *t, Bindings *in);
+
+/* a list needs its own: a type may be shared, as an 'a is */
+internal Ty *param_of_function(Checker *ck, SigType *t, Bindings *in) {
+    /* where its pointers point is for who calls it to say */
+    UnsaidRegion unsaid = in->unsaid;
+    in->unsaid = Unsaid_Open;
+    Ty *shared = type_from_sig(ck, t, in);
+    in->unsaid = unsaid;
+    Ty *p = new_type(ck, Ty_Open);
+    p->inner = shared;
+    return p;
+}
+
 internal Ty *type_from_sig(Checker *ck, SigType *t, Bindings *in) {
     switch (t->kind) {
     case SigType_Const:
@@ -244,8 +280,16 @@ internal Ty *type_from_sig(Checker *ck, SigType *t, Bindings *in) {
     }
     case SigType_Var:
         return binding_of(ck, in, t->name)->type;
-    case SigType_Fn:
-        return &g_plain;
+    case SigType_Fn: {
+        Ty *f = new_type(ck, Ty_Function);
+        Ty **last = &f->params;
+        for (SigType *p = t->params; p; p = p->next) {
+            *last = param_of_function(ck, p, in);
+            last = &(*last)->next;
+        }
+        f->result = type_from_sig(ck, t->inner, in);
+        return f;
+    }
     case SigType_Name:
     case SigType_Arg:
         break;
@@ -262,6 +306,7 @@ internal Ty *type_from_sig(Checker *ck, SigType *t, Bindings *in) {
     String8 name = head->name;
     if (Str8HasPrefix(name, Str8Lit("struct ")))
         name = Str8Skip(name, 7);
+    name = one_name(ck, name);
     Ty *whole = type_of_name(ck, name, 0); /* its regions and brands follow */
     Ty *type = whole->kind == Ty_Number ? whole->number->is : whole;
     if (is_c_number(ck, name))
@@ -353,17 +398,11 @@ internal Ty *variable_type(Checker *ck, CXCursor decl) {
     return v->type;
 }
 
-/* a field of `base`: as written, the struct's 'a being base's brands */
-internal Ty *field_type(Checker *ck, Ty *base, CXCursor field) {
-    base = Solve_Known(base);
-    if (base->kind == Ty_Ptr)
-        base = Solve_Known(base->inner);
-    CXCursor record = clang_getCursorSemanticParent(field);
-    String8 owner = base->kind == Ty_Named ? base->name : Kind_NameOf(ck->l, clang_getCursorType(record));
-
+/* a struct's 'a: what they are in `base` */
+internal Bindings bindings_of(Checker *ck, Ty *base) {
     Bindings in = { 0 };
-    SigNode *type = Kind_FindType(ck->l, owner);
-    BrandList *b = base->kind == Ty_Named ? base->brands : 0;
+    SigNode *type = Kind_FindType(ck->l, base->name);
+    BrandList *b = base->brands;
     for (SigParam *p = type ? type->sig.params : 0; p && b; p = p->next, b = b->next) {
         Binding *is = binding_of(ck, &in, p->name);
         if (b->region)
@@ -371,6 +410,21 @@ internal Ty *field_type(Checker *ck, Ty *base, CXCursor field) {
         else
             is->brand = b->brand;
     }
+    return in;
+}
+
+/* a field of `base`: as written, the struct's 'a being base's brands */
+internal Ty *field_type(Checker *ck, Ty *base, CXCursor field) {
+    base = Solve_Known(base);
+    if (base->kind == Ty_Ptr)
+        base = Solve_Known(base->inner);
+    CXCursor record = clang_getCursorSemanticParent(field);
+    b32 is_named = base->kind == Ty_Named;
+    String8 owner = is_named ? base->name : Kind_NameOf(ck->l, clang_getCursorType(record));
+    SigNode *type = Kind_FindType(ck->l, owner);
+    Bindings in = { 0 };
+    if (is_named)
+        in = bindings_of(ck, base);
 
     SigNode *written = Kind_FindField(ck->l, owner, cx_string(ck->l->arena, clang_getCursorSpelling(field)));
     if (written)
@@ -475,33 +529,161 @@ internal void keep_bounds(Checker *ck, Bindings *in, Ty *want, CXCursor at, Stri
     }
 }
 
-/* an arena handed to a call: something is made there while other scopes may be open (own.c) */
-internal void note_arena(Checker *ck, Ty *have, Ty *want, CXCursor arg) {
-    have = Solve_Known(have);
-    Ty *in_have = have->kind == Ty_Ptr ? Solve_Known(have->inner) : have;
-    Ty *in_want = want->kind == Ty_Ptr ? Solve_Known(want->inner) : want;
-    b32 makes = in_want->kind == Ty_Named && in_want->brands && in_want->brands->makes;
-    if (!makes || in_have->kind != Ty_Named || !in_have->brands || !is_looked_at(ck, arg))
-        return;
-    ArenaUse *use = PushStruct(ck->l->arena, ArenaUse);
-    use->arg = arg;
-    use->region = in_have->brands->region;
-    use->next = ck->uses;
-    ck->uses = use;
+/* ---- what a call can make things in ----
+ * A function makes things in the arenas it is handed, and in no others: static
+ * ones and scratch of its own aside. So what it does to the arenas of who
+ * calls it can be seen by its arguments, however deep the arena is in them. */
+
+typedef struct RegionList RegionList;
+struct RegionList {
+    RegionList *next;
+    Region *region;
+    b32 inside; /* in a struct, or in an 'a */
+};
+
+typedef struct NameList NameList;
+struct NameList {
+    NameList *next;
+    String8 name;
+};
+
+internal void add_arena(Checker *ck, RegionList **list, Region *region, b32 inside) {
+    RegionList *r = PushStruct(ck->l->arena, RegionList);
+    r->region = region;
+    r->inside = inside;
+    r->next = *list;
+    *list = r;
 }
 
-/* where 's != 'c, 's = scratch, 'r != scratch */
-internal void keep_where(Checker *ck, SigNode *sig, Bindings *in, CXCursor call, String8 name) {
+/* above: the structs this one is in, so that a list of itself comes to an end */
+internal void arenas_in(Checker *ck, Ty *t, NameList *above, RegionList **list) {
+    t = Solve_Known(t);
+    if (t->kind == Ty_Ptr) {
+        arenas_in(ck, t->inner, above, list);
+        return;
+    }
+    if (t->kind == Ty_Abstract) {
+        add_arena(ck, list, t->region, b_true);
+        return;
+    }
+    if (t->kind != Ty_Named)
+        return;
+    for (BrandList *b = t->brands; b; b = b->next) {
+        if (!b->makes)
+            continue;
+        add_arena(ck, list, b->region, above != 0);
+        return;
+    }
+    for (NameList *n = above; n; n = n->next)
+        if (Str8Match(n->name, t->name))
+            return;
+    NameList here = { .next = above, .name = t->name };
+    for (SigNode *n = ck->l->sigs; n; n = n->next) {
+        if (n->sig.kind != Sig_Field || n->sig.error.size || !Str8Match(n->sig.owner, t->name))
+            continue;
+        Bindings in = bindings_of(ck, t);
+        arenas_in(ck, type_from_sig(ck, n->sig.type, &in), &here, list);
+    }
+}
+
+/* while a scope is open, own.c looks at these */
+internal void note_arenas(Checker *ck, Ty *t, CXCursor arg) {
+    if (!is_looked_at(ck, arg))
+        return;
+    RegionList *list = 0;
+    arenas_in(ck, t, 0, &list);
+    for (RegionList *r = list; r; r = r->next) {
+        ArenaUse *use = PushStruct(ck->l->arena, ArenaUse);
+        use->arg = arg;
+        use->region = r->region;
+        use->inside = r->inside;
+        use->next = ck->uses;
+        ck->uses = use;
+    }
+}
+
+internal b32 is_abstract(SigType *t) {
+    while (t->kind == SigType_Ptr || t->kind == SigType_Const || t->kind == SigType_Option || t->kind == SigType_Arg)
+        t = t->inner;
+    return t->kind == SigType_Var;
+}
+
+/* 'a ptr, and no function that would know what it is: it is only handed on, or
+ * its bytes are copied */
+internal b32 is_opaque(SigNode *sig, SigType *param) {
+    b32 takes_function = b_false;
+    for (SigType *p = sig->sig.type->params; p; p = p->next) {
+        SigType *t = p;
+        while (t->kind == SigType_Ptr || t->kind == SigType_Option)
+            t = t->inner;
+        takes_function |= t->kind == SigType_Fn;
+    }
+    return is_abstract(param) && !takes_function;
+}
+
+/* where 's != 'c, 's = scratch, 'r != scratch, 'a != scratch */
+internal void keep_where(Checker *ck, SigNode *sig, Bindings *in, CXCursor at, String8 name) {
+    Arena *arena = ck->l->arena;
     for (SigWhere *w = sig->sig.where; w; w = w->next) {
-        Region *left = Region_Known(binding_of(ck, in, w->left)->region);
+        Binding *is = binding_of(ck, in, w->left);
+        Region *left = Region_Known(is->region);
         if (w->kind == Where_Scratch && left->is)
             left->is->scratch = b_true;
         if (w->kind == Where_Apart && left->is)
             left->is->apart = binding_of(ck, in, w->right)->region;
-        if (w->kind == Where_NotScratch && is_looked_at(ck, call))
-            Solve_NoScratch(&ck->solver, left, call,
-                            Str8F(ck->l->arena, "%.*s of '%.*s'", Str8Expand(w->left), Str8Expand(name)));
+        if (w->kind != Where_NotScratch || !is_looked_at(ck, at))
+            continue;
+        String8 what = Str8F(arena, "%.*s of '%.*s'", Str8Expand(w->left), Str8Expand(name));
+        Solve_NoScratch(&ck->solver, left, at, what);
+        RegionList *list = 0;
+        arenas_in(ck, is->type, 0, &list);
+        for (RegionList *r = list; r; r = r->next)
+            Solve_NoScratch(&ck->solver, r->region, at, Str8Cat2(arena, Str8Lit("an arena in "), what));
     }
+}
+
+/* C lets any pointer be a void *, and a signature may know better */
+internal void look_through_void(Checker *ck, Ty *have, Ty *want, CXCursor arg, String8 what) {
+    CXType c = clang_getCanonicalType(clang_getCursorType(strip(arg)));
+    b32 is_void = c.kind == CXType_Pointer && clang_getPointeeType(c).kind == CXType_Void;
+    have = Solve_Known(have);
+    want = Solve_Known(want);
+    if (!is_void || have->kind != Ty_Ptr || want->kind != Ty_Ptr || is_zero(arg) || !is_looked_at(ck, arg))
+        return;
+    b32 is_wanted = Solve_Known(want->inner)->kind == Ty_Named || Solve_Known(want->inner)->kind == Ty_Number;
+    TyKind given = Solve_Known(have->inner)->kind;
+    if (is_wanted && (given == Ty_Plain || given == Ty_Abstract))
+        report(ck->l, arg, "type",
+               Str8F(ck->l->arena, "%.*s must be of a certain type, and it can't be seen of what type this void * is",
+                     Str8Expand(what)));
+}
+
+/* a function that is not called here, but handed on */
+internal Ty *type_of_function(Checker *ck, CXCursor at, CXCursor fn) {
+    String8 name = cx_string(ck->l->arena, clang_getCursorSpelling(fn));
+    SigNode *sig = find_sig(ck->l, name);
+    if (!sig || sig->sig.error.size)
+        return &g_plain;
+    Bindings in = { .at = at };
+    Ty *t = type_from_sig(ck, sig->sig.type, &in);
+    keep_where(ck, sig, &in, at, name);
+    return t;
+}
+
+/* fn(ctx), where fn is a variable: all that is in ctx is in its hands */
+internal Ty *call_of_value(Checker *ck, CXCursor c, Ty *fn) {
+    fn = Solve_Known(fn);
+    Ty *param = fn->kind == Ty_Function ? fn->params : 0;
+    int count = clang_Cursor_getNumArguments(c);
+    for (int i = 0; i < count; i++) {
+        CXCursor arg = clang_Cursor_getArgument(c, (unsigned)i);
+        Ty *have = infer(ck, arg);
+        if (param)
+            goes(ck, have, param, arg, Str8F(ck->l->arena, "argument %d of the function", i + 1));
+        param = param ? param->next : 0;
+        note_arenas(ck, have, arg);
+    }
+    return fn->kind == Ty_Function ? fn->result : type_from_c(ck, clang_getCursorType(c), 0);
 }
 
 internal Ty *infer_call(Checker *ck, CXCursor c) {
@@ -514,6 +696,8 @@ internal Ty *infer_call(Checker *ck, CXCursor c) {
 
     if (sig && !sig->sig.error.size) {
         SigType *param = sig->sig.type->params;
+        Ty **haves = PushArray(ck->l->arena, Ty *, (usize)Max(count, 0) + 1);
+        b32 *is_reached = PushArray(ck->l->arena, b32, (usize)Max(count, 0) + 1);
         for (int i = 0; i < count; i++) {
             CXCursor arg = clang_Cursor_getArgument(c, (unsigned)i);
             Ty *have = infer(ck, arg);
@@ -522,16 +706,27 @@ internal Ty *infer_call(Checker *ck, CXCursor c) {
                 Ty *want = type_from_sig(ck, param, &in);
                 goes(ck, have, want, arg, argument_said(ck, name, (u32)i + 1));
                 keep_bounds(ck, &in, want, arg, argument_said(ck, name, (u32)i + 1));
-                note_arena(ck, have, want, arg);
+                look_through_void(ck, have, want, arg, argument_said(ck, name, (u32)i + 1));
+                /* what is own is given up there, and not made in */
+                is_reached[i] = !param->own && !is_opaque(sig, param);
+                haves[i] = have;
                 param = param->next;
             }
         }
+        /* only now is each 'a known */
+        for (int i = 0; i < count; i++)
+            if (is_reached[i])
+                note_arenas(ck, haves[i], clang_Cursor_getArgument(c, (unsigned)i));
         SigType *result = sig->sig.type->inner;
         in.result = result->own ? ResultRegion_New : ResultRegion_Static;
         Ty *type = type_from_sig(ck, result, &in);
         keep_where(ck, sig, &in, c, name);
         return type;
     }
+    Children parts = children_of(c);
+    if (!is_function && parts.count)
+        return call_of_value(ck, c, infer(ck, parts.v[0]));
+
     /* what CBELT_SLICE makes: each 'k in its types is the same one, and so is where it lives */
     b32 made = is_function && made_by_library(ck->l, fn);
     if (made) {
@@ -547,7 +742,7 @@ internal Ty *infer_call(Checker *ck, CXCursor c) {
             if (want->kind == Ty_Ptr)
                 want->region = Region_New(ck->l->arena); /* the array itself may be anywhere */
             goes(ck, have, want, arg, argument_said(ck, name, (u32)i + 1));
-            note_arena(ck, have, want, arg);
+            note_arenas(ck, have, arg);
         }
     }
     return type_from_c(ck, clang_getCursorType(c), made ? &in : 0);
@@ -687,6 +882,8 @@ internal Ty *infer(Checker *ck, CXCursor c) {
         enum CXCursorKind what = clang_getCursorKind(to);
         if (what == CXCursor_EnumConstantDecl)
             return Solve_OpenNumber(&ck->solver);
+        if (what == CXCursor_FunctionDecl)
+            return type_of_function(ck, c, to);
         return what == CXCursor_VarDecl || what == CXCursor_ParmDecl ? variable_type(ck, to) : &g_plain;
     }
     if (k == CXCursor_StringLiteral) {
@@ -727,8 +924,13 @@ internal Ty *infer(Checker *ck, CXCursor c) {
         if (is_number)
             return t;
         Ty *as = type_from_c(ck, type, 0);
-        if (as->kind == Ty_Ptr && t->kind == Ty_Ptr)
-            as->region = t->region; /* seen as something else, it is where it was */
+        if (as->kind != Ty_Ptr || t->kind != Ty_Ptr)
+            return as;
+        /* the void * of a thread function, of which its signature says what it is */
+        Ty *from = Solve_Known(t->inner);
+        if (from->kind == Ty_Named && as->inner->kind == Ty_Named && Str8Match(from->name, as->inner->name))
+            return t;
+        as->region = t->region; /* seen as something else, it is where it was */
         return as;
     }
     if (k == CXCursor_InitListExpr) {
@@ -800,9 +1002,13 @@ internal void check_function_body(Checker *ck, CXCursor fn) {
         ck->result = type_from_sig(ck, result, &ck->own);
         ck->own.result = ResultRegion_None;
         for (SigWhere *w = ck->sig->sig.where; w; w = w->next) {
-            Region *r = binding_of(ck, &ck->own, w->left)->region;
-            if (w->kind == Where_NotScratch && r->is)
-                r->is->no_scratch = b_true;
+            Binding *is = binding_of(ck, &ck->own, w->left);
+            if (w->kind != Where_NotScratch)
+                continue;
+            if (is->region->is)
+                is->region->is->no_scratch = b_true;
+            if (is->type->kind == Ty_Abstract)
+                is->type->region->is->no_scratch = b_true;
         }
     }
     clang_visitChildren(fn, walk_child, ck);

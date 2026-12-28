@@ -43,8 +43,18 @@ new_region : Checker 'r ptr -> Bindings ptr -> String8 'a -> Region ptr 'r
 unsaid_region : Checker 'r ptr -> Bindings ptr -> Region ptr 'r
 region_from_arg : Checker 'r ptr -> String8 'a -> Bindings ptr -> Region ptr 'r
 is_on_stack : CXCursor -> b32
-note_arena : Checker 'r ptr -> Ty ptr -> Ty ptr -> CXCursor -> unit
 keep_where : Checker 'r ptr -> SigNode ptr -> Bindings ptr -> CXCursor -> String8 'a -> unit
 place_region : Checker 'r ptr -> CXCursor -> Region ptr 'r
 infer_address : Checker 'r ptr -> Ty ptr -> CXCursor -> Ty ptr 'r
 param_type : Checker 'r ptr -> Ty ptr 'r -> Ty ptr 'r
+one_name : Checker 'r ptr -> String8 'a -> String8 'r
+param_of_function : Checker 'r ptr -> SigType 'r ptr -> Bindings ptr -> Ty ptr 'r
+bindings_of : Checker 'r ptr -> Ty ptr -> Bindings
+add_arena : Checker 'r ptr -> RegionList ptr ptr -> Region ptr -> b32 -> unit
+arenas_in : Checker 'r ptr -> Ty ptr -> NameList ptr -> RegionList ptr ptr -> unit
+note_arenas : Checker 'r ptr -> Ty ptr -> CXCursor -> unit
+is_abstract : SigType 'r ptr -> b32
+is_opaque : SigNode ptr -> SigType 'r ptr -> b32
+look_through_void : Checker 'r ptr -> Ty ptr -> Ty ptr -> CXCursor -> String8 'a -> unit
+type_of_function : Checker 'r ptr -> CXCursor -> CXCursor -> Ty ptr 'r
+call_of_value : Checker 'r ptr -> CXCursor -> Ty ptr -> Ty ptr 'r

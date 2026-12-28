@@ -219,9 +219,9 @@ internal b32 points_to_nothing(SigType *t) {
     return t->kind == SigType_Var || t->kind == SigType_Fn;
 }
 
-internal b32 has_region(VarKind *vars, String8 name) {
+internal b32 has_var(VarKind *vars, String8 name, String8 kind) {
     for (VarKind *v = vars; v; v = v->next)
-        if (Str8Match(v->name, name) && Str8Match(v->kind, Str8Lit("region")))
+        if (Str8Match(v->name, name) && Str8Match(v->kind, kind))
             return b_true;
     return b_false;
 }
@@ -246,8 +246,11 @@ internal void check_signature(Lint *l, SigNode *n) {
     if (ptr && ptr->kind == SigType_Ptr && has_any)
         complain(l, n, Str8Lit("the result doesn't say where it points: ptr 'r, or ptr static"));
     for (SigWhere *w = n->sig.where; w; w = w->next) {
-        b32 right_known = w->kind != Where_Apart || has_region(vars, w->right);
-        if (!has_region(vars, w->left) || !right_known)
+        b32 right_known = w->kind != Where_Apart || has_var(vars, w->right, Str8Lit("region"));
+        b32 left_known = has_var(vars, w->left, Str8Lit("region"));
+        /* 'a != scratch: no arena in what 'a is */
+        left_known |= w->kind == Where_NotScratch && has_var(vars, w->left, Str8Lit("type"));
+        if (!left_known || !right_known)
             complain(l, n, Str8Lit("where speaks of a region the type doesn't have"));
     }
 }

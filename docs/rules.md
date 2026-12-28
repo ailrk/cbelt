@@ -40,7 +40,7 @@ follows one that ends in `->`, goes on with it.
 | Written | In C |
 |---|---|
 | `T ptr`, `T const ptr`, `T ptr 'r` | `T *`, `T const *`, `T *` |
-| `'a ptr` | `void *` |
+| `'a ptr`, or `T ptr` where more is known | `void *` |
 | `unit` | `void`, or no parameters |
 | `(A -> B)` | a pointer to a function |
 | `A -> ... -> B` | variadic |
@@ -106,6 +106,28 @@ pointer only if it is to `const`: something else might be written there.
 
 Words with a meaning: `static`, `scratch`, `kind`, `type`, `newtype`, `unsafe`, `where`, `ptr`, `const`,
 `option`, `own`, `unit`, `never`, `struct`, `enum`, `region`, `any`.
+
+## Functions handed on
+
+    OS_ParallelRun : u32 -> ('a ptr -> unit) -> 'a ptr -> unit where 'a != scratch
+    reach_worker   : ReachCtx 'r 's ptr -> unit
+
+Both take a `void *` in C. The signature says more: whatever `'a` is, `fn` and
+`ctx` agree on it. So a worker is given its own context, and in the worker the
+cast `(ReachCtx *)ctx` is no guess, and needs no unsafe.
+
+**A function makes things in the arenas it is handed, and in no others**, but for
+static ones and scratch of its own. An arena is handed to it in an argument, in a
+struct, in a struct in that, or in what `ctx` is. So the signature needn't say
+what a function does: while a scope is open, a call is wrong if an arena anywhere
+in its arguments may lie under that scope. Of `fn(ctx)`, where `'a` is not known,
+it must be taken that there is one.
+
+`where 'a != scratch`: no arena in what `'a` is may be scratch. Then `fn(ctx)` is
+fine, and who calls has to see to it.
+
+A bare `'a ptr`, and no function with it (`WorkStack_Push`), is only copied or
+kept: nothing is made there.
 
 ## What safe code does not do
 
@@ -178,8 +200,6 @@ for what is in the arena and what points to the caller's variables.
 
 ## Open questions
 
-- Casts of `void *ctx` in thread functions: unsafe until the checker knows
-  polymorphic signatures?
 - `ArenaPushNoZero` and the like give memory with old contents. Is that safe?
 - Most of libc has no signature, so safe code can't print yet: signatures for it,
   or wrappers in the library?
@@ -199,7 +219,7 @@ for what is in the arena and what points to the caller's variables.
 | two slices of one array overlapping, data races, leaks onto a long-lived arena | nothing |
 | something `own` not given up, or twice, or used after | `cbelt lint` |
 | scratch used after its release, or kept where it outlives it | `cbelt lint` |
-| what a thread function or another callback does to the arenas of who calls it | nothing |
+| two threads writing to one thing without a lock | nothing |
 | an arena used after unsafe code ended it (`ArenaRelease`, `ArenaClear`) | AddressSanitizer |
 | a call through a function pointer, to a function without a signature | nothing |
 | local variables read before they are set | the compiler's warnings, some of them |

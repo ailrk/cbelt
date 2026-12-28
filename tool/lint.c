@@ -130,6 +130,23 @@ internal void check_index(Lint *l, CXCursor c) {
     report(l, c, "bare-index", Str8Lit("indexing a bare pointer, whose length nobody knows; index a slice (s.v[i])"));
 }
 
+/* c is a parameter that C takes as void *, and whose signature says it is a `to` */
+internal b32 is_told(Lint *l, CXCursor c, CXType to) {
+    c = strip(c);
+    CXCursor param = clang_getCursorReferenced(c);
+    if (clang_getCursorKind(c) != CXCursor_DeclRefExpr || clang_getCursorKind(param) != CXCursor_ParmDecl)
+        return b_false;
+    CXCursor fn = clang_getCursorSemanticParent(param);
+    ArenaTemp t = ScratchGet(&l->arena, 1);
+    SigNode *sig = find_sig(l, cx_string(t.arena, clang_getCursorSpelling(fn)));
+    ScratchRelease(t);
+    SigType *type = sig && !sig->sig.error.size ? sig->sig.type->params : 0;
+    for (int i = 0; type && i < clang_Cursor_getNumArguments(fn); i++, type = type->next)
+        if (clang_equalCursors(clang_Cursor_getArgument(fn, (unsigned)i), param))
+            return matches(l, type, to, b_true);
+    return b_false;
+}
+
 internal void check_cast(Lint *l, CXCursor c) {
     CXType to = clang_getCursorType(c);
     Children in = children_of(c);
@@ -137,7 +154,7 @@ internal void check_cast(Lint *l, CXCursor c) {
         return;
     CXCursor what = in.v[in.count - 1]; /* before it: the type's name */
     CXType from = clang_getCursorType(strip(what));
-    if (is_zero(what))
+    if (is_zero(what) || is_told(l, what, to))
         return;
     CXType pt = clang_getPointeeType(clang_getCanonicalType(to));
     CXType pf = clang_getPointeeType(clang_getCanonicalType(from));
@@ -155,7 +172,8 @@ internal void check_implicit(Lint *l, CXCursor c) {
     if (in.count != 1 || to.kind != CXType_Pointer || clang_getPointeeType(to).kind == CXType_Void)
         return;
     CXType from = clang_getCanonicalType(clang_getCursorType(in.v[0]));
-    if (from.kind == CXType_Pointer && clang_getPointeeType(from).kind == CXType_Void && !is_zero(in.v[0]))
+    if (from.kind == CXType_Pointer && clang_getPointeeType(from).kind == CXType_Void && !is_zero(in.v[0]) &&
+        !is_told(l, in.v[0], to))
         report(l, c, "pointer-cast", Str8Lit("a void * becomes a pointer to something"));
 }
 

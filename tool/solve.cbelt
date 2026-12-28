@@ -8,7 +8,7 @@ Solve_OpenNumber : Solver 'r ptr -> Ty ptr 'r
 Solve_Known : Ty ptr -> Ty ptr
 new_flow : Solver 'r ptr -> Ty ptr -> Ty ptr -> CXCursor -> String8 'a -> Flow ptr 'r
 add_brands : Solver 'r ptr -> Ty ptr -> Ty ptr -> Relation -> Flow ptr -> unit
-add_types : Solver 'r ptr -> Ty ptr -> Ty ptr -> Relation -> Flow ptr -> unit
+add_types : Solver 'r ptr -> Ty ptr -> Ty ptr -> Relation -> Flow ptr -> b32 -> unit
 Solve_Say : Solver 'r ptr -> Ty ptr -> Ty ptr -> Relation -> CXCursor -> String8 'a -> unit
 Solve_Operator : Solver 'r ptr -> NumberOpKind -> Ty ptr -> Ty ptr -> CXCursor -> Ty ptr 'r
 number_of : Number ptr -> Number ptr

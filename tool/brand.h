@@ -18,12 +18,13 @@ struct Variable {
     Ty *type;
 };
 
-/* an arena that is handed to a call */
+/* an arena that is handed to a call, or is in what is */
 typedef struct ArenaUse ArenaUse;
 struct ArenaUse {
     ArenaUse *next;
     CXCursor arg;
     Region *region;
+    b32 inside; /* not the argument itself: in a struct, or in an 'a */
 };
 
 /* what was found out, for own.c: it knows when a scope ends */

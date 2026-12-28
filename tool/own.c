@@ -247,29 +247,38 @@ internal b32 is_apart(Walk *w, Origin *scope, Origin *other) {
     return scope->apart && Region_Has(Region_Origins(w->l->arena, scope->apart), other);
 }
 
-/* Something is made in an arena from before a scope that is still open. If the
- * two are one arena, it is made on top of the scope, and gone with it. */
-internal void look_at_arena(Walk *w, CXCursor arg) {
-    ArenaUse *use = w->facts->uses;
-    while (use && !clang_equalCursors(use->arg, arg))
-        use = use->next;
-    for (u32 i = 0; use && i < w->owner_count; i++) {
-        if (!(w->now.of[i] & Own_Held))
+/* Something may be made in an arena from before a scope that is still open. If
+ * the two are one arena, it is made on top of the scope, and gone with it. */
+internal void look_at_use(Walk *w, ArenaUse *use, Owner *o, Origin *scope) {
+    for (OriginSet *a = Region_Origins(w->l->arena, use->region); a; a = a->next) {
+        Origin *is = a->origin;
+        b32 is_before = is->kind != Origin_Scope || is->order < scope->order;
+        if (!is_before || is_apart(w, scope, is))
             continue;
-        Owner *o = &w->owners[i];
-        for (OriginSet *s = o->scopes; s; s = s->next) {
-            if (s->origin->kind != Origin_Scope)
-                continue;
-            for (OriginSet *a = Region_Origins(w->l->arena, use->region); a; a = a->next) {
-                Origin *is = a->origin;
-                b32 is_before = is->kind != Origin_Scope || is->order < s->origin->order;
-                if (is_before && !is_apart(w, s->origin, is))
-                    say_rule(w, clang_getCursorLocation(arg), "region",
-                             Str8F(w->l->arena,
-                                   "this arena may be the one under '%.*s', which is open: what is made here would be "
-                                   "gone with it. Give it to ScratchGet as a conflict",
-                                   Str8Expand(o->name)));
-            }
+        String8 name = o->name;
+        String8 what =
+            use->inside
+                ? Str8F(w->l->arena,
+                        "the function called may make things in an arena that is in this, and it may be the one "
+                        "under '%.*s', which is open: they would be gone with it",
+                        Str8Expand(name))
+                : Str8F(w->l->arena,
+                        "this arena may be the one under '%.*s', which is open: what is made here would be "
+                        "gone with it. Give it to ScratchGet as a conflict",
+                        Str8Expand(name));
+        say_rule(w, clang_getCursorLocation(use->arg), "region", what);
+    }
+}
+
+internal void look_at_arenas(Walk *w, CXCursor arg) {
+    for (ArenaUse *use = w->facts->uses; use; use = use->next) {
+        if (!clang_equalCursors(use->arg, arg))
+            continue;
+        for (u32 i = 0; i < w->owner_count; i++) {
+            Owner *o = &w->owners[i];
+            for (OriginSet *s = o->scopes; s && (w->now.of[i] & Own_Held); s = s->next)
+                if (s->origin->kind == Origin_Scope)
+                    look_at_use(w, use, o, s->origin);
         }
     }
 }
@@ -411,7 +420,7 @@ internal void call(Walk *w, CXCursor c) {
         param = param ? param->next : 0;
         if (!is_own || clang_Cursor_isNull(variable_in(arg)))
             expression(w, is_own && makes_owned(w, arg) ? strip(arg) : arg);
-        look_at_arena(w, arg);
+        look_at_arenas(w, arg);
     }
     param = sig ? sig->sig.type->params : 0;
     for (int i = 0; i < count && param; i++, param = param->next) {

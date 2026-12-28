@@ -50,7 +50,9 @@ typedef enum {
     Ty_Named,
     Ty_Ptr,
     Ty_Number,
-    Ty_Open, /* the 'a of `'a ptr` */
+    Ty_Open,     /* the 'a of `'a ptr`, in a call */
+    Ty_Abstract, /* the function's own 'a: something, and nobody here knows what */
+    Ty_Function,
 } TyKind;
 
 typedef enum {
@@ -75,7 +77,10 @@ struct Ty {
     BrandList *brands;
     Ty *inner;      /* Ty_Ptr; Ty_Open: what it turned out to be, or 0 */
     b32 read_only;  /* Ty_Ptr: to const */
-    Region *region; /* Ty_Ptr: what it points into */
+    Region *region; /* Ty_Ptr: what it points into; Ty_Abstract: what arenas in it may be */
+    Ty *params;     /* Ty_Function, by next */
+    Ty *result;
+    Ty *next;
     Number *number; /* Ty_Number */
 };
 
@@ -88,6 +93,7 @@ struct Flow {
     String8 what;
     String8 wrong; /* said in place of "wants .. and this is .." */
     b32 failed;
+    b32 other_type;         /* no such thing at all: seen through void * */
     Origin *lives, *wanted; /* what is wrong with where it lives, if it is */
 };
 

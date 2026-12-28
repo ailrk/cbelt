@@ -130,7 +130,7 @@ internal void add_brands(Solver *s, Ty *from, Ty *to, Relation relation, Flow *f
     }
 }
 
-internal void add_types(Solver *s, Ty *from, Ty *to, Relation relation, Flow *flow) {
+internal void add_types(Solver *s, Ty *from, Ty *to, Relation relation, Flow *flow, b32 in_pointer) {
     from = Solve_Known(from);
     to = Solve_Known(to);
     if (from == to || from->kind == Ty_Plain || to->kind == Ty_Plain)
@@ -143,12 +143,22 @@ internal void add_types(Solver *s, Ty *from, Ty *to, Relation relation, Flow *fl
         from->inner = to;
         return;
     }
-    if (from->kind != to->kind)
-        return; /* C has said it already */
+    if (from->kind == Ty_Abstract || to->kind == Ty_Abstract)
+        return;
+    if (from->kind != to->kind) {
+        flow->other_type |= in_pointer; /* else C has said it, or it is a 0 */
+        return;
+    }
     if (from->kind == Ty_Ptr) {
         add_region(s, from->region, to->region, relation, flow);
         /* what can be written to from the other side must be the very same */
-        add_types(s, from->inner, to->inner, to->read_only ? Relation_Goes : Relation_Same, flow);
+        add_types(s, from->inner, to->inner, to->read_only ? Relation_Goes : Relation_Same, flow, b_true);
+    } else if (from->kind == Ty_Function) {
+        /* it will be given what `to` is given, and gives what `to` is to give */
+        Ty *a = from->params;
+        for (Ty *b = to->params; a && b; a = a->next, b = b->next)
+            add_types(s, b, a, Relation_Goes, flow, b_false);
+        add_types(s, from->result, to->result, Relation_Goes, flow, b_false);
     } else if (from->kind == Ty_Number) {
         NumberRule *r = PushStruct(s->l->arena, NumberRule);
         r->from = from->number;
@@ -156,13 +166,15 @@ internal void add_types(Solver *s, Ty *from, Ty *to, Relation relation, Flow *fl
         r->relation = relation;
         r->flow = flow;
         SLLQueuePush(s->number_rules, s->last_number_rule, r);
-    } else if (relation != Relation_Compared && Str8Match(from->name, to->name)) {
+    } else if (!Str8Match(from->name, to->name)) {
+        flow->other_type |= in_pointer;
+    } else if (relation != Relation_Compared) {
         add_brands(s, from, to, relation, flow);
     }
 }
 
 void Solve_Say(Solver *s, Ty *from, Ty *to, Relation relation, CXCursor at, String8 what) {
-    add_types(s, from, to, relation, new_flow(s, from, to, at, what));
+    add_types(s, from, to, relation, new_flow(s, from, to, at, what), b_false);
 }
 
 Ty *Solve_Operator(Solver *s, NumberOpKind op, Ty *a, Ty *b, CXCursor at) {
@@ -496,6 +508,15 @@ internal String8 type_shown(Arena *arena, Ty *t) {
         Number *n = number_of(t->number);
         return n->state == Number_New ? type_shown(arena, n->is) : Str8Lit("a plain number");
     }
+    if (t->kind == Ty_Abstract)
+        return t->name;
+    if (t->kind == Ty_Function) {
+        String8List parts = { 0 };
+        for (Ty *p = t->params; p; p = p->next)
+            Str8ListPush(arena, &parts, type_shown(arena, p));
+        Str8ListPush(arena, &parts, type_shown(arena, t->result));
+        return Str8Cat3(arena, Str8Lit("("), Str8ListJoin(arena, &parts, Str8Lit(" -> ")), Str8Lit(")"));
+    }
     String8 text = t->kind == Ty_Named ? t->name : Str8Lit("something");
     for (BrandList *b = t->brands; b; b = b->next) {
         if (!b->brand)
@@ -515,7 +536,7 @@ internal void tell(Solver *s, Flow *f) {
         : f->what.size
             ? Str8F(arena, "%.*s wants %.*s, and this is %.*s", Str8Expand(f->what), Str8Expand(want), Str8Expand(have))
             : Str8F(arena, "compares %.*s with %.*s", Str8Expand(have), Str8Expand(want));
-    report(s->l, f->at, "brand", text);
+    report(s->l, f->at, f->other_type ? "type" : "brand", text);
 }
 
 /* why what lives in the one can't go where the other is wanted */
@@ -564,7 +585,7 @@ void Solve_All(Solver *s) {
     solve_brands(s);
     solve_regions(s);
     for (Flow *f = s->flows; f; f = f->next) {
-        if (f->failed)
+        if (f->failed || f->other_type)
             tell(s, f);
         if (f->lives)
             tell_region(s, f);

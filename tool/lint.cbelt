@@ -17,3 +17,4 @@ check_init : Lint 'r ptr -> CXCursor -> unit
 check_operator : Lint 'r ptr -> CXCursor -> enum CXCursorKind -> unit
 check : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
 Lint_Rules : Lint 'r ptr -> unit
+is_told : Lint 'r ptr -> CXCursor -> CXType -> b32

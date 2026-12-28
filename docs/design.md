@@ -1,6 +1,6 @@
 # cbelt: design so far
 
-Status: design agreed in conversation on 2026-12-27; the library, the linter, the checker's brands and what is `own` and regions are built; effects of callbacks are not.
+Status: design agreed in conversation on 2026-12-27; the library, the linter, the checker's brands and what is `own`, regions and callbacks are built.
 
 cbelt is a base library, a linter and (later) a type checker for a disciplined
 dialect of C. A project that uses it is still an ordinary C project: any
@@ -162,5 +162,22 @@ Known to be too strict: a list on scratch of strings that aren't (`OS_DirList`)
 has one 'r for both. A second parameter for `String8List` would tell them apart,
 and make every signature with one longer.
 
-Not caught: gyt's 360bff7. The scope and the pushes meet only through a callback
-(`OS_ParallelRun`), whose type doesn't say on which arenas it makes things.
+## Callbacks (2026-12-27)
+
+gyt's 360bff7 is found: `OS_ParallelRun` as it was then, taken from git, at its
+`fn(ctx)` (`just cbelt-parallel` in `.cache/gyt`).
+
+There is no word for effects. In C a function has no hidden variables, so what it
+can make things in is in its arguments, or global. The type of `ctx` says it all,
+and the arena is the leave to make things. (Koka and the like need effects in
+types because a closure hides what it holds.)
+
+It asks more than it must: a function that is given an arena and makes nothing
+there counts as one that does.
+
+In gyt: 12 calls hand a function on. 10 are right as they are; the 2 in
+`gyt_proto.c` want the comment "never a scratch arena" as `where 'r != scratch`.
+`gyt_gc.c` has 9 unsafe lines left of 21: `qsort`, and `argv` twice.
+
+Not looked at: a function kept in a struct with its context, `{ fn, ctx }`. The
+two agree there on an 'a that only the struct knows. Nor data races.

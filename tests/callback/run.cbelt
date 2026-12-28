@@ -1,0 +1,23 @@
+type Job ('r : region) ('s : region)
+Job.arena : Arena 'r ptr 's
+Job.out : String8List 'r ptr 's
+type Outer ('r : region) ('s : region)
+Outer.job : Job 'r 's
+type Chain ('r : region)
+Chain.next : Chain 'r ptr 'r
+Chain.arena : Arena 'r ptr 'r
+
+run : u32 -> ('a ptr -> unit) -> 'a ptr -> unit
+// on other threads, too, and each has scratch of its own
+run_shared : u32 -> ('a ptr -> unit) -> 'a ptr -> unit where 'a != scratch
+use_known : Known ptr -> unit
+use_tag : struct hidden_tag ptr -> unit
+run_later : ('a ptr -> unit) -> 'a ptr static -> unit
+copy_in : 'a const ptr -> unit
+sort : 'a ptr -> u32 -> ('a const ptr -> 'a const ptr -> i32) -> unit
+use_job : Job 'r 's ptr -> unit
+work : Job 'r 's ptr -> unit
+work_plain : Plain ptr -> unit
+by_n : Plain const ptr -> Plain const ptr -> i32
+by_name : String8 'a const ptr -> String8 'b const ptr -> i32
+name_of : Arena 'r ptr -> u32 -> String8 'r
