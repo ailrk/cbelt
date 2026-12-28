@@ -310,6 +310,8 @@ internal void parse_typing(Parser *p, Sig *sig) {
         return;
     sig->type = parse_arrows(p);
     if (!p->error.size && sig->kind == Sig_Val && sig->type->kind != SigType_Fn)
+        sig->kind = Sig_Const;
+    if (sig->unsafe && sig->kind == Sig_Const)
         fail(p, Str8Lit("'->' (a function's type)"));
     if (tok_is(p, Str8Lit("where")))
         sig->where = parse_where(p);

@@ -11,6 +11,13 @@ Commit.parents : HashSlice commit 'r
 Link.next : Link 'k 'r ptr 'r
 Link.id : Hash 'k
 
+type Is ('k : object)
+Is_Commit : Is commit
+Is_Tree : Is tree
+Is_Chunk : Is chunk
+store : Is 'k -> u32 -> Hash 'k
+load : Hash 'k -> Is 'k -> u32
+is_what : Hash ('k : object) -> Is 'k
 read_commit : Hash commit -> Commit static
 read_tree : Hash tree -> u32
 same : Hash 'k -> Hash 'k -> b32

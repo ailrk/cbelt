@@ -69,9 +69,9 @@ internal b32 is_slice_field(Lint *l, CXCursor c) {
 
 internal b32 is_banned_function(String8 name) {
     static char const *const names[] = {
-        "malloc",   "calloc",  "realloc", "free",    "alloca",    "aligned_alloc", "strdup",  "strndup",
-        "memcpy",   "memmove", "memset",  "strcpy",  "strncpy",   "strcat",        "strncat", "sprintf",
-        "vsprintf", "gets",    "setjmp",  "_setjmp", "sigsetjmp", "__sigsetjmp",   "longjmp", "siglongjmp",
+        "malloc",   "calloc", "realloc", "free",    "alloca",    "aligned_alloc", "strdup",  "strndup",    "memcpy",
+        "memcmp",   "memchr", "memmove", "memset",  "strcpy",    "strncpy",       "strcat",  "strncat",    "sprintf",
+        "vsprintf", "gets",   "setjmp",  "_setjmp", "sigsetjmp", "__sigsetjmp",   "longjmp", "siglongjmp",
     };
     if (Str8HasPrefix(name, Str8Lit("__builtin_")))
         name = Str8Skip(name, 10);

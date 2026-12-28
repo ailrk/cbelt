@@ -912,6 +912,13 @@ internal Ty *infer(Checker *ck, CXCursor c) {
     if (k == CXCursor_DeclRefExpr) {
         CXCursor to = clang_getCursorReferenced(c);
         enum CXCursorKind what = clang_getCursorKind(to);
+        SigNode *constant = what == CXCursor_EnumConstantDecl
+                                ? Kind_FindConst(ck->l, cx_string(ck->l->arena, clang_getCursorSpelling(to)))
+                                : 0;
+        if (constant) {
+            Bindings none = { 0 };
+            return type_from_sig(ck, constant->sig.type, &none);
+        }
         if (what == CXCursor_EnumConstantDecl)
             return Solve_OpenNumber(&ck->solver);
         if (what == CXCursor_FunctionDecl)

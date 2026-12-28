@@ -82,6 +82,22 @@ Hash generic(Hash a, Link *l, Hash other) {
     return other;                         // expect: brand
 }
 
+// next line, expect: kind
+//@ Nothing_Such : Is commit
+//@ kinds : Hash commit -> Hash tree -> Hash object -> unit
+void kinds(Hash c, Hash t, Hash some) {
+    read_commit(store(Is_Commit, 1));
+    read_commit(store(Is_Tree, 1));       // expect: brand
+    load(c, Is_Commit);
+    load(c, Is_Tree);                     // expect: brand
+    load(some, Is_Tree);
+    Is want = Is_Tree;
+    load(t, want);
+    load(c, want);                        // expect: brand
+    if (is_what(some) == Is_Commit)
+        load(some, Is_Commit);
+}
+
 //@ is_object : Hash object -> b32
 b32 is_object(Hash h);
 //@ stored : Hash ('k : object) -> Hash 'k

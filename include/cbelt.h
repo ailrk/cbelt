@@ -177,6 +177,7 @@ void CbeltSort(void *v, usize count, usize size, CbeltOrder *order);
  *     CBELT_ARRAY(HashArray, HashSlice, Hash);      // after its slice
  *     HashArray a = { 0 };
  *     HashArrayPush(arena, &a, h);                  // a.v[i] as in a slice
+ *     HashArrayCut(&a, 1);                          // the first one stays
  *     HashSlice s = HashArrayView(a);               // what it holds now
  * Growing copies to a place twice as big; a view from before still shows the
  * old place. */
@@ -196,6 +197,11 @@ void CbeltSort(void *v, usize count, usize size, CbeltOrder *order);
         }                                                                                                              \
         a->count++;                                                                                                    \
         a->v[a->count - 1] = x;                                                                                        \
+    }                                                                                                                  \
+    /* the first count stay, and the room for the rest */                                                              \
+    __attribute__((unused)) static inline void Name##Cut(Name *a, usize count) {                                       \
+        if (count < a->count)                                                                                          \
+            a->count = count;                                                                                          \
     }                                                                                                                  \
     __attribute__((unused)) static inline Slice Name##View(Name a) {                                                   \
         return (Slice){ .count = a.count, .v = a.v };                                                                  \

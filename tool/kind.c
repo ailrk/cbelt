@@ -125,7 +125,10 @@ internal void use_var(Lint *l, SigNode *n, VarKind **vars, String8 name, String8
     for (VarKind *v = *vars; v; v = v->next) {
         if (!Str8Match(v->name, name))
             continue;
-        if (!Str8Match(v->kind, kind))
+        /* a hash here and an object there: an object, which is both */
+        if (Kind_Holds(l, v->kind, kind))
+            v->kind = kind;
+        if (!Str8Match(v->kind, kind) && !Kind_Holds(l, kind, v->kind))
             complain(l, n,
                      Str8F(l->arena, "%.*s is of kind %.*s here and of kind %.*s there", Str8Expand(name),
                            Str8Expand(v->kind), Str8Expand(kind)));
@@ -431,6 +434,41 @@ internal void check_struct(Lint *l, NamedType *t) {
     clang_Type_visitFields(plain, look_field, &w);
 }
 
+SigNode *Kind_FindConst(Lint *l, String8 name) {
+    return find_named(l, Sig_Const, Str8Lit(""), name);
+}
+
+/* enum { Obj_Commit, ... } ObjKind, where ObjKind takes a brand: each constant
+ * says which it is */
+internal enum CXChildVisitResult look_constant(CXCursor c, CXCursor parent, CXClientData data) {
+    Unused(parent);
+    Lint *l = data;
+    if (clang_getCursorKind(c) != CXCursor_EnumConstantDecl)
+        return CXChildVisit_Continue;
+    String8 name = cx_string(l->arena, clang_getCursorSpelling(c));
+    CXType type = clang_getCursorType(clang_getCursorSemanticParent(c));
+    SigNode *n = Kind_FindConst(l, name);
+    if (!n)
+        report(l, c, "kind", Str8F(l->arena, "'%.*s' has no type, and its enum takes a brand", Str8Expand(name)));
+    else if (!matches(l, n->sig.type, type, b_true))
+        report_at(l, n->file, n->line, n->col, "signature",
+                  Str8F(l->arena, "not the C type of '%.*s', which is: %.*s", Str8Expand(name),
+                        Str8Expand(type_said(l->arena, type, b_false))));
+    if (n)
+        n->bound = b_true;
+    return CXChildVisit_Continue;
+}
+
+internal void check_enum(Lint *l, NamedType *t) {
+    CXType plain = clang_getCanonicalType(t->type);
+    SigNode *type = plain.kind == CXType_Enum ? Kind_FindType(l, t->name) : 0;
+    b32 takes_brand = b_false;
+    for (SigParam *p = type ? type->sig.params : 0; p; p = p->next)
+        takes_brand |= !Kind_IsRegion(p);
+    if (takes_brand)
+        clang_visitChildren(clang_getTypeDeclaration(plain), look_constant, l);
+}
+
 void Kind_Check(Lint *l) {
     for (SigNode *n = l->sigs; n; n = n->next) {
         if (n->sig.error.size)
@@ -442,7 +480,7 @@ void Kind_Check(Lint *l) {
             check_kind(l, n);
         else if (n->sig.kind == Sig_Val)
             check_signature(l, n);
-        else if (n->sig.kind == Sig_Field)
+        else if (n->sig.kind == Sig_Field || n->sig.kind == Sig_Const)
             check_type(l, n, &vars, n->sig.type);
         if (n->sig.kind != Sig_Field)
             continue;
@@ -456,10 +494,19 @@ void Kind_Check(Lint *l) {
     }
     for (NamedType *t = l->types; t; t = t->next)
         check_struct(l, t);
+    for (NamedType *t = l->types; t; t = t->next)
+        check_enum(l, t);
 }
 
 void Kind_CheckUnused(Lint *l) {
     for (SigNode *n = l->sigs; n; n = n->next)
         if (n->sig.kind == Sig_Field && !n->bound && !n->absent && !n->sig.error.size)
             complain(l, n, Str8F(l->arena, "'%.*s' has no '%.*s'", Str8Expand(n->sig.owner), Str8Expand(n->sig.name)));
+    for (SigNode *n = l->sigs; n; n = n->next)
+        if (n->sig.kind == Sig_Const && !n->bound && !n->absent && !n->sig.error.size)
+            complain(
+                l, n,
+                Str8F(l->arena,
+                      "'%.*s' is no function (that would have a '->'), and no constant of an enum that takes a brand",
+                      Str8Expand(n->sig.name)));
 }

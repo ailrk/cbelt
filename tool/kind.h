@@ -13,6 +13,7 @@ void Kind_Check(Lint *l);
 void Kind_CheckUnused(Lint *l);
 
 SigNode *Kind_FindType(Lint *l, String8 name);
+SigNode *Kind_FindConst(Lint *l, String8 name);
 SigNode *Kind_FindField(Lint *l, String8 owner, String8 name);
 b32 Kind_IsRegion(SigParam *p);
 /* a number with a meaning: `newtype` */

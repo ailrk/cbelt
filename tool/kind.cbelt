@@ -33,3 +33,6 @@ check_signature : Lint 'r ptr -> SigNode ptr -> unit
 Kind_LivesSomewhere : Lint 'r ptr -> CXType -> b32
 takes_region : SigNode ptr -> b32
 points_to_nothing : SigType 'r ptr -> b32
+Kind_FindConst : Lint 'r ptr -> String8 'a -> SigNode ptr 'r option
+look_constant : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
+check_enum : Lint 'r ptr -> NamedType ptr -> unit

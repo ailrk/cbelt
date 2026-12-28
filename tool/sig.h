@@ -4,6 +4,7 @@
 /* cbelt's annotations, parsed. No libclang here, and nothing unsafe.
  *
  *   NAME : TYPE [where CLAUSE (, CLAUSE)*]     a function's signature
+ *   NAME : TYPE                        a constant's, if there is no `->` in it
  *   unsafe NAME : TYPE [where ...]     the same, but safe code can't call it
  *   kind NAME = NAME (| NAME)*         a closed set of brands; a kind among them is a group
  *   type NAME ('a : KIND)*             what a C type takes; (+'r : region): it only makes things there
@@ -47,6 +48,7 @@ typedef enum {
     Sig_Type,
     Sig_Kind,
     Sig_Field,
+    Sig_Const,
 } SigKind;
 
 /* a type's parameter, or a brand of a kind (then of is empty) */
@@ -75,7 +77,7 @@ typedef struct {
     SigKind kind;
     String8 owner; /* Sig_Field */
     String8 name;
-    SigType *type;    /* Sig_Val, Sig_Field; Sig_Type of a newtype: what it is in C */
+    SigType *type;    /* Sig_Val, Sig_Field, Sig_Const; Sig_Type of a newtype: what it is in C */
     SigParam *params; /* Sig_Type, Sig_Kind */
     b32 unsafe;
     SigWhere *where;

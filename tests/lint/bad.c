@@ -83,6 +83,7 @@ void calls(Arena *arena) {
     void (*f)(void *) = free;  // expect: banned-call
     f(m);
     MemZero(m, 4);             // expect: banned-call
+    Unused(MemMatch(m, m, 4)); // expect: banned-call
     unsigned_fn(1);            /* said above, once */
     puts("x");                 // expect: no-signature
     other_raw(0);              /* said in other.h */
