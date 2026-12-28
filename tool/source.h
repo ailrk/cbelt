@@ -89,7 +89,8 @@ typedef struct {
     DefineNode *defines;
     Finding *findings;
     Seen *seen, *counted;
-    Seen *cbelt_files; /* read for this file */
+    Seen *cbelt_files;   /* read for this file */
+    Seen *skipped_names; /* in what an #if left out: a signature may be of one of them */
     Seen *unsigned_functions;
     Seen *structs; /* looked at */
     u32 found, unsafe_lines, unsafe_ranges;
@@ -120,6 +121,8 @@ void report(Lint *l, CXCursor c, char const *rule, String8 what);
 String8 read_file(Arena *arena, String8 path, b32 *there);
 void read_cbelt_file(Lint *l, SourceFile *f);
 void read_tokens(Lint *l, SourceFile *f);
+/* a signature of something that isn't here, and nothing says why */
+b32 is_of_nothing(Lint *l, SigNode *n);
 b32 is_int(CXType t);
 b32 same_type(CXType a, CXType b);
 b32 matches(Lint *l, SigType *t, CXType c, b32 top);

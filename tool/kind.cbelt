@@ -13,6 +13,7 @@ use_var : Lint 'r ptr -> SigNode ptr -> VarKind ptr ptr -> String8 'a -> String8
 check_arg : Lint 'r ptr -> SigNode ptr -> VarKind ptr ptr -> SigParam 'r ptr -> SigType 'r ptr -> unit
 check_type : Lint 'r ptr -> SigNode ptr -> VarKind ptr ptr -> SigType 'r ptr -> unit
 find_c_type : Lint 'r ptr -> String8 'a -> NamedType ptr 'r option
+missing_c_type : Lint 'r ptr -> SigNode ptr -> String8 'r
 check_type_decl : Lint 'r ptr -> SigNode ptr -> unit
 check_field_vars : Lint 'r ptr -> SigNode ptr -> VarKind ptr -> unit
 branded_in : Lint 'r ptr -> CXType -> SigNode ptr 'r option

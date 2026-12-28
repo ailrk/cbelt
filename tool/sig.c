@@ -302,6 +302,10 @@ internal void parse_type_decl(Parser *p, Sig *sig, b32 is_newtype) {
     if (is_newtype) {
         take(p, Tok_Equals, Str8Lit("'=' and the C type"));
         sig->type = make(p, SigType_Name, take(p, Tok_Ident, Str8Lit("the C type")), 0);
+        for (SigType *last = sig->type; p->kind == Tok_Bar; last = last->next) {
+            advance(p);
+            last->next = make(p, SigType_Name, take(p, Tok_Ident, Str8Lit("another C type")), 0);
+        }
     }
     if (p->kind != Tok_End)
         fail(p, Str8Lit("('k : KIND) or the end"));

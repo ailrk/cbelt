@@ -49,6 +49,8 @@ follows one that ends in `->`, goes on with it.
 The same can stand in a file of its own, so that the code has no annotations in
 it: `X.cbelt` beside `X.h` or `X.c`, for the functions of both. There the `//@`
 is left out, and `//` begins a comment. The header needn't include `<cbelt.h>`.
+A signature of what an `#if` left out of this build is no mistake, one of what is
+nowhere is.
 
     Repo_ReadCommit : Arena 'r ptr -> Repo ptr -> Hash commit -> Commit 'r
 
@@ -75,6 +77,7 @@ type, or lint says so.
 - `type` says what a C type takes. A signature that uses the type gives it just
   as many arguments, each of its kind.
 - `newtype` gives a number a meaning. In the C it stays a `u32`.
+  Where the C counts one thing in both, it says both: `newtype At ('t : thing) = int | u32`.
 - `STRUCT.FIELD : TYPE` is a field's type; the `'r` in it is the struct's. Every
   field with a brand in it has one. What `CBELT_SLICE` and `CBELT_ARRAY` make
   needs only its `type`, with the parameters of what it holds.
@@ -317,6 +320,13 @@ A region is a place that ends as a whole. `String8 'r` points into `'r`, and
 
 A slice may have two regions, `type Strings ('s : region) ('r : region)`: where what
 is in it points, and where the slice is.
+
+If what is in it points to several places, say what the slice holds, as of a field:
+
+    type te_params ('u : region) ('r : region)
+    te_params.v : te_expr 'u 'r ptr 'r ptr 'r
+
+`unit ptr 'r` is a `void *` of which only the place is said.
 
 A struct may have more than one: `type ReachCtx ('r : region) ('s : region)`,
 for what is in the arena and what points to the caller's variables.

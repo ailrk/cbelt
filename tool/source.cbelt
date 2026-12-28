@@ -17,12 +17,15 @@ goes_on : String8 'a -> String8 'b -> b32
 read_file : Arena 'r ptr -> String8 'a -> b32 ptr -> String8 'r
 read_cbelt_file : Lint 'r ptr -> SourceFile ptr -> unit
 define_is_live : Lint 'r ptr -> SourceFile ptr -> u32 -> b32
+is_skipped : Skipped ptr -> u32 -> b32
+is_of_nothing : Lint 'r ptr -> SigNode ptr -> b32
 read_tokens : Lint 'r ptr -> SourceFile ptr -> unit
 is_int : CXType -> b32
 is_char : CXType -> b32
 is_signed : CXType -> b32
 same_type : CXType -> CXType -> b32
 same_as_parameter : CXType -> CXType -> b32
+names_c_type : Lint 'r ptr -> String8 'a -> CXType -> b32
 names_type : Lint 'r ptr -> String8 'a -> CXType -> b32
 matches : Lint 'r ptr -> SigType 'r ptr -> CXType -> b32 -> b32
 type_said : Arena 'r ptr -> CXType -> b32 -> String8 'r

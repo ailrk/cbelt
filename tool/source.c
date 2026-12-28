@@ -207,6 +207,22 @@ internal b32 define_is_live(Lint *l, SourceFile *f, u32 line) {
     return b_false;
 }
 
+/* what the preprocessor left out: the lines, in order */
+typedef struct {
+    CXSourceRangeList *ranges;
+    unsigned at;
+    u32 line0, line1;
+} Skipped;
+
+internal b32 is_skipped(Skipped *s, u32 line) {
+    while (s->ranges && s->line1 < line && s->at < s->ranges->count) {
+        CXSourceRange r = s->ranges->ranges[s->at++];
+        clang_getSpellingLocation(clang_getRangeStart(r), 0, &s->line0, 0, 0);
+        clang_getSpellingLocation(clang_getRangeEnd(r), 0, &s->line1, 0, 0);
+    }
+    return line > s->line0 && line < s->line1;
+}
+
 void read_tokens(Lint *l, SourceFile *f) {
     size_t size = 0;
     if (!clang_getFileContents(l->tu, f->file, &size))
@@ -217,6 +233,9 @@ void read_tokens(Lint *l, SourceFile *f) {
     unsigned count = 0;
     clang_tokenize(l->tu, all, &toks, &count);
 
+    /* a header read twice, and not guarded, leaves out the second time what was there the first */
+    b32 read_once = Str8Match(f->name, l->path) || clang_isFileMultipleIncludeGuarded(l->tu, f->file);
+    Skipped skipped = { .ranges = read_once ? clang_getSkippedRanges(l->tu, f->file) : 0 };
     UnsafeRange *open = 0;
     String8 said = { 0 }; /* the annotation being read, over its lines */
     u32 said_line = 0, said_col = 0, said_last = 0, last_line = 1;
@@ -225,6 +244,11 @@ void read_tokens(Lint *l, SourceFile *f) {
         clang_getSpellingLocation(clang_getTokenLocation(l->tu, toks[i]), 0, &line, &col, 0);
         last_line = line;
         String8 s = cx_string(l->arena, clang_getTokenSpelling(l->tu, toks[i]));
+        if (is_skipped(&skipped, line)) {
+            if (clang_getTokenKind(toks[i]) == CXToken_Identifier)
+                first_time(l->arena, &l->skipped_names, s);
+            continue;
+        }
         if (clang_getTokenKind(toks[i]) == CXToken_Comment) {
             if (!Str8HasPrefix(s, Str8Lit("//@")))
                 continue;
@@ -270,6 +294,8 @@ void read_tokens(Lint *l, SourceFile *f) {
     if (said.size)
         add_sig(l, f->name, said_line, said_col, said);
     clang_disposeTokens(l->tu, toks, count);
+    if (skipped.ranges)
+        clang_disposeSourceRangeList(skipped.ranges);
 
     if (open && f->opted && !Str8Match(f->name, l->path))
         report_at(l, f->name, open->line0, 1, "unsafe-open",
@@ -281,6 +307,15 @@ void read_tokens(Lint *l, SourceFile *f) {
             l->unsafe_lines += Min(r->line1, last_line) - r->line0 + 1;
         }
     }
+}
+
+b32 is_of_nothing(Lint *l, SigNode *n) {
+    if (n->bound || n->absent || n->sig.error.size)
+        return b_false;
+    for (Seen *s = l->skipped_names; s; s = s->next)
+        if (Str8Match(s->text, n->sig.name))
+            return b_false;
+    return b_true;
 }
 
 /* ---- types: a signature, its brands and regions taken off, is the C type ---- */
@@ -330,12 +365,9 @@ internal b32 tells_void(Lint *l, SigType *t, CXType pointee) {
     return known;
 }
 
-internal b32 names_type(Lint *l, String8 name, CXType c) {
+internal b32 names_c_type(Lint *l, String8 name, CXType c) {
     if (Str8Match(name, Str8Lit("unit")) || Str8Match(name, Str8Lit("never")))
         return c.kind == CXType_Void;
-    for (SigNode *n = l->sigs; n; n = n->next)
-        if (n->sig.kind == Sig_Type && n->sig.type && Str8Match(n->sig.name, name))
-            name = n->sig.type->name; /* a newtype: in C it is what it is made of */
     ArenaTemp t = ScratchGet(&l->arena, 1);
     b32 same = Str8Match(cx_string(t.arena, clang_getTypeSpelling(clang_getUnqualifiedType(c))), name);
     ScratchRelease(t);
@@ -346,6 +378,18 @@ internal b32 names_type(Lint *l, String8 name, CXType c) {
             Str8Match(n->sig.name, Str8Skip(name, 7)))
             n->bound = b_true;
     return same;
+}
+
+internal b32 names_type(Lint *l, String8 name, CXType c) {
+    for (SigNode *n = l->sigs; n; n = n->next) {
+        if (n->sig.kind != Sig_Type || !n->sig.type || !Str8Match(n->sig.name, name))
+            continue;
+        for (SigType *in_c = n->sig.type; in_c; in_c = in_c->next)
+            if (names_c_type(l, in_c->name, c))
+                return b_true;
+        return b_false;
+    }
+    return names_c_type(l, name, c);
 }
 
 b32 matches(Lint *l, SigType *t, CXType c, b32 top) {

@@ -277,3 +277,26 @@ void in_a_loop(u32 n) {
         look(Str8F(l->arena, "x"));
     } // expect: own
 }
+
+//@ late_maybe : own Late 'r ptr option -> unit
+void late_maybe(Late *l) {
+    if (l && l->first)
+        ArenaRelease(l->first);
+    if (!l)
+        return;
+    ArenaRelease(l->arena);
+}
+//@ late_asked : own Late 'r ptr -> unit
+void late_asked(Late *l) {
+    if (l->first)
+        ArenaRelease(l->first);
+    ArenaRelease(l->arena);
+    if (l && l->first)                    // expect: own
+        look(Str8Lit("x"));
+}
+//@ late_partly : own Late 'r ptr -> u32 -> unit
+void late_partly(Late *l, u32 n) { // expect: own
+    ArenaRelease(l->arena);
+    if (n && l->first)
+        ArenaRelease(l->first);
+}

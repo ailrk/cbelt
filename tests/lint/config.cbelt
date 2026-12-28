@@ -1,0 +1,10 @@
+kind thing = byte | token
+newtype At ('t : thing) = int | u32
+newtype Bad ('t : thing) = int | u33
+ConfigToken.start : At byte
+ConfigToken.at : At token
+ConfigToken.parent : At token
+ConfigToken.gone : At token
+config_parent : ConfigToken const ptr -> At token
+config_start : ConfigToken const ptr -> At byte
+config_gone : unit -> unit

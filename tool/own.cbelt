@@ -84,7 +84,8 @@ leave_lent : Walk 'r ptr -> CXSourceLocation -> CXCursor -> unit
 clear : Walk 'r ptr -> CXCursor -> String8 'a -> unit
 is_option_in : Walk 'r ptr -> CXCursor -> String8 'a -> b32
 look_at_order : Walk 'r ptr -> CXCursor -> CXCursor -> OriginSet ptr -> String8 'a -> unit
-use : Walk 'r ptr -> CXCursor -> Spot -> unit
+use : Walk 'r ptr -> CXCursor -> Spot -> b32 -> unit
+asked : Walk 'r ptr -> CXCursor -> unit
 give : Walk 'r ptr -> CXCursor -> Spot -> String8 'a -> b32 -> b32 -> b32 -> b32
 give_to_call : Walk 'r ptr -> CXCursor -> Spot -> String8 'a -> b32 -> b32 -> unit
 take_value : Walk 'r ptr -> CXCursor -> b32 -> String8 'a -> Taken

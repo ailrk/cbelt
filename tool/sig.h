@@ -10,7 +10,7 @@
  *   type NAME ('a : KIND)*             what a C type takes; (+'r : region): it only makes things there;
  *                                      (?'k : KIND): some 'k, that a tag in the struct tells
  *   heap type NAME ...                the same; when it is owned it is itself on the heap, and freed
- *   newtype NAME ('a : KIND)* = NAME   a number with a meaning, a NAME in C
+ *   newtype NAME ('a : KIND)* = NAME (| NAME)*   a number with a meaning, a NAME in C
  *   STRUCT.NAME : TYPE under LOCK      only while STRUCT.LOCK is held
  *   STRUCT.NAME : TYPE by type         a table, and the number it is indexed by
  *   OWNER.NAME : TYPE                  a struct's field, or a function's local variable
@@ -93,7 +93,7 @@ typedef struct {
     SigKind kind;
     String8 owner; /* Sig_Field */
     String8 name;
-    SigType *type;    /* Sig_Val, Sig_Field, Sig_Const; Sig_Type of a newtype: what it is in C */
+    SigType *type;    /* Sig_Val, Sig_Field, Sig_Const; Sig_Type of a newtype: what it is in C, linked by next */
     SigParam *params; /* Sig_Type, Sig_Kind */
     b32 unsafe;
     b32 on_heap; /* Sig_Type: heap type */

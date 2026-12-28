@@ -57,7 +57,7 @@ internal b32 lint_file(Lint *l, CXIndex index, char const *path, char const *con
         }
         clang_visitChildren(root, bind_sigs, l);
         for (SigNode *n = l->sigs; n; n = n->next)
-            if (n->sig.kind == Sig_Val && !n->bound && !n->absent && !n->sig.error.size)
+            if (n->sig.kind == Sig_Val && is_of_nothing(l, n))
                 report_at(l, n->file, n->line, n->col, "signature", Str8Lit("no function of that name here"));
         Lint_Rules(l);
         Kind_Check(l);

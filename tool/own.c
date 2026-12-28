@@ -644,12 +644,13 @@ internal b32 makes_owned(Walk *w, CXCursor c) {
     return sig && sig->sig.type->inner->own;
 }
 
-/* what is at the place, in it, or what it is in */
-internal void use(Walk *w, CXCursor c, Spot s) {
+/* what is at the place, or what it is in; and what is in it, but for a pointer that is
+ * only asked whether it is 0 */
+internal void use(Walk *w, CXCursor c, Spot s, b32 with_inside) {
     for (u32 i = 0; i < w->owner_count; i++) {
         Owner *o = &w->owners[i];
-        b32 is_touched =
-            clang_equalCursors(o->decl, s.decl) && (path_within(o->path, s.path) || path_within(s.path, o->path));
+        b32 is_touched = clang_equalCursors(o->decl, s.decl) &&
+                         (path_within(s.path, o->path) || (with_inside && path_within(o->path, s.path)));
         u8 is = is_touched ? own_now(w, o) : 0;
         if (!(is & Own_Gone))
             continue;
@@ -1097,6 +1098,15 @@ internal void refine(Walk *w, CXCursor condition, b32 is_true) {
         if (both) {
             refine(w, in.v[0], is_true);
             refine(w, in.v[1], is_true);
+        } else if (op == CXBinaryOperator_LAnd || op == CXBinaryOperator_LOr) {
+            /* the first settled it, or it didn't and the second did: if (d && d->arena) */
+            State before = w->now;
+            refine(w, in.v[0], is_true);
+            State first = w->now;
+            w->now = before;
+            refine(w, in.v[0], !is_true);
+            refine(w, in.v[1], is_true);
+            merge(&w->now, &first);
         } else if ((is_equal || op == CXBinaryOperator_NE) && is_zero(in.v[1])) {
             refine(w, in.v[0], is_true != is_equal);
         } else if (op == CXBinaryOperator_Assign) { /* if ((p = f())) */
@@ -1645,11 +1655,23 @@ internal void part(Walk *w, CXCursor c) {
     expression(w, c);
 }
 
+/* c, asked whether it is true. A pointer is only compared with 0 */
+internal void asked(Walk *w, CXCursor c) {
+    CXCursor bare = strip(c);
+    if (!clang_Cursor_isNull(variable_in(bare)) && is_pointer(clang_getCursorType(bare)))
+        use(w, bare, spot_of(w, bare), b_false);
+    else if (clang_getCursorKind(bare) == CXCursor_UnaryOperator &&
+             clang_getCursorUnaryOperatorKind(bare) == CXUnaryOperator_LNot)
+        asked(w, children_of(bare).v[0]);
+    else
+        part(w, c);
+}
+
 /* c, where `condition` came out as is_true; or nothing */
 internal void either_way(Walk *w, CXCursor condition, b32 is_true, CXCursor c) {
     State before = w->now;
     refine(w, condition, is_true);
-    part(w, c);
+    asked(w, c);
     merge(&w->now, &before);
 }
 
@@ -1735,11 +1757,11 @@ internal void expression(Walk *w, CXCursor c) {
     }
     Spot spot = spot_of(w, c);
     if (!clang_Cursor_isNull(variable)) {
-        use(w, variable, spot);
+        use(w, variable, spot, b_true);
         return;
     }
     if (k == CXCursor_MemberRefExpr && is_spot(spot)) { /* ix->nodes: the other fields are no matter */
-        use(w, c, spot);
+        use(w, c, spot, b_true);
         look_at_way(w, c);
         return;
     }
@@ -1749,7 +1771,7 @@ internal void expression(Walk *w, CXCursor c) {
     }
     if (k == CXCursor_DeclRefExpr) {
         if (is_spot(spot))
-            use(w, c, spot);
+            use(w, c, spot, b_true);
         look_at_view(w, c);
         return;
     }
@@ -1768,12 +1790,12 @@ internal void expression(Walk *w, CXCursor c) {
         return;
     }
     if (parts.count == 2 && (op == CXBinaryOperator_LAnd || op == CXBinaryOperator_LOr)) {
-        part(w, parts.v[0]);
+        asked(w, parts.v[0]);
         either_way(w, parts.v[0], op == CXBinaryOperator_LAnd, parts.v[1]);
         return;
     }
     if (parts.count == 3 && k == CXCursor_ConditionalOperator) {
-        part(w, parts.v[0]);
+        asked(w, parts.v[0]);
         State before = w->now;
         refine(w, parts.v[0], b_true);
         part(w, parts.v[1]);
@@ -1890,7 +1912,7 @@ internal b32 is_always(CXCursor condition) {
 /* once around; what leaves by the condition is in *out */
 internal void loop_round(Walk *w, LoopParts *parts, State *out) {
     if (!parts->step_first && !clang_Cursor_isNull(parts->condition))
-        part(w, parts->condition);
+        asked(w, parts->condition);
     if (!parts->step_first && !is_always(parts->condition)) {
         State before = w->now;
         refine(w, parts->condition, b_false);
@@ -1903,7 +1925,7 @@ internal void loop_round(Walk *w, LoopParts *parts, State *out) {
     if (!clang_Cursor_isNull(parts->step))
         part(w, parts->step);
     if (parts->step_first) {
-        part(w, parts->condition);
+        asked(w, parts->condition);
         b32 is_once = is_zero(parts->condition); /* do { } while (0) */
         if (!is_always(parts->condition))
             merge(out, &w->now);
@@ -2035,7 +2057,7 @@ internal void if_statement(Walk *w, CXCursor c) {
     CursorList parts = parts_of(w, c);
     if (parts.count < 2)
         return;
-    part(w, parts.v[0]);
+    asked(w, parts.v[0]);
     State before = w->now;
     w->depth++; /* a branch without braces is a block, too */
     refine(w, parts.v[0], b_true);
@@ -2149,7 +2171,7 @@ internal void check_ways(Lint *l, BrandFacts *facts, CXCursor fn) {
             Owner *o = &w->owners[k];
             if (!is_at(o, s))
                 continue;
-            b32 may_be_none = o->path.size ? o->is_option : param->kind == SigType_Option;
+            b32 may_be_none = param->kind == SigType_Option || (o->path.size && o->is_option);
             set_now(w, o, may_be_none ? Own_Held | Own_Never : Own_Held);
         }
     }

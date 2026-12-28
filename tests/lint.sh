@@ -30,6 +30,10 @@ want_apart=$(printf 'apart.c:11 no-signature\napart.cbelt:6 signature\napart.cbe
 [ "$got" = "$want_apart" ] || { echo "apart.c: got: $got"; fail=1; }
 # who only includes apart.h is not told of what only apart.c has
 "$cbelt" lint apart_user.c -- $args | grep -qE '^apart.cbelt:[78]:' && { echo "apart_user.c: told of apart.c's"; fail=1; }
+# what an #if leaves out is not missing, and what is nowhere is
+config() { "$cbelt" lint config.c -- $args "$@" | sed -nE 's/^([a-z.]+:[0-9]+):.*\[([a-z-]+)\]$/\1 \2/p' | sort | tr '\n' ','; }
+[ "$(config)" = "config.cbelt:10 signature,config.cbelt:3 kind,config.cbelt:7 kind," ] || { echo "config.c: got: $(config)"; fail=1; }
+[ "$(config -DWITH_PARENT)" = "config.c:11 brand,config.cbelt:10 signature,config.cbelt:3 kind,config.cbelt:7 kind," ] || { echo "config.c, WITH_PARENT: got: $(config -DWITH_PARENT)"; fail=1; }
 # in colour: the line it is about, and a mark under the word
 pretty=$("$cbelt" lint --pretty bad.c -- $args | sed 's/\x1b\[[0-9;]*m//g' | grep -A3 "'malloc'" | tail -2)
 [ "$pretty" = "$(printf '%s\n%s' "$(grep -n 'malloc(4)' bad.c | sed 's/: */ | /')" '   |           ^^^^^^')" ] || { echo "--pretty: got:"; echo "$pretty"; fail=1; }

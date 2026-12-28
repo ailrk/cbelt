@@ -307,12 +307,21 @@ internal NamedType *find_c_type(Lint *l, String8 name) {
     return 0;
 }
 
+/* what a newtype is made of, and isn't there; empty if all is */
+internal String8 missing_c_type(Lint *l, SigNode *n) {
+    for (SigType *t = n->sig.type; t; t = t->next)
+        if (!Str8Match(t->name, Str8Lit("int")) && !find_c_type(l, t->name))
+            return t->name;
+    return (String8){ 0 };
+}
+
 internal void check_type_decl(Lint *l, SigNode *n) {
     for (SigParam *p = n->sig.params; p; p = p->next)
         if (!Kind_IsRegion(p) && !find_named(l, Sig_Kind, Str8Lit(""), p->of))
             complain(l, n, Str8F(l->arena, "there is no kind '%.*s'", Str8Expand(p->of)));
-    String8 in_c = Kind_IsNumber(n) ? n->sig.type->name : n->sig.name;
-    if (find_c_type(l, in_c))
+    if (Kind_IsNumber(n))
+        n->bound = !missing_c_type(l, n).size;
+    else if (find_c_type(l, n->sig.name))
         n->bound = b_true;
     SigNode *other = Kind_FindType(l, n->sig.name);
     if (other && other != n && !Str8Match(other->text, n->text))
@@ -578,16 +587,16 @@ void Kind_Check(Lint *l) {
 
 void Kind_CheckUnused(Lint *l) {
     for (SigNode *n = l->sigs; n; n = n->next)
-        if (n->sig.kind == Sig_Field && !n->bound && !n->absent && !n->sig.error.size)
+        if (n->sig.kind == Sig_Field && is_of_nothing(l, n))
             complain(l, n, Str8F(l->arena, "'%.*s' has no '%.*s'", Str8Expand(n->sig.owner), Str8Expand(n->sig.name)));
     /* a struct that is only named here (struct RuleCache *rules;) was met in a field */
     for (SigNode *n = l->sigs; n; n = n->next)
-        if (n->sig.kind == Sig_Type && !n->bound && !n->absent && !n->sig.error.size)
+        if (n->sig.kind == Sig_Type && is_of_nothing(l, n))
             complain(l, n,
                      Str8F(l->arena, "there is no C type '%.*s'",
-                           Str8Expand(Kind_IsNumber(n) ? n->sig.type->name : n->sig.name)));
+                           Str8Expand(Kind_IsNumber(n) ? missing_c_type(l, n) : n->sig.name)));
     for (SigNode *n = l->sigs; n; n = n->next)
-        if (n->sig.kind == Sig_Const && !n->bound && !n->absent && !n->sig.error.size)
+        if (n->sig.kind == Sig_Const && is_of_nothing(l, n))
             complain(
                 l, n,
                 Str8F(l->arena,

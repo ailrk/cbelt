@@ -873,7 +873,9 @@ internal void look_through_void(Checker *ck, Ty *have, Ty *want, CXCursor arg, S
     want = Solve_Known(want);
     if (!is_void || have->kind != Ty_Ptr || want->kind != Ty_Ptr || is_zero(arg) || !is_looked_at(ck, arg))
         return;
-    b32 is_wanted = Solve_Known(want->inner)->kind == Ty_Named || Solve_Known(want->inner)->kind == Ty_Number;
+    Ty *in = Solve_Known(want->inner);
+    /* unit ptr 'r: a void * of which it is only said where it points */
+    b32 is_wanted = (in->kind == Ty_Named && !Str8Match(in->name, Str8Lit("unit"))) || in->kind == Ty_Number;
     TyKind given = Solve_Known(have->inner)->kind;
     if (is_wanted && (given == Ty_Plain || given == Ty_Abstract))
         report(ck->l, arg, "type",
