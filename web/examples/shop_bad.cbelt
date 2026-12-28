@@ -1,0 +1,7 @@
+kind thing = customer | order
+type Id ('t : thing)
+type Ids ('t : thing) ('r : region)
+
+find_orders : Arena 'r ptr -> Id customer -> Ids order 'r
+order_price : Id order -> u32
+last_order_price : Id customer -> u32

@@ -10,14 +10,14 @@ sem_take : Sem ptr -> own Permit 's
 sem_give : own Permit 'r -> unit
 download : Sem ptr -> b32 -> unit
 
-// an entry is a file or a directory, and its kind says which
-kind object = file | tree
-type Hash ('k : object)
-type EntryKind ('k : object)
-Entry_File : EntryKind file
-Entry_Dir : EntryKind tree
-type Entry (?'k : object)
-Entry.kind : EntryKind 'k
-Entry.id : Hash 'k
-walk : Hash tree -> unit
-visit : Entry const ptr -> unit
+// a search finds customers and orders, and a hit's kind says which it is
+kind thing = customer | order
+type Id ('t : thing)
+type HitKind ('t : thing)
+Hit_Customer : HitKind customer
+Hit_Order : HitKind order
+type Hit (?'t : thing)
+Hit.kind : HitKind 't
+Hit.id : Id 't
+show_order : Id order -> unit
+show : Hit const ptr -> unit

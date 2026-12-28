@@ -11,48 +11,33 @@
 <main>
 <nav><a href="index.html">cbelt</a> <a href="start.html">Start</a> <a href="library.html">Library</a> <a href="examples.html">Examples</a> <a href="types.html" aria-current="page">Types</a> <a href="memory.html">Memory</a> <a href="regions.html">Regions</a> <a href="locks.html">Locks</a> <a href="ideas.html">Ideas</a> <a href="limits.html">Limits</a></nav>
 <h1>The types</h1>
-<p class="lead">What you can write in a signature.</p>
-<h2>All the words</h2>
-<div class="wide"><table>
-<thead><tr><th>In a signature</th><th>Means</th></tr></thead>
-<tbody>
-<tr><td><code>Hash commit</code></td><td><a href="#phantom">a hash of a commit. To C it is just a Hash</a></td></tr>
-<tr><td><code>Hash 'k</code></td><td><a href="#phantom">of anything, the same 'k everywhere in the signature</a></td></tr>
-<tr><td><code>Hash object</code></td><td><a href="#groups">of any kind in that group</a></td></tr>
-<tr><td><code>Ix node</code></td><td><a href="#numbers">a number that means something</a></td></tr>
-<tr><td><code>… by Ix node</code></td><td><a href="#numbers">a table indexed by that number</a></td></tr>
-<tr><td><code>T ptr option</code></td><td><a href="#option">may be 0</a></td></tr>
-<tr><td><code>String8 'r, T ptr 'r</code></td><td><a href="regions.html">points into the place 'r</a></td></tr>
-<tr><td><code>static</code></td><td><a href="regions.html">a place that never ends: literals, globals</a></td></tr>
-<tr><td><code>own T</code></td><td><a href="#own">has to be given up exactly once</a></td></tr>
-<tr><td><code>clears T</code></td><td><a href="memory.html#clears">pointers into it are dead after the call</a></td></tr>
-<tr><td><code>heap type T</code></td><td><a href="memory.html#heap">lives on the heap by itself</a></td></tr>
-<tr><td><code>locks, unlocks, locked, under</code></td><td><a href="locks.html">who takes a lock, and what it guards</a></td></tr>
-<tr><td><code>?'k</code></td><td><a href="locks.html#tags">some kind, and a field says which</a></td></tr>
-<tr><td><code>'a ptr</code></td><td><a href="#functions">a void *, of whatever type</a></td></tr>
-<tr><td><code>unit, never</code></td><td>C's void, and the result of a function that doesn't come back</td></tr>
-<tr><td><code>unsafe f : …</code></td><td>safe code can't call it</td></tr>
-</tbody></table></div>
+<p class="lead">What you can write in a signature. <a href="#words">All the words</a> are listed at the end.</p>
+<h2 id="phantom">Phantom types: <code>Id order</code></h2>
+<p>The id of a customer and the id of an order look the same in C: both are an <code>Id</code>. The compiler can't tell when you mix them up. In a signature, you add what the id belongs to:</p>
+<pre data-from="types.cbelt">show_birthday : Id person -&gt; unit</pre>
+<p>The word after <code>Id</code> is only there for the checker. The program has no trace of it, which is why it is called a phantom type. First you say which words there are:</p>
+<pre data-from="types.cbelt">kind customer = person | company
+kind thing = customer | order
+type Id ('t : thing)</pre>
+<p>A function that works for every id uses a variable:</p>
+<pre data-from="types.cbelt">same : Id 't -&gt; Id 't -&gt; b32</pre>
+<p><code>'t</code> is the same in the whole signature, so <code>same</code> compares two orders or two people, but not one of each.</p>
 
-<h2 id="phantom">Phantom types: <code>Hash 'k</code></h2>
-<pre data-from="types.cbelt">kind object = commit | tree
-kind hash = object | content
-type Hash ('k : hash)
-
-same : Hash 'k -&gt; Hash 'k -&gt; b32</pre>
-<p>The parameter says what a hash is the hash of. In C both are the same 32 bytes. <code>same</code> takes two commits or two trees, but not one of each.</p>
-
-<h2 id="groups">Groups: <code>Hash object</code></h2>
-<p>A kind inside a kind is a group. A commit can be used as an object, but an object can't be used as a commit.</p>
-<pre data-from="types.c">show_object(c);
-walk(t);
-<span class="bad">walk(c);               // argument 1 of 'walk' wants Hash tree, and this is Hash commit</span>
-<span class="bad">show_object(text);     // wants Hash object, and this is Hash content</span>
-<span class="bad">same(c, t);            // argument 2 of 'same' wants Hash commit, and this is Hash tree</span></pre>
+<h2 id="groups">Groups: <code>Id customer</code></h2>
+<p>A customer is a person or a company, so <code>customer</code> is a group. A function that takes any customer accepts both. One that takes a person doesn't accept every customer:</p>
+<pre data-from="types.cbelt">send_mail : Id customer -&gt; unit
+show_birthday : Id person -&gt; unit</pre>
+<pre data-from="types.c">send_mail(person);
+send_mail(company);
+show_birthday(person);
+<span class="bad">show_birthday(company);    // wants Id person, and this is Id company</span>
+<span class="bad">send_mail(order);          // wants Id customer, and this is Id order</span>
+<span class="bad">same(person, company);     // wants Id person, and this is Id company</span></pre>
 
 <h2 id="numbers">Numbers with a meaning: <code>newtype</code></h2>
-<pre data-from="types.cbelt">kind thing = node | string
-newtype Ix ('t : thing) = int | u32
+<p>A graph is often kept in arrays. An edge then has two numbers: the place of a node in one array, and the place of its name in another. <code>newtype</code> keeps such numbers apart:</p>
+<pre data-from="types.cbelt">kind place = node | string
+newtype Ix ('p : place) = int | u32
 Index.nodes : Node ptr 'r by Ix node
 Edge.src : Ix node
 Edge.name : Ix string</pre>
@@ -77,12 +62,34 @@ return it ? it-&gt;n : 0;</pre>
 fclose : own FILE ptr -&gt; int</pre>
 <p>A result that is <code>own</code> has to be given up exactly once, on every path. You give it up by passing it to a parameter that is <code>own</code>.</p>
 <pre data-from="types.c">FILE *f = fopen(path, "r");
-<span class="bad">return f != 0;             // returns, and 'f' (line 49) may not be given up</span></pre>
+<span class="bad">return f != 0;             // returns, and 'f' (line 50) may not be given up</span></pre>
 <p>You can read it as often as you like before that. See <a href="memory.html">memory</a>.</p>
 
 <h2 id="functions">Callbacks</h2>
 <pre>OS_ParallelRun : u32 -&gt; ('a ptr -&gt; unit) -&gt; 'a ptr -&gt; unit</pre>
 <p>In C both pointers are <code>void *</code>. cbelt checks that the function and its context have the same type.</p>
+
+<h2 id="words">All the words</h2>
+<div class="wide"><table>
+<thead><tr><th>In a signature</th><th>Means</th></tr></thead>
+<tbody>
+<tr><td><code>Id order</code></td><td><a href="#phantom">the id of an order. To C it is just an Id</a></td></tr>
+<tr><td><code>Id 't</code></td><td><a href="#phantom">the id of anything, the same 't everywhere in the signature</a></td></tr>
+<tr><td><code>Id customer</code></td><td><a href="#groups">the id of anything in that group: a person or a company</a></td></tr>
+<tr><td><code>Ix node</code></td><td><a href="#numbers">a number that means something</a></td></tr>
+<tr><td><code>… by Ix node</code></td><td><a href="#numbers">a table indexed by that number</a></td></tr>
+<tr><td><code>T ptr option</code></td><td><a href="#option">may be 0</a></td></tr>
+<tr><td><code>String8 'r, T ptr 'r</code></td><td><a href="regions.html">points into the place 'r</a></td></tr>
+<tr><td><code>static</code></td><td><a href="regions.html">a place that never ends: literals, globals</a></td></tr>
+<tr><td><code>own T</code></td><td><a href="#own">has to be given up exactly once</a></td></tr>
+<tr><td><code>clears T</code></td><td><a href="memory.html#clears">pointers into it are dead after the call</a></td></tr>
+<tr><td><code>heap type T</code></td><td><a href="memory.html#heap">lives on the heap by itself</a></td></tr>
+<tr><td><code>locks, unlocks, locked, under</code></td><td><a href="locks.html">who takes a lock, and what it guards</a></td></tr>
+<tr><td><code>?'t</code></td><td><a href="locks.html#tags">some kind, and a field says which</a></td></tr>
+<tr><td><code>'a ptr</code></td><td><a href="#functions">a void *, of whatever type</a></td></tr>
+<tr><td><code>unit, never</code></td><td>C's void, and the result of a function that doesn't come back</td></tr>
+<tr><td><code>unsafe f : …</code></td><td>safe code can't call it</td></tr>
+</tbody></table></div>
 </main>
 </body>
 </html>

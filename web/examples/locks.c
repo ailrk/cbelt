@@ -26,13 +26,13 @@ void download(Sem *slots, b32 stop) {
     sem_give(p);
 }
 
-typedef struct { u8 b[32]; } Hash;
-typedef enum { Entry_File, Entry_Dir } EntryKind;
-typedef struct { EntryKind kind; Hash id; } Entry;
-void walk(Hash tree);
+typedef struct { u32 n; } Id;
+typedef enum { Hit_Customer, Hit_Order } HitKind;
+typedef struct { HitKind kind; Id id; } Hit;
+void show_order(Id order);
 
-void visit(Entry const *e) {
-    walk(e->id);           // expect: brand
-    if (e->kind == Entry_Dir)
-        walk(e->id);
+void show(Hit const *hit) {
+    show_order(hit->id);           // expect: brand
+    if (hit->kind == Hit_Order)
+        show_order(hit->id);
 }

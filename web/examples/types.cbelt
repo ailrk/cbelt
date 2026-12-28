@@ -1,16 +1,16 @@
-// kinds of objects
-kind object = commit | tree
-kind hash = object | content
-type Hash ('k : hash)
+// customers and orders
+kind customer = person | company
+kind thing = customer | order
+type Id ('t : thing)
 
-same : Hash 'k -> Hash 'k -> b32
-show_object : Hash object -> unit
-walk : Hash tree -> unit
-brands : Hash commit -> Hash tree -> Hash content -> unit
+same : Id 't -> Id 't -> b32
+send_mail : Id customer -> unit
+show_birthday : Id person -> unit
+brands : Id person -> Id company -> Id order -> unit
 
 // numbers
-kind thing = node | string
-newtype Ix ('t : thing) = int | u32
+kind place = node | string
+newtype Ix ('p : place) = int | u32
 type Index ('r : region)
 Index.nodes : Node ptr 'r by Ix node
 Edge.src : Ix node

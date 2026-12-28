@@ -13,19 +13,22 @@
 <h1>cbelt</h1>
 <p class="lead">A type checker and a minimal base library for C.</p>
 <p>You write signatures for your functions in a separate file, and cbelt checks the C against them. The base library is about 1,500 lines: arenas, slices, strings, growing arrays and hash maps, with their signatures.</p>
-<p>This function has two bugs. cbelt reports both:</p>
-<pre data-from="notes_bad.c">u32 files_in(Hash commit) {
+<h2>An example</h2>
+<p>In a shop, every customer and every order has an id. In C both have the type <code>Id</code>, so the compiler lets you pass a customer's id where an order's belongs. A cbelt signature says which one is meant:</p>
+<pre data-from="shop_bad.cbelt">find_orders : Arena 'r ptr -&gt; Id customer -&gt; Ids order 'r
+order_price : Id order -&gt; u32</pre>
+<p><code>find_orders</code> takes the id of a customer and returns the ids of that customer's orders. The <code>'r</code> says that the list is stored in the arena you pass in. An arena is a block of memory that is freed all at once.</p>
+<p>This function should return the price of a customer's last order. It has two bugs, and cbelt reports both:</p>
+<pre data-from="shop_bad.c">u32 last_order_price(Id customer) {
     ArenaTemp t = ScratchGet(0, 0);
-    Commit c = read_commit(t.arena, commit);
-    if (!c.message.size)
-<span class="bad">        return 0;    // 't' (line 16) is not given up</span>
-<span class="bad">    u32 files = count_files(commit);   // wants Hash tree, and this is Hash commit</span>
+    Ids orders = find_orders(t.arena, customer);
+    if (!orders.count)
+<span class="bad">        return 0;                       // 't' (line 11) is not given up</span>
+<span class="bad">    u32 price = order_price(customer);  // this is Id customer</span>
     ScratchRelease(t);
-    return files;
+    return price;
 }</pre>
-<p>The signatures it uses, from <code>notes.cbelt</code>:</p>
-<pre data-from="notes_bad.cbelt">read_commit : Arena 'r ptr -&gt; Hash commit -&gt; Commit 'r
-count_files : Hash tree -&gt; u32</pre>
+<p>The first <code>return</code> forgets to release the temporary memory <code>t</code>. The line after it asks for the price of an order, but passes the customer.</p>
 <p>Your code stays C. It compiles with Clang or GCC, and the checker isn't needed for that.</p>
 
 <h2>What it checks</h2>
@@ -34,7 +37,7 @@ count_files : Hash tree -&gt; u32</pre>
 <tr><td><a href="memory.html">Ownership</a></td><td>memory and files are given up exactly once</td></tr>
 <tr><td><a href="regions.html">Regions</a></td><td>no pointer is used after its memory is gone</td></tr>
 <tr><td><a href="types.html#option"><code>option</code></a></td><td>a pointer that may be 0 is tested first</td></tr>
-<tr><td><a href="types.html">Phantom types</a></td><td>a commit's hash isn't used as a tree's</td></tr>
+<tr><td><a href="types.html">Phantom types</a></td><td>values that look the same in C but mean different things aren't mixed up, such as the ids of a customer and an order</td></tr>
 <tr><td><a href="locks.html">Locks</a></td><td>shared fields are only touched with their lock held</td></tr>
 <tr><td>Unsafe C</td><td>bare indexing, casts, <code>malloc</code> and the like only in code marked unsafe</td></tr>
 </tbody></table></div>

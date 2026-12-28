@@ -18,27 +18,27 @@
 <thead><tr><th>In cbelt</th><th>Known as</th><th>Difference</th></tr></thead>
 <tbody>
 <tr><td>signatures and locals</td><td>Hindley–Milner</td><td>every function has a written signature, only locals are inferred</td></tr>
-<tr><td><code>Hash commit</code></td><td>phantom types, <code>DataKinds</code></td><td>none</td></tr>
-<tr><td><code>Hash object</code></td><td>subtyping</td><td>only on these parameters, along groups you declare</td></tr>
+<tr><td><code>Id order</code></td><td>phantom types, <code>DataKinds</code></td><td>none</td></tr>
+<tr><td><code>Id customer</code>, a person or a company</td><td>subtyping</td><td>only on these parameters, along groups you declare</td></tr>
 <tr><td><code>Ix node</code></td><td><code>newtype</code></td><td>no constructor in the code</td></tr>
 <tr><td><code>'r</code></td><td>region types</td><td>one arena or scope is one region</td></tr>
 <tr><td><code>own</code></td><td>linear types</td><td>reading doesn't count as a use</td></tr>
 <tr><td><code>clears</code>, <code>locks</code></td><td>typestate, capabilities</td><td>a fixed set of words</td></tr>
 <tr><td><code>option</code></td><td>occurrence typing</td><td>only tests for 0</td></tr>
-<tr><td><code>?'k</code></td><td>existential types, GADTs</td><td>an <code>if</code> on the tag opens it</td></tr>
+<tr><td><code>?'t</code></td><td>existential types, GADTs</td><td>an <code>if</code> on the tag opens it</td></tr>
 </tbody></table></div>
 
 <h2>Inference</h2>
-<p>Signatures are polymorphic: <code>same : Hash 'k -> Hash 'k -> b32</code> works for every <code>'k</code>, and each call gets a fresh one. Functions are checked one at a time against the signatures of what they call. A local variable has one type in the whole function, and there is no <code>let</code> polymorphism.</p>
+<p>Signatures are polymorphic: <code>same : Id 't -> Id 't -> b32</code> works for every <code>'t</code>, and each call gets a fresh one. Functions are checked one at a time against the signatures of what they call. A local variable has one type in the whole function, and there is no <code>let</code> polymorphism.</p>
 <p>All constraints of a function are solved together, so the order of its lines doesn't matter.</p>
 
 <h2>Subtyping</h2>
-<pre data-from="types.cbelt">kind object = commit | tree
-kind hash = object | content</pre>
-<p>Kinds form a tree. <code>Hash commit</code> is a subtype of <code>Hash object</code>, which is a subtype of <code>Hash hash</code>. Three rules limit it:</p>
+<pre data-from="types.cbelt">kind customer = person | company
+kind thing = customer | order</pre>
+<p>Kinds form a tree. <code>Id person</code> is a subtype of <code>Id customer</code>, which is a subtype of <code>Id thing</code>. Three rules limit it:</p>
 <ul>
 <li>Behind a pointer that can be written through, the types must be equal.</li>
-<li>The <code>'k</code> of a call is never widened, so <code>same(commit, tree)</code> is an error.</li>
+<li>The <code>'t</code> of a call is never widened, so <code>same(person, company)</code> is an error.</li>
 <li>A local variable gets the smallest group that holds everything assigned to it.</li>
 </ul>
 
@@ -54,7 +54,7 @@ doc_close : own Doc 'r ptr -&gt; unit</pre>
 
 <h2>What changes from line to line</h2>
 <p>The flow analysis is a dataflow analysis over sets of states. A variable, field or lock may be held, given up or both, depending on the path. "Both" is an error as soon as it matters.</p>
-<p>A test refines the state. After <code>if (!p) return;</code> the pointer is known not to be 0, and after <code>if (e->kind == Entry_Dir)</code> the hidden <code>'k</code> of <code>e</code> is known to be <code>tree</code>.</p>
+<p>A test refines the state. After <code>if (!p) return;</code> the pointer is known not to be 0, and after <code>if (hit->kind == Hit_Order)</code> the hidden <code>'t</code> of <code>hit</code> is known to be <code>order</code>.</p>
 
 <h2>Left out</h2>
 <ul>

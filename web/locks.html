@@ -37,17 +37,17 @@ if (stop)
 sem_give(p);</pre>
 
 <h2 id="tags">Tags</h2>
-<p>An entry is a file or a directory, and its <code>kind</code> says which:</p>
-<pre data-from="locks.cbelt">Entry_File : EntryKind file
-Entry_Dir : EntryKind tree
-type Entry (?'k : object)
-Entry.kind : EntryKind 'k
-Entry.id : Hash 'k</pre>
+<p>A search in a shop finds customers and orders. Each hit has an id, and its <code>kind</code> says whose id it is:</p>
+<pre data-from="locks.cbelt">Hit_Customer : HitKind customer
+Hit_Order : HitKind order
+type Hit (?'t : thing)
+Hit.kind : HitKind 't
+Hit.id : Id 't</pre>
 <p>cbelt knows the type of <code>id</code> after a test of <code>kind</code>:</p>
-<pre data-from="locks.c"><span class="bad">walk(e-&gt;id);           // argument 1 of 'walk' wants Hash tree, and this is Hash object</span>
-if (e-&gt;kind == Entry_Dir)
-    walk(e-&gt;id);</pre>
-<p>After <code>e</code> is written to, it has to be tested again.</p>
+<pre data-from="locks.c"><span class="bad">show_order(hit-&gt;id);           // wants Id order, and this is Id thing</span>
+if (hit-&gt;kind == Hit_Order)
+    show_order(hit-&gt;id);</pre>
+<p>After <code>hit</code> is written to, it has to be tested again.</p>
 </main>
 </body>
 </html>

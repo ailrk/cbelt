@@ -1,17 +1,18 @@
 #include <cbelt.h>
 #include <stdio.h>
 
-typedef struct { u8 b[32]; } Hash;
-b32 same(Hash a, Hash b);
-void show_object(Hash id);
-void walk(Hash tree);
+typedef struct { u32 n; } Id;
+b32 same(Id a, Id b);
+void send_mail(Id customer);
+void show_birthday(Id person);
 
-void brands(Hash c, Hash t, Hash text) {
-    show_object(c);
-    walk(t);
-    walk(c);               // expect: brand
-    show_object(text);     // expect: brand
-    same(c, t);            // expect: brand
+void brands(Id person, Id company, Id order) {
+    send_mail(person);
+    send_mail(company);
+    show_birthday(person);
+    show_birthday(company);    // expect: brand
+    send_mail(order);          // expect: brand
+    same(person, company);     // expect: brand
 }
 
 typedef struct { u32 size; } Node;

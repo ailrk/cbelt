@@ -23,7 +23,7 @@
 <tr><td>a local struct that still owns something at the end, when other functions filled it</td><td>LeakSanitizer</td></tr>
 <tr><td>an arena that only grows</td><td>nobody</td></tr>
 <tr><td>a heap node that points into another one, after that is freed</td><td>AddressSanitizer</td></tr>
-<tr><td>two values of the same type swapped: old and new, both commits</td><td>your tests</td></tr>
+<tr><td>two values of the same type swapped, such as the ids of two orders</td><td>your tests</td></tr>
 <tr><td>the program doing the wrong thing</td><td>your tests</td></tr>
 </tbody></table></div>
 

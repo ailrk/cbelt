@@ -5,6 +5,9 @@ end. The language stays plain C: these rules only take things away.
 
     cbelt lint src/*.c -- -std=c11 -Isrc      # after --: the compiler's arguments
 
+The examples are from a version control program. A `commit` is a saved state, a `tree` is the
+list of its files, and each is found by its `Hash`.
+
 ## Which files
 
 A `.c` or `.h` file is held to the rules if it includes `<cbelt.h>` itself.

@@ -3,10 +3,14 @@
 A type checker and a minimal base library for C.
 
 You write signatures for your functions in a separate file, and cbelt checks the C
-against them:
+against them. These two are from a shop:
 
-    read_commit : Arena 'r ptr -> Hash commit -> Commit 'r
-    count_files : Hash tree -> u32
+    find_orders : Arena 'r ptr -> Id customer -> Ids order 'r
+    order_price : Id order -> u32
+
+In C, the ids of customers and orders have the same type. cbelt reports it when you pass a
+customer's id to `order_price`. The `'r` says that the list of orders is stored in the arena
+you pass in, so cbelt also reports it when the list is used after that memory is gone.
 
 It checks that memory is given up exactly once and not used afterwards, that a pointer
 that may be 0 is tested, that one kind of id isn't used as another, and that shared
@@ -24,7 +28,7 @@ The library works on Linux, macOS, Windows and in WebAssembly. The checker runs 
 With nix:
 
     nix shell github:ailrk/cbelt
-    cbelt lint src/notes.c -- -std=c11 -Isrc
+    cbelt lint src/shop.c -- -std=c11 -Isrc
 
 Or build it with just, Clang and libclang:
 
