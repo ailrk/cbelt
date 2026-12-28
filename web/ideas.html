@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The ideas behind it · cbelt</title>
+<meta name="description" content="For readers who know type systems.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<nav><a href="index.html">cbelt</a> <a href="start.html">Get started</a> <a href="library.html">Base library</a> <a href="types.html">Types</a> <a href="memory.html">Memory</a> <a href="regions.html">Regions</a> <a href="locks.html">Locks</a> <a href="ideas.html" aria-current="page">Ideas</a> <a href="limits.html">Limits</a></nav>
+<h1>The ideas behind it</h1>
+<p class="lead">For readers who know type systems.</p>
+<p>cbelt has two parts. A type system in the style of ML says which values belong together. A flow analysis follows each path through a function and tracks what is owned, dead, locked or 0.</p>
+
+<div class="wide"><table>
+<thead><tr><th>In cbelt</th><th>Known as</th><th>Difference</th></tr></thead>
+<tbody>
+<tr><td>signatures and locals</td><td>Hindley–Milner</td><td>every function has a written signature, only locals are inferred</td></tr>
+<tr><td><code>Hash commit</code></td><td>phantom types, <code>DataKinds</code></td><td>none</td></tr>
+<tr><td><code>Hash object</code></td><td>subtyping</td><td>only on these parameters, along groups you declare</td></tr>
+<tr><td><code>Ix node</code></td><td><code>newtype</code></td><td>no constructor in the code</td></tr>
+<tr><td><code>'r</code></td><td>region types</td><td>one arena or scope is one region</td></tr>
+<tr><td><code>own</code></td><td>linear types</td><td>reading doesn't count as a use</td></tr>
+<tr><td><code>clears</code>, <code>locks</code></td><td>typestate, capabilities</td><td>a fixed set of words</td></tr>
+<tr><td><code>option</code></td><td>occurrence typing</td><td>only tests for 0</td></tr>
+<tr><td><code>?'k</code></td><td>existential types, GADTs</td><td>an <code>if</code> on the tag opens it</td></tr>
+</tbody></table></div>
+
+<h2>Inference</h2>
+<p>Signatures are polymorphic: <code>same : Hash 'k -> Hash 'k -> b32</code> works for every <code>'k</code>, and each call gets a fresh one. Functions are checked one at a time against the signatures of what they call. A local variable has one type in the whole function, and there is no <code>let</code> polymorphism.</p>
+<p>The checker first collects constraints of the form "this goes there", then solves them together. The order of the lines doesn't change the result.</p>
+
+<h2>Subtyping</h2>
+<pre data-from="types.cbelt">kind object = commit | tree
+kind hash = object | content</pre>
+<p>Kinds form a tree. <code>Hash commit</code> is a subtype of <code>Hash object</code>, which is a subtype of <code>Hash hash</code>. Three rules limit it:</p>
+<ul>
+<li>Behind a pointer that can be written through, the types must be equal.</li>
+<li>The <code>'k</code> of a call is never widened, so <code>same(commit, tree)</code> is an error.</li>
+<li>A local variable gets the smallest group that holds everything assigned to it.</li>
+</ul>
+
+<h2>Linearity</h2>
+<p>A value that is <code>own</code> must be given up exactly once on every path. Passing it to a parameter without <code>own</code> borrows it. Any number of borrows can exist at the same time, and all of them can write.</p>
+<p>Rust's ownership is affine: a value may be dropped, and the compiler frees it. C has no destructors, so in cbelt forgetting it is an error.</p>
+
+<h2>Regions</h2>
+<p>Every pointer type can carry the region it points into. A result that is <code>own</code> creates a new region, and giving it up ends that region:</p>
+<pre data-from="memory.cbelt">doc_open : String8 'a -&gt; own Doc 's ptr 's
+doc_close : own Doc 'r ptr -&gt; unit</pre>
+<p>The types say which pointers lie in a region. The flow analysis says whether the region has ended at this line. Rust also needs exclusive borrows, because growing a <code>Vec</code> frees memory. Growing an array in an arena doesn't. See <a href="regions.html">regions and lifetimes</a>.</p>
+
+<h2>What changes from line to line</h2>
+<p>For each variable, field and lock the flow analysis keeps the set of states it can be in, such as held or given up. Branches are followed separately, and their sets are joined where they meet. Loops are repeated until the sets stop growing. An error is reported when one of the possible states is wrong.</p>
+<p>A test refines the state. After <code>if (!p) return;</code> the pointer is known not to be 0, and after <code>if (e->kind == Entry_Dir)</code> the hidden <code>'k</code> of <code>e</code> is known to be <code>tree</code>.</p>
+
+<h2>Left out</h2>
+<ul>
+<li><strong>Refinement types</strong> such as <code>n &lt; s.count</code>. Bounds are checked at run time.</li>
+<li><strong>Exclusive borrows.</strong> Two pointers can write to the same thing.</li>
+<li><strong>Effects.</strong> A signature doesn't say that a function does I/O or changes a global.</li>
+<li><strong>A soundness proof.</strong> Unsafe code and the signatures of other libraries are trusted.</li>
+</ul>
+
+<h2>Further reading</h2>
+<ul>
+<li>Tofte and Talpin, <em>Region-Based Memory Management</em>, 1997</li>
+<li>Grossman et al., <em>Region-Based Memory Management in Cyclone</em>, 2002</li>
+<li>Crary, Walker and Morrisett, <em>Typed Memory Management in a Calculus of Capabilities</em>, 1999</li>
+<li>Strom and Yemini, <em>Typestate: A Programming Language Concept for Enhancing Software Reliability</em>, 1986</li>
+<li>Wadler, <em>Linear Types Can Change the World!</em>, 1990</li>
+</ul>
+</main>
+</body>
+</html>

@@ -19,7 +19,7 @@ a { color: var(--region); }
 code, pre { font-family: ui-monospace, "JetBrains Mono", Menlo, monospace; font-size: .88em; }
 pre { background: var(--panel); border: 1px solid var(--line); border-radius: 6px; padding: .9rem 1rem; overflow-x: auto; line-height: 1.5; margin: .5rem 0 1rem; }
 nav { font-size: .95rem; margin-bottom: 2rem; }
-nav a { margin-right: 1rem; white-space: nowrap; }
+nav a { margin-right: .8rem; white-space: nowrap; }
 nav a[aria-current] { color: var(--text); text-decoration: none; font-weight: 600; }
 .label { display: block; margin-top: 1rem; font-size: .85rem; font-weight: 600; }
 .r { color: var(--region); font-weight: 600; }
