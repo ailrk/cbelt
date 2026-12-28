@@ -147,5 +147,5 @@ void sorted_slices(PlainSlice s, StringSlice t) {
 void hidden(void *any) {
     use_job(any);                         // expect: type pointer-cast
     copy_in(any);
-    use_job(0);
+    use_job(0); // expect: option
 }

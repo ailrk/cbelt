@@ -177,7 +177,7 @@ void lost(Holder *h, ArenaTemp borrowed) {
     ScratchRelease(k);
 #undef CBELT_UNSAFE
     ArenaTemp late;
-    if (use(0))
+    if (use(0)) // expect: option
         late = ScratchGet(0, 0);
     ScratchRelease(late);                 // expect: own
 }

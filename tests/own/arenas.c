@@ -51,7 +51,7 @@ typedef struct { Arena *kept; } Remote;
 //@ start : Remote 'r ptr -> unit
 void start(Remote *r) { r->kept = ArenaAlloc(MB(1)); } // expect: own
 //@ stop : clears Remote 'r ptr -> unit
-void stop(Remote *r) { ArenaRelease(r->kept); } // expect: own own
+void stop(Remote *r) { ArenaRelease(r->kept); } // expect: own own option
 
 //@ again : clears Remote 'r ptr -> unit
 void again(Remote *r) {

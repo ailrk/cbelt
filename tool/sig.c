@@ -245,7 +245,8 @@ internal SigType *parse_arrows(Parser *p) {
     if (!count && !fn->variadic)
         return fn->inner ? fn->inner : fn;
     /* unit -> t takes nothing */
-    if (count == 1 && !fn->variadic && fn->params->kind == SigType_Name && Str8Match(fn->params->name, Str8Lit("unit")))
+    if (count == 1 && !fn->variadic && fn->params && fn->params->kind == SigType_Name &&
+        Str8Match(fn->params->name, Str8Lit("unit")))
         fn->params = 0;
     return fn;
 }

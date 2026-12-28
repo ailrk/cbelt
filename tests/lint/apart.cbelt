@@ -1,6 +1,6 @@
 // signatures for apart.h and apart.c
 apart_plain : u32 -> unit     // of the header
-apart_long : 'a const ptr
+apart_long : 'a const ptr option
     -> u32 ->
     u64
 apart_wrong : u64 -> unit

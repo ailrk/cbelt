@@ -53,7 +53,7 @@ is left out, and `//` begins a comment. The header needn't include `<cbelt.h>`.
     Repo_ReadCommit : Arena 'r ptr -> Repo ptr -> Hash commit -> Commit 'r
 
 With what is for the checker taken off, it must be exactly the function's C
-type, or lint says so. **`option` is only read, not checked.**
+type, or lint says so. 
 
 ## Kinds, types and fields
 
@@ -215,6 +215,20 @@ that is to last as long as the program is `ArenaForever`'s. A field may be own:
 - A struct may be made with an arena that isn't its own, `Out o = { .arena = a }`.
   It then owns nothing, and need not be given up.
 
+**What may be 0.** `T ptr option` may be 0, and any other pointer may not:
+
+    Item_Find : Item 'r ptr 'r option -> u32 -> Item 'r ptr 'r option
+
+An option is tested before it is used, given to a parameter that isn't one, or
+returned as a result that isn't: `if (p)`, `if (!p) return`, `p && p->n`,
+`p ? p->n : 0`, `while (p)`. So is a field that is one. What is known of a field is
+forgotten when it is written to, or the struct is given to a function that could.
+A variable starts as what is put in it. A field that isn't declared an option is
+taken to be there; that something puts 0 in it is not seen.
+
+That `p` is there because of another variable (`n = p ? p->count : 0`) is not
+understood: ask of `p` itself.
+
 **What a function empties, it says.**
 
     ArenaClear   : clears Arena 'r ptr -> unit
@@ -302,6 +316,7 @@ for what is in the arena and what points to the caller's variables.
 | `u32 *p = s.v; p[i]` past `count`, inside the arena | nothing in a normal build |
 | two slices of one array overlapping, data races, leaks onto a long-lived arena | nothing |
 | something `own` not given up, or twice, or used after | `cbelt lint` |
+| a pointer that may be 0 (`option`), used without a test | `cbelt lint` |
 | a lock not given back, taken twice, or a guarded field without it | `cbelt lint` |
 | scratch used after its release, or kept where it outlives it | `cbelt lint` |
 | two threads writing to one thing without a lock | nothing |

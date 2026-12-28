@@ -15,7 +15,7 @@ String8Node.string : String8 'r
 String8List.first : String8Node 'r ptr 'r
 String8List.last : String8Node 'r ptr 'r
 
-CbeltSetDieHook : CbeltDieHook ptr -> unit
+CbeltSetDieHook : CbeltDieHook ptr option -> unit
 CbeltDie : char const ptr -> never
 ArenaAlloc : usize -> own Arena 's ptr 's
 // never released: for what lasts as long as the program
@@ -25,7 +25,7 @@ ArenaClear : clears Arena 'r ptr -> unit
 ArenaPos : Arena 'r ptr -> usize
 ArenaTempBegin : Arena 'r ptr -> own ArenaTemp 's
 ArenaTempEnd : own ArenaTemp 'r -> unit
-ScratchGet : Arena 'c ptr ptr -> u32 -> own ArenaTemp 's
+ScratchGet : Arena 'c ptr ptr option -> u32 -> own ArenaTemp 's
     where 's != 'c, 's = scratch
 ScratchThreadFree : unit -> unit
 Str8Prefix : String8 'a -> usize -> String8 'a
@@ -91,7 +91,7 @@ BufHex : Buf 'r ptr -> String8 'a -> unit
 BufDone : Buf 'r ptr -> String8 'r
 
 // behind the macros and what CBELT_SLICE makes: they give the right sizes
-unsafe CbeltGrow : Arena 'r ptr -> 'a ptr -> usize -> usize -> 'a ptr 'r
+unsafe CbeltGrow : Arena 'r ptr -> 'a ptr option -> usize -> usize -> 'a ptr 'r
 CbeltFits : usize -> usize -> usize
 unsafe CbeltCopyInto : 'a ptr -> usize -> String8 'b -> unit
 unsafe CbeltSort : 'a ptr -> usize -> usize -> ('a const ptr -> 'a const ptr -> int) -> unit

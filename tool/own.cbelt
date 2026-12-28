@@ -95,3 +95,17 @@ strip_casts : CXCursor -> CXCursor
 note_put : Walk 'r ptr -> CXCursor -> Owner ptr -> unit
 is_all_option : Walk 'r ptr -> Spot -> b32
 zeroes : Walk 'r ptr -> CXCursor -> b32
+set_pointer : Walk 'r ptr -> Spot -> u8 -> unit
+refine_pointer : Walk 'r ptr -> CXCursor -> b32 -> unit
+without_option : SigType 'r ptr 'r option -> SigType 'r ptr 'r option
+is_ptr_sig : SigType 'r ptr -> b32
+is_option_param : Walk 'r ptr -> CXCursor -> b32
+pointer_at : Walk 'r ptr -> Spot -> Pointer ptr 'r option
+forget_pointers : Walk 'r ptr -> Spot -> unit
+null_of : Walk 'r ptr -> CXCursor -> u8
+look_at_null : Walk 'r ptr -> CXCursor -> String8 'a -> unit
+look_at_deref : Walk 'r ptr -> CXCursor -> enum CXCursorKind -> unit
+look_at_null_args : Walk 'r ptr -> CXCursor -> SigNode ptr option -> unit
+forget_args : Walk 'r ptr -> CXCursor -> SigNode ptr option -> unit
+note_written : Walk 'r ptr -> CXCursor -> u8 -> unit
+assign : Walk 'r ptr -> CursorList -> unit
