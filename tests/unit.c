@@ -7,6 +7,7 @@ typedef struct String8 String8;
 
 #define CBELT_UNSAFE "tests: break the rules on purpose, to see them caught"
 
+#include <pthread.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -428,7 +429,105 @@ internal void heap_past_end(void) {
     g_sink = a.v[g_sink ? 1 : a.count];
 }
 
+/* Whatever was done to an arena before, a zeroed push is zero. All that is pushed is
+ * filled with junk, so what is wrongly taken for fresh is seen */
+internal u32 junk_random(u32 *state, u32 n) {
+    *state = *state * 1664525u + 1013904223u;
+    return (*state >> 8) % n;
+}
+
+internal b32 all_are(u8 const *p, usize n, u8 byte) {
+    for (usize i = 0; i < n; i++)
+        if (p[i] != byte)
+            return b_false;
+    return b_true;
+}
+
+internal void arenas_are_zeroed(void) {
+    enum {
+        MANY = 6
+    };
+    static usize const caps[] = { KB(1), KB(64), KB(64) + 1, MB(3), MB(40) };
+    Arena *a[MANY] = { 0 };
+    ArenaTemp mark[MANY] = { 0 };
+    u32 state = 7, wrong = 0;
+    for (u32 step = 0; step < 6000; step++) {
+        u32 i = junk_random(&state, MANY);
+        if (!a[i]) {
+            a[i] = ArenaAlloc(caps[junk_random(&state, ArrayCount(caps))]);
+            mark[i] = ArenaTempBegin(a[i]);
+        }
+        u32 what = junk_random(&state, 20);
+        usize left = a[i]->cap - ArenaPos(a[i]);
+        usize n = what < 2 ? junk_random(&state, MB(9)) : junk_random(&state, 300);
+        if (left <= 128 && what < 16)
+            continue;
+        n = Min(n, left - Min(left, (usize)64));
+        if (what == 19) {
+            ArenaRelease(a[i]);
+            a[i] = 0;
+        } else if (what == 18) {
+            ArenaClear(a[i]);
+            mark[i] = ArenaTempBegin(a[i]);
+        } else if (what == 17) {
+            ArenaTempEnd(mark[i]);
+        } else if (what == 16) {
+            mark[i] = ArenaTempBegin(a[i]);
+        } else if (what == 15) {
+            MemSet(ArenaPushPacked(a[i], n, 1), 0xAA, n);
+        } else if (what == 14) {
+            u64 *p = PushStruct(a[i], u64);
+            wrong += *p != 0;
+            *p = ~(u64)0;
+        } else {
+            u8 *p = what & 1 ? PushArray(a[i], u8, n) : ArenaPushZero(a[i], n);
+            wrong += !all_are(p, n, 0);
+            MemSet(p, 0xAA, n);
+        }
+    }
+    Check(wrong == 0);
+    for (u32 i = 0; i < MANY; i++)
+        if (a[i])
+            ArenaRelease(a[i]);
+}
+
+/* arenas go from thread to thread, and each is one thread's at a time */
+internal void *arenas_of_a_thread(void *arg) {
+    u32 state = (u32)(usize)arg;
+    usize wrong = 0;
+    u8 mine = (u8)(usize)arg;
+    for (u32 i = 0; i < 3000; i++) {
+        Arena *a = ArenaAlloc(junk_random(&state, 2) ? KB(4) : MB(1));
+        usize n = 1 + junk_random(&state, 3000);
+        u8 *p = PushArray(a, u8, n);
+        wrong += !all_are(p, n, 0);
+        MemSet(p, mine, n);
+        ArenaTemp t = ScratchGet(0, 0);
+        wrong += *PushStruct(t.arena, u64) != 0;
+        ScratchRelease(t);
+        wrong += !all_are(p, n, mine);
+        ArenaRelease(a);
+    }
+    ScratchThreadFree();
+    return (void *)wrong;
+}
+
+internal void arenas_in_threads(void) {
+    pthread_t threads[8];
+    usize wrong = 0;
+    for (usize i = 0; i < ArrayCount(threads); i++)
+        pthread_create(&threads[i], 0, arenas_of_a_thread, (void *)(i + 1));
+    for (usize i = 0; i < ArrayCount(threads); i++) {
+        void *is = 0;
+        pthread_join(threads[i], &is);
+        wrong += (usize)is;
+    }
+    Check(wrong == 0);
+}
+
 int main(void) {
+    arenas_are_zeroed();
+    arenas_in_threads();
     heap();
     Check(crashes(heap_past_end));
     Check(crashes(pair_grown_on_shared));

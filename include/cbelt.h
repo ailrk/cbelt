@@ -57,6 +57,14 @@ typedef void CbeltDieHook(char const *msg);
 void CbeltSetDieHook(CbeltDieHook *hook);
 _Noreturn void CbeltDie(char const *msg);
 
+#if defined(__SANITIZE_ADDRESS__)
+#define CBELT_ASAN 1
+#elif defined(__has_feature)
+#if __has_feature(address_sanitizer)
+#define CBELT_ASAN 1
+#endif
+#endif
+
 /* ---- arenas ----
  * A linear allocator over one big reservation of address space. The system
  * backs only the pages that are touched, so reserve generously. Lifetimes
@@ -73,7 +81,8 @@ typedef struct Arena {
     u8 *base;
     usize pos;
     usize cap;
-    usize peak; /* the most it held since memory was last given back */
+    usize peak;   /* what lies above it, and above pos, was never written to: it is zero */
+    usize mapped; /* bytes from the system; 0: it is a small one, from malloc */
 } Arena;
 
 typedef struct ArenaTemp {
@@ -81,6 +90,8 @@ typedef struct ArenaTemp {
     usize pos;
 } ArenaTemp;
 
+/* Cheap enough for one small tree: up to 64 KB it is one malloc, and a bigger one that
+ * was released is used again. */
 Arena *ArenaAlloc(usize cap);   /* whoever has it releases it, or gives it to something that does */
 Arena *ArenaForever(usize cap); /* the same, never to be released: what is in it lasts as long as the program */
 void ArenaRelease(Arena *arena);
@@ -89,9 +100,32 @@ void *ArenaPush(Arena *arena, usize size);                     /* 8-aligned, not
 void *ArenaPushZero(Arena *arena, usize size);                 /* 8-aligned, zeroed */
 /* no gap under ASan either: for an array or a string that grows in place on an arena of its own */
 void *ArenaPushPacked(Arena *arena, usize size, usize align);
+void *CbeltPushSlow(Arena *arena, usize elem, usize count, usize align);
+void CbeltZeroUsed(Arena *arena, void *mem, usize size);
 /* count elements; dies if the size doesn't fit. At least 8-aligned */
-void *ArenaPushCount(Arena *arena, usize elem, usize count, usize align);
-void *ArenaPushCountZero(Arena *arena, usize elem, usize count, usize align);
+__attribute__((unused)) static inline void *ArenaPushCount(Arena *arena, usize elem, usize count, usize align) {
+#ifndef CBELT_ASAN
+    usize size, to = align < 8 ? 8 : align;
+    usize start = (arena->pos + to - 1) & ~(to - 1);
+    /* the base is aligned to 16 */
+    if (__builtin_expect(to <= 16 && !__builtin_mul_overflow(elem, count, &size) && start <= arena->cap &&
+                             size <= arena->cap - start,
+                         1)) {
+        arena->pos = start + size;
+        return arena->base + start;
+    }
+#endif
+    return CbeltPushSlow(arena, elem, count, align);
+}
+__attribute__((unused)) static inline void *ArenaPushCountZero(Arena *arena, usize elem, usize count, usize align) {
+    void *mem = ArenaPushCount(arena, elem, count, align);
+    usize size = elem * count; /* it fits: ArenaPushCount looked */
+    if (__builtin_constant_p(size) && size <= 256)
+        __builtin_memset(mem, 0, size);
+    else
+        CbeltZeroUsed(arena, mem, size);
+    return mem;
+}
 void ArenaPopTo(Arena *arena, usize pos);
 void ArenaClear(Arena *arena);
 usize ArenaPos(Arena *arena);

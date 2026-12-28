@@ -62,6 +62,8 @@ unsafe ArenaPushAligned : Arena 'r ptr -> usize -> usize -> 'a ptr 'r
 unsafe ArenaPush : Arena 'r ptr -> usize -> 'a ptr 'r
 unsafe ArenaPushZero : Arena 'r ptr -> usize -> 'a ptr 'r
 unsafe ArenaPushPacked : Arena 'r ptr -> usize -> usize -> 'a ptr 'r
+unsafe CbeltPushSlow : Arena 'r ptr -> usize -> usize -> usize -> 'a ptr 'r
+unsafe CbeltZeroUsed : Arena 'r ptr -> 'a ptr -> usize -> unit
 unsafe ArenaPushCount : Arena 'r ptr -> usize -> usize -> usize -> 'a ptr 'r
 unsafe ArenaPushCountZero : Arena 'r ptr -> usize -> usize -> usize -> 'a ptr 'r
 // everything pushed since then is gone; ArenaTempEnd knows which that is

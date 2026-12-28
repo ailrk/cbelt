@@ -339,3 +339,22 @@ Left out, though asked about: `result`. A dropped answer is for `warn_unused_res
 and no mistake with an output that wasn't set has been seen.
 
 Not tried on real code yet: gyt and lopan hardly use the heap.
+
+## What allocation costs
+
+Arenas should be cheap enough that nobody avoids them, so `just bench` measures them next
+to `malloc`. What makes them fast:
+
+- Up to 64 KB of room, an arena is one block from `malloc`.
+- A bigger one that is released is kept, up to 8 of them for all threads, with at most
+  256 KB or so of real memory each. Asking the system again took 4 to 7 microseconds.
+- The usual push is inline.
+- Memory that comes from the system is zero already. `peak` says how far it was written
+  to, and only that is zeroed.
+
+The price: in a normal build, using an arena after its release may read something else
+instead of crashing. `cbelt lint` finds that, and with AddressSanitizer bigger arenas are
+not used again, so it is seen there.
+
+`HeapNew` is `calloc`. A pool of our own was not built: it would gain a few nanoseconds,
+and break when something from `malloc` is given to `HeapFree`.

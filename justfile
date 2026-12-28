@@ -6,7 +6,7 @@ checked := "-g -O1 -fsanitize=address,undefined -fno-sanitize-recover=undefined 
 
 tool    := "tool/sig.c tool/source.c tool/lint.c tool/kind.c tool/region.c tool/solve.c tool/brand.c tool/own.c tool/tell.c tool/main.c"
 tool_bin := "dist/cbelt"
-sources := "include/*.h src/*.c tool/*.c tool/*.h tests/*.c"
+sources := "include/*.h src/*.c tool/*.c tool/*.h tests/*.c bench/*.c"
 
 # list recipes
 default:
@@ -29,6 +29,12 @@ test:
     {{cc}} {{warn}} {{checked}} src/cbelt.c {{tool}} -lclang -o dist/cbelt-checked
     ASAN_OPTIONS=detect_leaks=0 bash tests/lint.sh "$PWD/dist/cbelt-checked"
     ASAN_OPTIONS=detect_leaks=0 just tool_bin=dist/cbelt-checked lint
+
+# how long memory takes, next to malloc
+bench:
+    mkdir -p dist
+    {{cc}} {{warn}} {{bounds}} -O2 -g src/cbelt.c bench/memory.c -o dist/bench-memory
+    dist/bench-memory
 
 # cbelt's own code, by its own rules
 lint:

@@ -36,3 +36,8 @@ moved_past_end : unit -> unit
 pair_grown_on_shared : unit -> unit
 heap : unit -> unit
 heap_past_end : unit -> unit
+junk_random : u32 ptr -> u32 -> u32
+all_are : u8 const ptr -> usize -> u8 -> b32
+arenas_are_zeroed : unit -> unit
+arenas_of_a_thread : unit ptr static -> unit ptr static
+arenas_in_threads : unit -> unit

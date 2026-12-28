@@ -15,14 +15,6 @@
 #endif
 #include <sys/mman.h>
 
-#if defined(__SANITIZE_ADDRESS__)
-#define CBELT_ASAN 1
-#elif defined(__has_feature)
-#if __has_feature(address_sanitizer)
-#define CBELT_ASAN 1
-#endif
-#endif
-
 #ifdef CBELT_ASAN
 #include <sanitizer/asan_interface.h>
 #define Poison(p, n)   __asan_poison_memory_region((p), (n))
@@ -58,29 +50,91 @@ _Noreturn void CbeltDie(char const *msg) {
 #ifndef SCRATCH_RESERVE
 #define SCRATCH_RESERVE GB(8) /* reserved, not used: the system backs only what is touched */
 #endif
-/* what an arena held for a while goes back to the system once it is this much */
+/* what an arena held for a while goes back to the system, but for this much */
 #define ARENA_GIVE_BACK MB(4)
 
 _Static_assert(sizeof(Arena) <= ARENA_HEADER, "an arena's header fits before its memory");
 
 global _Thread_local Arena *g_scratch[SCRATCH_COUNT];
 
+/* Up to this much room an arena is one block from malloc: the system is slow to ask */
+#define ARENA_SMALL KB(64)
+
+/* Bigger ones that were released, for whoever wants one next, in any thread. Not with
+ * ASan: there, what is used after its release is to be noticed */
+#define SPARE_COUNT  8
+#define SPARE_MAPPED MB(16)  /* at least, so that one fits another's use */
+#define SPARE_USED   KB(256) /* what one may keep of the system's memory */
+global Arena *g_spare[SPARE_COUNT];
+
+internal b32 spare_put(Arena *arena) {
+    for (u32 i = 0; i < SPARE_COUNT; i++) {
+        Arena *none = 0;
+        if (!__atomic_load_n(&g_spare[i], __ATOMIC_RELAXED) &&
+            __atomic_compare_exchange_n(&g_spare[i], &none, arena, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED))
+            return b_true;
+    }
+    return b_false;
+}
+
+internal Arena *spare_take(usize total) {
+    for (u32 i = 0; i < SPARE_COUNT; i++) {
+        if (!__atomic_load_n(&g_spare[i], __ATOMIC_RELAXED))
+            continue;
+        Arena *arena = __atomic_exchange_n(&g_spare[i], 0, __ATOMIC_ACQUIRE);
+        if (arena && arena->mapped >= total)
+            return arena;
+        if (arena && !spare_put(arena))
+            munmap(arena, arena->mapped);
+    }
+    return 0;
+}
+
+/* whole pages above `keep` go back to the system, and read as zero again */
+internal void arena_give_back(Arena *arena, usize keep) {
+    /* offsets from the block's start, which is page aligned; 64K: no page is bigger */
+    usize from = AlignUpPow2(ARENA_HEADER + keep, (usize)KB(64));
+    usize to = Min(AlignUpPow2(ARENA_HEADER + arena->peak, (usize)KB(64)), arena->mapped);
+    if (to <= from)
+        return;
+#ifdef __linux__
+    if (madvise((u8 *)arena + from, to - from, MADV_DONTNEED) == 0)
+        arena->peak = from - ARENA_HEADER;
+#endif
+}
+
 Arena *ArenaAlloc(usize cap) {
     usize total;
-    if (__builtin_add_overflow(cap, (usize)ARENA_HEADER, &total))
+    if (__builtin_add_overflow(cap, (usize)ARENA_HEADER, &total) || total > (usize)1 << 62)
         CbeltDie("an arena too big to reserve");
-    int flags = MAP_PRIVATE | MAP_ANONYMOUS;
+    Arena *arena = 0;
+    if (cap <= ARENA_SMALL) {
+        arena = malloc(total);
+        if (!arena)
+            CbeltDie("out of memory");
+        arena->mapped = 0;
+        arena->peak = cap; /* who knows what is in it */
+    } else {
+        arena = spare_take(total);
+    }
+    if (!arena) {
+        usize mapped = SPARE_MAPPED;
+        while (mapped < total)
+            mapped *= 2;
+        int flags = MAP_PRIVATE | MAP_ANONYMOUS;
 #ifdef MAP_NORESERVE
-    flags |= MAP_NORESERVE;
+        flags |= MAP_NORESERVE;
 #endif
-    void *mem = mmap(0, total, PROT_READ | PROT_WRITE, flags, -1, 0);
-    if (mem == MAP_FAILED)
-        CbeltDie("could not reserve memory for an arena");
-    Arena *arena = (Arena *)mem;
-    arena->base = (u8 *)mem + ARENA_HEADER;
+        void *mem = mmap(0, mapped, PROT_READ | PROT_WRITE, flags, -1, 0);
+        if (mem == MAP_FAILED)
+            CbeltDie("could not reserve memory for an arena");
+        arena = (Arena *)mem;
+        arena->mapped = mapped;
+        arena->peak = 0;
+    }
+    arena->base = (u8 *)arena + ARENA_HEADER;
     arena->pos = 0;
     arena->cap = cap;
-    arena->peak = 0;
     /* only the start: shadow for gigabytes would be slow to fill. The rest is
      * poisoned a piece at a time, ahead of the pushes (arena_push) */
     Poison(arena->base, Min(cap, (usize)KB(64)));
@@ -92,9 +146,18 @@ Arena *ArenaForever(usize cap) {
 }
 
 void ArenaRelease(Arena *arena) {
-    usize total = ARENA_HEADER + arena->cap;
     Unpoison(arena->base, Min(arena->cap, arena->peak + KB(64)));
-    munmap(arena, total);
+    if (!arena->mapped) {
+        free(arena);
+        return;
+    }
+    arena->peak = Max(arena->peak, arena->pos);
+    if (!ARENA_GAP) {
+        arena_give_back(arena, SPARE_USED);
+        if (arena->peak <= SPARE_USED + KB(64) && spare_put(arena))
+            return;
+    }
+    munmap(arena, arena->mapped);
 }
 
 internal void *arena_push(Arena *arena, usize size, usize align, usize gap) {
@@ -113,8 +176,8 @@ internal void *arena_push(Arena *arena, usize size, usize align, usize gap) {
     Unpoison(mem, size);
     Poison(arena->base + end, Min(gap + KB(64), arena->cap - end));
     arena->pos = next;
-    if (next > arena->peak)
-        arena->peak = next;
+    if (ARENA_GAP && next > arena->peak)
+        arena->peak = next; /* how far the poison goes. Without ASan it moves when pos goes back */
     return mem;
 }
 
@@ -128,7 +191,7 @@ void *ArenaPush(Arena *arena, usize size) {
 
 void *ArenaPushZero(Arena *arena, usize size) {
     void *mem = ArenaPush(arena, size);
-    MemZero(mem, size);
+    CbeltZeroUsed(arena, mem, size);
     return mem;
 }
 
@@ -136,38 +199,30 @@ void *ArenaPushPacked(Arena *arena, usize size, usize align) {
     return arena_push(arena, size, align, 0);
 }
 
-void *ArenaPushCount(Arena *arena, usize elem, usize count, usize align) {
+void *CbeltPushSlow(Arena *arena, usize elem, usize count, usize align) {
     usize size;
     if (Unlikely(__builtin_mul_overflow(elem, count, &size)))
         CbeltDie("an array too big for any arena");
     return ArenaPushAligned(arena, size, Max(align, (usize)8));
 }
 
-void *ArenaPushCountZero(Arena *arena, usize elem, usize count, usize align) {
-    void *mem = ArenaPushCount(arena, elem, count, align);
-    MemZero(mem, elem * count); /* it fits: ArenaPushCount looked */
-    return mem;
-}
-
-/* whole pages above what is held now, if there are many. A page given back
- * reads as zero again */
-internal void arena_give_back(Arena *arena) {
-    if (arena->peak - arena->pos < ARENA_GIVE_BACK)
-        return;
-    /* offsets from the block's start, which is page aligned; 64K: no page is bigger */
-    usize from = AlignUpPow2(ARENA_HEADER + arena->pos, (usize)KB(64));
-    usize to = Min(AlignUpPow2(ARENA_HEADER + arena->peak, (usize)KB(64)), ARENA_HEADER + arena->cap);
-    if (to > from)
-        madvise((u8 *)arena + from, to - from, MADV_DONTNEED);
-    arena->peak = arena->pos;
+/* mem was just pushed: what of it was written to before is zeroed */
+void CbeltZeroUsed(Arena *arena, void *mem, usize size) {
+    usize start = (usize)((u8 *)mem - arena->base);
+    if (ARENA_GAP)
+        MemZero(mem, size);
+    else if (start < arena->peak)
+        MemZero(mem, Min(size, arena->peak - start));
 }
 
 void ArenaPopTo(Arena *arena, usize pos) {
     Assert(pos <= arena->pos);
     Poison(arena->base + pos, arena->pos - pos);
+    arena->peak = Max(arena->peak, arena->pos);
     arena->pos = pos;
-    if (!ARENA_GAP) /* with ASan, peak says how far the poison goes */
-        arena_give_back(arena);
+    /* with ASan, peak says how far the poison goes */
+    if (!ARENA_GAP && arena->mapped && arena->peak - pos >= ARENA_GIVE_BACK)
+        arena_give_back(arena, pos + ARENA_GIVE_BACK);
 }
 
 void ArenaClear(Arena *arena) {
