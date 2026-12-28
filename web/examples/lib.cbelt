@@ -1,0 +1,6 @@
+type Sizes ('r : region)
+
+next_size : unit -> u32
+room_for : u32 -> usize
+largest : Sizes 'r -> u32
+is_vowel : u8 -> b32

@@ -5,6 +5,7 @@
 - <pre data-from="a.c a.cbelt">: each line stands in one of these files, but for the
   comment after it. In a line marked as wrong that comment is cbelt's message
 - every link between the pages leads somewhere
+- library.html has every macro of cbelt_lib.h
 """
 import collections, html, html.parser, pathlib, re, subprocess, sys
 
@@ -86,6 +87,11 @@ for name, page in pages.items():
             message = line.partition("//!")[2].strip()
             if message and message not in output:
                 problems.append(f"{name}: cbelt doesn't say: {message}")
+
+names = re.findall(r"^#define (\w+)", (pathlib.Path(include) / "cbelt_lib.h").read_text(), re.M)
+library = (here / "library.html").read_text()
+problems += [f"library.html: {n} of cbelt_lib.h isn't on it" for n in names
+             if not n.startswith(("Cbelt", "CBELT")) and not re.search(rf"\b{n}\b", library)]
 
 print("\n".join(problems) or f"✓ site: {len(said)} examples, {len(pages)} pages, {shown} lines of code, all as cbelt says")
 sys.exit(bool(problems))
