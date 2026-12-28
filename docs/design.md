@@ -76,7 +76,8 @@ under ASan cbelt's arenas poison what is not pushed and leave gaps of 16 bytes.
 
 Arenas, scoped scratch, slices and growable arrays made by macro (`CBELT_SLICE`,
 `CBELT_ARRAY`), room that is used again (`Room`), a buffer of known size (`Buf`).
-`malloc`/`free` only in unsafe code. Sizes that wrap and arenas that are full die.
+The heap, too, for what has one owner: `HeapNew`, `HeapFree`, `CBELT_HEAP_ARRAY`. Sizes
+that wrap and arenas that are full die.
 
 Not there: pools with generational handles, hashing, interning, the OS layer,
 Windows and wasm. gyt has its own of what it needs.
@@ -325,3 +326,16 @@ Since then, asked of all of lopan and gyt:
 So the checker has yet to find something that hurts, in two finished and well tested
 projects. That is where it has the least to find.
 
+## The heap (2026-12-28)
+
+To the checker a thing on the heap is an arena with one thing in it: `own`, by path, was
+there already. New is that a struct may be such a thing itself (`heap type`), and that
+owning tells things apart. A list has one `'r`, so freeing a node would end all of it;
+but if `next` owns its node, that isn't the one `n` has. No region for each object, as
+Rust has it, and no rule of one writer: who moves or frees what others look at says
+`clears`. Shared things stay out.
+
+Left out, though asked about: `result`. A dropped answer is for `warn_unused_result`,
+and no mistake with an output that wasn't set has been seen.
+
+Not tried on real code yet: gyt and lopan hardly use the heap.

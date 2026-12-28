@@ -128,7 +128,7 @@ pointer only if it is to `const`: something else might be written there.
 | `n * 2` and the rest | a plain number |
 | `n == m`, `n < x` | fine; `n == id` is wrong |
 
-Words with a meaning: `clears`, `by`, `locks`, `unlocks`, `locked`, `under`, `static`, `scratch`, `kind`, `type`, `newtype`, `unsafe`, `where`, `ptr`, `const`,
+Words with a meaning: `heap`, `clears`, `by`, `locks`, `unlocks`, `locked`, `under`, `static`, `scratch`, `kind`, `type`, `newtype`, `unsafe`, `where`, `ptr`, `const`,
 `option`, `own`, `unit`, `never`, `struct`, `enum`, `region`, `any`.
 
 ## Functions handed on
@@ -157,7 +157,7 @@ kept: nothing is made there.
 
 | Not | But |
 |---|---|
-| `malloc`, `calloc`, `realloc`, `free`, `alloca` | arenas, `ScratchGet` |
+| `malloc`, `calloc`, `realloc`, `free`, `alloca` | arenas, `ScratchGet`, `HeapNew`, `CBELT_HEAP_ARRAY` |
 | `p[i]`, `*(p + i)`, `p++` on a bare pointer | `s.v[i]` on a slice, `s.str[i]` on a `String8` |
 | setting `v` and `count`, or `str` and `size`, by hand | `NameMake`, `NameSub`, `NamePush`, `Str8Prefix` and the like |
 | `Str8(p, n)`, `Str8Range` | `Str8Lit`, `Str8F`, `Str8Copy`, slicing |
@@ -214,6 +214,32 @@ that is to last as long as the program is `ArenaForever`'s. A field may be own:
 - An `option` is held or not: `if (p->f)` and `if (!p->f)` tell.
 - A struct may be made with an arena that isn't its own, `Out o = { .arena = a }`.
   It then owns nothing, and need not be given up.
+
+**The heap.** For what ends by itself, and not with an arena:
+
+    heap type Node ('r : region)
+    Node.next : own Node 'r ptr 'r option
+    List.head : own Node 'r ptr 'r option
+
+    Node *n = HeapNew(Node);          // zeroed
+    HeapFree(n);
+
+- A thing on the heap has one owner, a variable or a field that is `own`. A `heap type`
+  is itself on the heap whenever it is owned, besides what its fields own. So before
+  `HeapFree(n)` each of those is to be empty, given up or moved elsewhere.
+- `l->head = n->next` moves the rest of the list, and `n`, which came from `l->head`, is
+  on its own then. Two variables that each own something have two things: `next` is
+  good when `n` is freed. What only looks at something in the same `'r` is not.
+- `T const *` only looks, and never owns.
+- What needs `clears` of an arena needs it here: a function that frees something out of
+  a struct it was given says so.
+
+`CBELT_HEAP_ARRAY(Ints, IntSlice, i32)` makes an array that grows on the heap, with
+`Ints.v : own i32 ptr 'r option`. `IntsAppend(&a, x)` may move it, so pointers into it
+are dead after that.
+
+Not followed, and refused: an owner in an array (`v[i]`), a place reached by `T **`, and
+what has more than one owner. That is for an arena, or for unsafe code.
 
 **What may be 0.** `T ptr option` may be 0, and any other pointer may not:
 

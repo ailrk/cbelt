@@ -81,6 +81,14 @@ internal b32 is_banned_function(String8 name) {
     return b_false;
 }
 
+internal char const *heap_instead(String8 name) {
+    static char const *const names[] = { "malloc", "calloc", "realloc", "free" };
+    for (u32 i = 0; i < ArrayCount(names); i++)
+        if (Str8Match(name, Str8C(names[i])))
+            return ": an arena, HeapNew and HeapFree, or CBELT_HEAP_ARRAY";
+    return "";
+}
+
 /* once for each function: where it is declared, else where it is first used */
 internal void report_no_signature(Lint *l, CXCursor at, CXCursor fn) {
     ArenaTemp t = ScratchGet(&l->arena, 1);
@@ -111,7 +119,8 @@ internal void check_function_use(Lint *l, CXCursor c, CXCursor fn) {
     SigNode *sig = find_sig(l, name);
     b32 is_builtin = Str8HasPrefix(name, Str8Lit("__builtin_"));
     if (is_banned_function(name))
-        report(l, c, "banned-call", Str8F(t.arena, "'%.*s' is not for safe code", Str8Expand(name)));
+        report(l, c, "banned-call",
+               Str8F(t.arena, "'%.*s' is not for safe code%s", Str8Expand(name), heap_instead(name)));
     else if (sig && sig->sig.unsafe)
         report(l, c, "unsafe-call", Str8F(t.arena, "'%.*s' is unsafe to call", Str8Expand(name)));
     else if (!sig && !is_builtin && !made_by_library(l, fn))

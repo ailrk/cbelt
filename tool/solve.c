@@ -436,6 +436,8 @@ internal b32 join_regions(Solver *s, RegionRule *r) {
     if (from->is && to->is) {
         if (r->flow->moves && from->is->kind == Origin_Scope) {
             Region_Keep(s->l->arena, from->is, to->is);
+        } else if (r->flow->moves && to->is->kind == Origin_Scope && Region_Outlives(from->is, to->is)) {
+            Region_Add(s->l->arena, &to->is->holds, from->is); /* n->next = l->head: a new node before older ones */
         } else if (from->is != to->is && !r->flow->lives) {
             r->flow->lives = from->is;
             r->flow->wanted = to->is;

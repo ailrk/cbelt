@@ -942,7 +942,8 @@ internal b32 is_array_of(Checker *ck, String8 function, CXType c) {
     String8 array = Kind_NameOf(ck->l, c);
     String8 does = Str8Skip(function, array.size);
     return array.size && Str8HasPrefix(function, array) &&
-           (Str8Match(does, Str8Lit("Push")) || Str8Match(does, Str8Lit("Grow")) || Str8Match(does, Str8Lit("Cut")));
+           (Str8Match(does, Str8Lit("Push")) || Str8Match(does, Str8Lit("Append")) ||
+            Str8Match(does, Str8Lit("Release")) || Str8Match(does, Str8Lit("Grow")) || Str8Match(does, Str8Lit("Cut")));
 }
 
 internal b32 takes_two_regions(Checker *ck, CXCursor fn) {
@@ -1034,6 +1035,14 @@ internal Ty *infer_call(Checker *ck, CXCursor c) {
             goes(ck, have, want, arg, argument_said(ck, name, (u32)i + 1));
             note_arenas(ck, have, arg);
         }
+    }
+    if (made && Str8Match(Str8Suffix(name, 6), Str8Lit("Append"))) {
+        /* it is in new memory now, and that is the array's */
+        Ty *from = pointer_to(ck, &g_plain, b_false);
+        Ty *to = pointer_to(ck, &g_plain, b_false);
+        from->region = new_scope(ck, c, b_true);
+        to->region = binding_of(ck, &in, in.shared_name)->region;
+        Solve_Move(&ck->solver, from, to, c, Str8Lit("what the array holds"));
     }
     return type_from_c(ck, clang_getCursorType(c), made ? &in : 0);
 }

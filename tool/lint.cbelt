@@ -23,3 +23,4 @@ holds_pointer : CXType -> b32
 check_not_zeroed : Lint 'r ptr -> CXCursor -> CXType -> unit
 look_items : CXCursor -> CXClientData -> enum CXVisitorResult
 look_not_zeroed : Lint 'r ptr -> CXCursor -> enum CXCursorKind -> unit
+heap_instead : String8 'a -> char const ptr static

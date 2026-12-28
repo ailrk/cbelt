@@ -34,3 +34,5 @@ next_number : unit -> u32
 test_once : unit -> unit
 moved_past_end : unit -> unit
 pair_grown_on_shared : unit -> unit
+heap : unit -> unit
+heap_past_end : unit -> unit

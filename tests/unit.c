@@ -384,7 +384,53 @@ internal void pair_grown_on_shared(void) {
     GrowCounted(shared, two.numbers, two.n);
 }
 
+CBELT_HEAP_ARRAY(Heaps, U32Slice, u32);
+typedef struct Link Link;
+struct Link {
+    Link *next;
+    u32 n;
+};
+
+internal void heap(void) {
+    Link *first = 0;
+    for (u32 i = 0; i < 100; i++) {
+        Link *l = HeapNew(Link);
+        Check(!l->next && !l->n);
+        l->n = i;
+        l->next = first;
+        first = l;
+    }
+    u32 sum = 0;
+    while (first) {
+        Link *next = first->next;
+        sum += first->n;
+        HeapFree(first);
+        first = next;
+    }
+    Check(sum == 4950);
+    HeapFree(0);
+    Heaps a = { 0 };
+    for (u32 i = 0; i < 1000; i++)
+        HeapsAppend(&a, i);
+    Check(a.count == 1000 && a.v[999] == 999 && HeapsView(a).count == 1000);
+    HeapsCut(&a, 10);
+    HeapsAppend(&a, 7);
+    Check(a.count == 11 && a.v[9] == 9 && a.v[10] == 7);
+    HeapsRelease(&a);
+    Check(!a.count && !a.v && !a.cap);
+    HeapsAppend(&a, 3);
+    Check(a.count == 1 && a.v[0] == 3);
+    HeapsRelease(&a);
+}
+internal void heap_past_end(void) {
+    Heaps a = { 0 };
+    HeapsAppend(&a, 1);
+    g_sink = a.v[g_sink ? 1 : a.count];
+}
+
 int main(void) {
+    heap();
+    Check(crashes(heap_past_end));
     Check(crashes(pair_grown_on_shared));
     Check(crashes(count_of_another));
     Check(crashes(grown_on_shared));

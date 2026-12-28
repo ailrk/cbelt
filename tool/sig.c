@@ -363,6 +363,10 @@ Sig Sig_Parse(Arena *arena, String8 text) {
     Parser parser = { .arena = arena, .rest = text };
     Parser *p = &parser;
     advance(p);
+    if (tok_is(p, Str8Lit("heap")) && Str8HasPrefix(Str8Trim(p->rest), Str8Lit("type "))) {
+        sig.on_heap = b_true;
+        advance(p);
+    }
     /* a function may be called type, newtype, kind or unsafe: then a ':' follows */
     String8 after = Str8Trim(p->rest);
     b32 is_name = Str8HasPrefix(after, Str8Lit(":")) || Str8HasPrefix(after, Str8Lit("."));

@@ -916,6 +916,10 @@
     "named": true
   },
   {
+    "type": "heap",
+    "named": false
+  },
+  {
     "type": "identifier",
     "named": true
   },

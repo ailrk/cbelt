@@ -207,6 +207,30 @@ void ScratchThreadFree(void) {
     }
 }
 
+/* ---- the heap ---- */
+
+void *CbeltHeapNew(usize size) {
+    void *p = calloc(1, size);
+    if (!p)
+        CbeltDie("out of memory");
+    return p;
+}
+
+void HeapFree(void *p) {
+    free(p);
+}
+
+void *CbeltHeapGrow(void *v, usize elem, usize *cap) {
+    usize more = *cap ? *cap * 2 : 8, size;
+    if (more < *cap || __builtin_mul_overflow(more, elem, &size))
+        CbeltDie("an array too big for the heap");
+    void *grown = realloc(v, size);
+    if (!grown)
+        CbeltDie("out of memory");
+    *cap = more;
+    return grown;
+}
+
 /* ---- strings ---- */
 
 internal b32 is_space(u8 c) {

@@ -269,6 +269,47 @@ void CbeltSort(void *v, usize count, usize size, CbeltOrder *order);
     }                                                                                                                     \
     _Static_assert(1, "")
 
+/* ---- the heap ----
+ * For what ends by itself, and not with an arena. Each thing has one owner: a
+ * variable, or a field that is `own`.
+ *     Node *n = HeapNew(Node);                      // zeroed
+ *     HeapFree(n);
+ * and arrays that grow, and move when they do:
+ *     CBELT_HEAP_ARRAY(Ints, IntSlice, i32);        // after its slice
+ *     Ints a = { 0 };
+ *     IntsAppend(&a, 5);                            // pointers into it are no good after this
+ *     IntsCut(&a, 1);
+ *     IntSlice s = IntsView(a);
+ *     IntsRelease(&a);                              // a is empty then, and can be used again
+ * With ArenaAlloc and CBELT_ARRAY's Grow an array never moves. */
+#define HeapNew(T) ((T *)CbeltHeapNew(sizeof(T)))
+void *CbeltHeapNew(usize size);
+void HeapFree(void *p); /* 0 is fine */
+void *CbeltHeapGrow(void *v, usize elem, usize *cap);
+#define CBELT_HEAP_ARRAY(Name, Slice, T)                                                                               \
+    typedef struct {                                                                                                   \
+        usize count, cap;                                                                                              \
+        T *v COUNTED(count);                                                                                           \
+    } Name;                                                                                                            \
+    __attribute__((unused)) static inline void Name##Append(Name *a, T x) {                                            \
+        if (a->count == a->cap)                                                                                        \
+            a->v = (T *)CbeltHeapGrow(a->v, sizeof(T), &a->cap);                                                       \
+        a->count++;                                                                                                    \
+        a->v[a->count - 1] = x;                                                                                        \
+    }                                                                                                                  \
+    __attribute__((unused)) static inline void Name##Cut(Name *a, usize count) {                                       \
+        if (count < a->count)                                                                                          \
+            a->count = count;                                                                                          \
+    }                                                                                                                  \
+    __attribute__((unused)) static inline void Name##Release(Name *a) {                                                \
+        HeapFree(a->v);                                                                                                \
+        *a = (Name){ 0 };                                                                                              \
+    }                                                                                                                  \
+    __attribute__((unused)) static inline Slice Name##View(Name a) {                                                   \
+        return (Slice){ .count = a.count, .v = a.v };                                                                  \
+    }                                                                                                                  \
+    _Static_assert(1, "")
+
 /* ---- strings ---- */
 
 typedef struct String8 {

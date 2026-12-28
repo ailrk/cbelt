@@ -25,7 +25,7 @@
 (where_clause (identifier) @variable)
 
 ["type" "newtype" "kind" "struct" "enum"] @keyword.type
-["unsafe" "own" "clears" "locks" "unlocks" "locked" "under" "by"] @keyword.modifier
+["unsafe" "heap" "own" "clears" "locks" "unlocks" "locked" "under" "by"] @keyword.modifier
 "where" @keyword
 ["ptr" "const" "option"] @type.qualifier
 

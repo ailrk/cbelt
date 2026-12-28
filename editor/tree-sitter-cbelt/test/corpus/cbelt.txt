@@ -457,3 +457,18 @@ Index.nodes : Node ptr 'r by Ix node
     (applied_type
       (type_identifier)
       (brand))))
+
+====================
+A type on the heap
+====================
+
+heap type Node ('r : region)
+
+---
+
+(source_file
+  (type_declaration
+    (identifier)
+    (parameter
+      (type_variable)
+      (identifier))))

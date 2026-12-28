@@ -80,13 +80,13 @@ loan_of : Walk 'r ptr -> CXCursor -> Spot
 take_out : Walk 'r ptr -> Spot -> b32
 look_at_written_over : Walk 'r ptr -> CXCursor -> Spot -> unit
 settle : Walk 'r ptr -> CXCursor -> Spot -> Taken -> unit
-leave_lent : Walk 'r ptr -> CXSourceLocation -> unit
+leave_lent : Walk 'r ptr -> CXSourceLocation -> CXCursor -> unit
 clear : Walk 'r ptr -> CXCursor -> String8 'a -> unit
 is_option_in : Walk 'r ptr -> CXCursor -> String8 'a -> b32
 look_at_order : Walk 'r ptr -> CXCursor -> CXCursor -> OriginSet ptr -> String8 'a -> unit
 use : Walk 'r ptr -> CXCursor -> Spot -> unit
-give : Walk 'r ptr -> CXCursor -> Spot -> String8 'a -> b32 -> b32
-give_to_call : Walk 'r ptr -> CXCursor -> Spot -> String8 'a -> unit
+give : Walk 'r ptr -> CXCursor -> Spot -> String8 'a -> b32 -> b32 -> b32 -> b32
+give_to_call : Walk 'r ptr -> CXCursor -> Spot -> String8 'a -> b32 -> b32 -> unit
 take_value : Walk 'r ptr -> CXCursor -> b32 -> String8 'a -> Taken
 put : Walk 'r ptr -> CXCursor -> Spot -> b32
 either_way : Walk 'r ptr -> CXCursor -> b32 -> CXCursor -> unit
@@ -109,3 +109,11 @@ look_at_null_args : Walk 'r ptr -> CXCursor -> SigNode ptr option -> unit
 forget_args : Walk 'r ptr -> CXCursor -> SigNode ptr option -> unit
 note_written : Walk 'r ptr -> CXCursor -> u8 -> unit
 assign : Walk 'r ptr -> CursorList -> unit
+look_at_way : Walk 'r ptr -> CXCursor -> unit
+is_heap_type : Walk 'r ptr -> String8 'a -> b32
+is_owner : Walk 'r ptr -> CXCursor -> b32
+self_at : Walk 'r ptr -> Spot -> Owner ptr 'r option
+look_at_left : Walk 'r ptr -> CXCursor -> Spot -> unit
+owns_fields : Walk 'r ptr -> Spot -> b32
+is_lent_at : Walk 'r ptr -> Spot -> b32
+heap_array : Walk 'r ptr -> CXCursor -> b32

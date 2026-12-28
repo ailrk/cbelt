@@ -95,3 +95,9 @@ unsafe CbeltGrow : Arena 'r ptr -> 'a ptr option -> usize -> usize -> 'a ptr 'r
 CbeltFits : usize -> usize -> usize
 unsafe CbeltCopyInto : 'a ptr -> usize -> String8 'b -> unit
 unsafe CbeltSort : 'a ptr -> usize -> usize -> ('a const ptr -> 'a const ptr -> int) -> unit
+
+// zeroed, so it owns nothing yet. What is on the heap is declared a `heap type`, if
+// it has fields that are own
+CbeltHeapNew : usize -> own 'a ptr 's
+HeapFree : own 'a ptr option -> unit
+unsafe CbeltHeapGrow : 'a ptr option -> usize -> usize ptr -> 'a ptr static
