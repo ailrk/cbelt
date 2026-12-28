@@ -48,11 +48,12 @@ typedef i32 b32;
 /* COUNTED(n): the pointer has n elements, n being a field of the same
  * struct, declared before it (clang wants that order). With
  * -fsanitize=bounds, indexing the field past n traps. Nothing where the
- * compiler doesn't know it.
+ * compiler doesn't know it: Clang checks pointers from version 21 on. Before that it
+ * takes the attribute and checks nothing, and Apple's may not even take it.
  *
  * Not with GCC, unless CBELT_GCC_COUNTED is defined: GCC 16.2 calls f twice in
  * f().str, if str has a count. Who defines it has to write String8 s = f(); s.str */
-#if defined(__has_attribute) && (defined(__clang__) || defined(CBELT_GCC_COUNTED))
+#if defined(__clang__) ? __clang_major__ >= 21 : defined(CBELT_GCC_COUNTED)
 #if __has_attribute(counted_by)
 #define COUNTED(n)   __attribute__((counted_by(n)))
 #define CBELT_COUNTS 1 /* the compiler knows the counts */

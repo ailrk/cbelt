@@ -1,0 +1,38 @@
+# The library on macOS, with Apple's Clang, on an ARM and on an Intel Mac. By itself, as
+# GitHub is often short of Macs: a job that got none ends as cancelled, and says nothing
+# about the library.
+name: macos
+
+on:
+  push:
+    branches: ["**"]
+    paths: ["include/**", "src/**", "tests/unit*", ".github/workflows/macos.yml"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: macos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  macos:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-15, macos-15-intel]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      # what goes wrong is said in the summary, too: that can be read without signing in
+      - name: build and test
+        run: |
+          say() { grep -E "$1" out | head -8 | sed 's/^/::error::/'; exit 1; }
+          cc --version
+          cc -std=c11 -Wall -Wextra -Iinclude -fsanitize=bounds -fsanitize-trap=bounds -O2 -g src/cbelt.c tests/unit.c -o unit >out 2>&1 || { cat out; say 'error|undefined|ld:'; }
+          cat out
+          ./unit >out 2>&1 || { cat out; say '.'; }
+          cat out

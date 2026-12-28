@@ -33,7 +33,7 @@ Or build it with just, Clang and libclang:
 
 ## Known limitations
 
-Indexes are only checked at run time with Clang. GCC 16.2 has a bug that calls `f` twice in
+Indexes are only checked at run time with Clang 21 or newer. GCC 16.2 has a bug that calls `f` twice in
 `f().str` when the struct has a count, so cbelt leaves the counts out there.
 
 The rules can still change, and cbelt isn't proven sound.

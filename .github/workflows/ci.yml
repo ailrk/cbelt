@@ -6,7 +6,7 @@
 #   editor   the grammar's tests
 #   web      the library in WebAssembly, run in Node
 #   windows  the library on Windows, by Clang and by GCC
-#   macos    the library on macOS, with Apple's Clang
+# macOS is in macos.yml: GitHub is often short of Macs, and then gives up.
 name: ci
 
 on:
@@ -79,11 +79,3 @@ jobs:
           install: ${{ matrix.package }}
       - run: ${{ matrix.cc }} -std=c11 -Wall -Wextra -Iinclude ${{ matrix.bounds }} -O2 -g src/cbelt.c tests/unit.c -lpthread -o unit.exe
       - run: bash tests/unit_each.sh ./unit.exe
-
-  macos:
-    runs-on: macos-15
-    timeout-minutes: 30
-    steps:
-      - uses: actions/checkout@v4
-      - run: cc -std=c11 -Wall -Wextra -Iinclude -fsanitize=bounds -fsanitize-trap=bounds -O2 -g src/cbelt.c tests/unit.c -o unit
-      - run: ./unit

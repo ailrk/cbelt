@@ -53,6 +53,8 @@ A slice names the field that holds its length:
   invariants, and C lets facts change behind the checker's back.
 - `u32 *p = s.v; p[i]` isn't caught at run time, so indexing a bare pointer is banned.
 - Clang needs the count declared before the pointer. That is why `String8` is `{size, str}`.
+- Clang checks the count of a pointer from version 21 on. 19 and 20 take the attribute and
+  check nothing, so there it is left out.
 - With GCC the counts are left out. GCC 16.2 calls `f` twice in `f().str`, at any level of
   optimization, if `str` has a count. `-DCBELT_GCC_COUNTED` turns them on for code that
   never writes that.
@@ -150,6 +152,14 @@ Arenas should be cheap enough for one small tree. `just bench` measures them nex
 - The usual push is inline.
 - New memory from the system is zero already. `peak` says how far it was written to, and only
   that is zeroed.
+
+**Huge pages on Linux.** If `/sys/kernel/mm/transparent_hugepage/enabled` says `always`, the
+system may back an arena with 2 MB at its first touch in place of 4 KB, because all of its room
+is mapped and usable. A program with many big arenas that hold little can so take a few MB
+more. One was measured with arenas of its own, which open their room 1 MB at a time, and with
+cbelt's: up to 2.8 MB more of 230, and no difference with huge pages off. It is left as it is,
+as huge pages also save time. To see what they cost a program, turn them off for it with
+`prctl(PR_SET_THP_DISABLE, 1, 0, 0, 0)` and compare.
 
 The price: in a normal build, using an arena after its release may read other data instead of
 crashing. `cbelt lint` reports it, and with AddressSanitizer bigger arenas aren't used again.
