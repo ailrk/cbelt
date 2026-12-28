@@ -49,5 +49,6 @@ parse_typing : Parser 'r ptr -> Sig 'r ptr -> unit
 parse_bounded : Parser 'r ptr -> SigType 'r ptr 'r -> SigType 'r ptr 'r
 parse_type_decl : Parser 'r ptr -> Sig 'r ptr -> b32 -> unit
 parse_own : Parser 'r ptr -> SigType 'r ptr 'r
+parse_clears : Parser 'r ptr -> SigType 'r ptr 'r
 parse_where : Parser 'r ptr -> SigWhere 'r ptr 'r
 parse_lock : Parser 'r ptr -> SigLock -> SigType 'r ptr 'r

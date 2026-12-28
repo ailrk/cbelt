@@ -28,6 +28,29 @@ SigNode *Kind_FindType(Lint *l, String8 name) {
     return find_named(l, Sig_Type, Str8Lit(""), name);
 }
 
+internal String8 without_struct(String8 name) {
+    return Str8HasPrefix(name, Str8Lit("struct ")) ? Str8Skip(name, 7) : name;
+}
+
+b32 Kind_IsOwn(SigNode *field) {
+    return field && field->sig.type && field->sig.type->own;
+}
+
+String8 Kind_HeadOf(SigType *t) {
+    while (t->kind == SigType_Ptr || t->kind == SigType_Const || t->kind == SigType_Option || t->kind == SigType_Arg)
+        t = t->inner;
+    return t->kind == SigType_Name ? without_struct(t->name) : (String8){ 0 };
+}
+
+b32 Kind_IsPtr(SigType *t) {
+    for (; t; t = t->inner)
+        if (t->kind == SigType_Ptr)
+            return b_true;
+        else if (t->kind != SigType_Const && t->kind != SigType_Option && t->kind != SigType_Arg)
+            return b_false;
+    return b_false;
+}
+
 SigNode *Kind_FindField(Lint *l, String8 owner, String8 name) {
     return find_named(l, Sig_Field, owner, name);
 }
@@ -79,10 +102,6 @@ String8 Kind_GroupOf(Lint *l, String8 a, String8 b) {
     return best;
 }
 
-internal String8 without_struct(String8 name) {
-    return Str8HasPrefix(name, Str8Lit("struct ")) ? Str8Skip(name, 7) : name;
-}
-
 String8 Kind_NameOf(Lint *l, CXType c) {
     String8 name = { 0 };
     for (;;) {
@@ -98,6 +117,17 @@ String8 Kind_NameOf(Lint *l, CXType c) {
         name = here;
         c = clang_getTypedefDeclUnderlyingType(decl);
     }
+}
+
+/* the same, of what it points to if it is a pointer. How it is written may hide that
+ * (a typedef, __typeof__): clang then says it only of the type underneath */
+String8 Kind_NameBehind(Lint *l, CXType type) {
+    if (!is_pointer(type))
+        return Kind_NameOf(l, type);
+    CXType to = clang_getPointeeType(type);
+    if (to.kind == CXType_Invalid)
+        to = clang_getPointeeType(clang_getCanonicalType(type));
+    return to.kind == CXType_Invalid ? (String8){ 0 } : Kind_NameOf(l, to);
 }
 
 /* ---- types as they are written ---- */

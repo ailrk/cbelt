@@ -17,10 +17,11 @@ String8List.last : String8Node 'r ptr 'r
 
 CbeltSetDieHook : CbeltDieHook ptr -> unit
 CbeltDie : char const ptr -> never
-// an arena is taken to last; unsafe code that ends one sees to what is left of it
-ArenaAlloc : usize -> Arena static ptr static
-unsafe ArenaRelease : Arena 'r ptr -> unit
-unsafe ArenaClear : Arena 'r ptr -> unit
+ArenaAlloc : usize -> own Arena 's ptr 's
+// never released: for what lasts as long as the program
+ArenaForever : usize -> Arena static ptr static
+ArenaRelease : own Arena 'r ptr -> unit
+ArenaClear : clears Arena 'r ptr -> unit
 ArenaPos : Arena 'r ptr -> usize
 ArenaTempBegin : Arena 'r ptr -> own ArenaTemp 's
 ArenaTempEnd : own ArenaTemp 'r -> unit

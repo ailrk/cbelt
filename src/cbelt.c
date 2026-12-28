@@ -87,6 +87,10 @@ Arena *ArenaAlloc(usize cap) {
     return arena;
 }
 
+Arena *ArenaForever(usize cap) {
+    return ArenaAlloc(cap);
+}
+
 void ArenaRelease(Arena *arena) {
     usize total = ARENA_HEADER + arena->cap;
     Unpoison(arena->base, Min(arena->cap, arena->peak + KB(64)));
@@ -604,7 +608,7 @@ String8 BufDone(Buf *b) {
 
 String8 RoomFor(Room *room, usize most, usize n) {
     if (!room->arena)
-        room->arena = ArenaAlloc(most);
+        room->arena = ArenaForever(most);
     if (n > room->arena->cap)
         CbeltDie("more than the room can ever hold");
     ArenaClear(room->arena);

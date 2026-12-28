@@ -128,7 +128,7 @@ pointer only if it is to `const`: something else might be written there.
 | `n * 2` and the rest | a plain number |
 | `n == m`, `n < x` | fine; `n == id` is wrong |
 
-Words with a meaning: `by`, `locks`, `unlocks`, `locked`, `under`, `static`, `scratch`, `kind`, `type`, `newtype`, `unsafe`, `where`, `ptr`, `const`,
+Words with a meaning: `clears`, `by`, `locks`, `unlocks`, `locked`, `under`, `static`, `scratch`, `kind`, `type`, `newtype`, `unsafe`, `where`, `ptr`, `const`,
 `option`, `own`, `unit`, `never`, `struct`, `enum`, `region`, `any`.
 
 ## Functions handed on
@@ -187,6 +187,44 @@ write one `if` around both. Unsafe code is followed, too, and nothing is said of
 `never` is the result of a function that doesn't come back (`OS_Die`): what is
 owned there needs no release.
 
+**Arenas, and structs that own.**
+
+    ArenaAlloc   : usize -> own Arena 's ptr 's
+    ArenaForever : usize -> Arena static ptr static
+    ArenaRelease : own Arena 'r ptr -> unit
+
+What `ArenaAlloc` gives is released, or goes to something that owns it. An arena
+that is to last as long as the program is `ArenaForever`'s. A field may be own:
+
+    type Index ('r : region)
+    Index.arena : own Arena 'r ptr 'r
+    Index.out   : own Out 'r                    // Out.arena is own, too
+    Index.cache : own Arena 'r ptr 'r option    // or 0
+
+    Idx_Make    : unit -> own Index 's ptr 's
+    Idx_Release : own Index 'r ptr -> unit
+
+- Who owns the struct owns each such field: `Idx_Release` has to release them all,
+  and `Idx_Make` to fill them, but for an `option`.
+- To put something own in such a field gives it away. The variable it was in may
+  still be looked at. What was in the field before must be given up first.
+- `x = p->f` only looks at it. If `p->f` is then set to 0, `x` owns it.
+- In a struct that is somebody else's (`Index 'r ptr`, without `own`) each field is
+  full when the function begins, and must be when it ends.
+- An `option` is held or not: `if (p->f)` and `if (!p->f)` tell.
+- A struct may be made with an arena that isn't its own, `Out o = { .arena = a }`.
+  It then owns nothing, and need not be given up.
+
+**What a function empties, it says.**
+
+    ArenaClear   : clears Arena 'r ptr -> unit
+    Remote_Again : clears Remote 'r ptr -> b32
+
+After a call all that points into `'r` is dead, and the arena or struct itself is
+still good. A function that clears or releases something in a `'r` it was given must
+say `clears` (or `own`) itself. A scratch arena can't be cleared, others use it, too;
+nor what is `static`.
+
 ## Locks
 
     SpinLock    : locks u32 ptr -> unit
@@ -222,7 +260,7 @@ A region is a place that ends as a whole. `String8 'r` points into `'r`, and
   in a dead struct (`s.count`) may still be read.
 - **Nothing goes where it would outlive its region**: not into the result, a
   struct, an array or a scope from before.
-- **`static` never ends**: literals, globals, and what `ArenaAlloc` gives.
+- **`static` never ends**: literals, globals, and what `ArenaForever` gives.
 - **Each says where it points**: a field that is a pointer or holds one, and a
   result, if anything it was given lives somewhere. A `'r` that only the result
   has would come from nowhere: write `static`. A parameter's pointer needs no
@@ -267,6 +305,7 @@ for what is in the arena and what points to the caller's variables.
 | a lock not given back, taken twice, or a guarded field without it | `cbelt lint` |
 | scratch used after its release, or kept where it outlives it | `cbelt lint` |
 | two threads writing to one thing without a lock | nothing |
-| an arena used after unsafe code ended it (`ArenaRelease`, `ArenaClear`) | AddressSanitizer |
+| an arena never released, or something in it used after | `cbelt lint` |
+| a pointer kept in a struct, into an arena that ends or is cleared before it | `cbelt lint` if the two have another `'r`; else AddressSanitizer |
 | a call through a function pointer, to a function without a signature | nothing |
 | local variables read before they are set | the compiler's warnings, some of them |

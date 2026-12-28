@@ -155,9 +155,19 @@ internal SigType *parse_own(Parser *p) {
     return t;
 }
 
+/* clears Arena 'r ptr */
+internal SigType *parse_clears(Parser *p) {
+    advance(p);
+    SigType *t = parse_type(p);
+    t->clears = b_true;
+    return t;
+}
+
 internal SigType *parse_type(Parser *p) {
     if (tok_is(p, Str8Lit("own")))
         return parse_own(p);
+    if (tok_is(p, Str8Lit("clears")))
+        return parse_clears(p);
     if (tok_is(p, Str8Lit("locks")))
         return parse_lock(p, SigLock_Locks);
     if (tok_is(p, Str8Lit("unlocks")))

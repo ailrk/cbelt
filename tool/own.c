@@ -7,7 +7,13 @@
  * only then is anything said.
  *
  * Something owned is made by a call whose result is `own`, and given up by
- * going to a parameter that is `own`, to another variable, or out by return.
+ * going to a parameter that is `own`, to another variable, to a field that is
+ * `own`, or out by return.
+ *
+ * A struct with fields that are own is owned field by field: o.arena, or
+ * ix->node_arena and ix->edge_arena. In a struct somebody else owns (a
+ * parameter's, say) each such field is taken to be held when the function begins,
+ * and must be when it ends.
  */
 #include "own.h"
 #include "kind.h"
@@ -16,7 +22,7 @@
 
 #define CBELT_UNSAFE "libclang's interface: raw pointers, callbacks with void *"
 
-#define OWN_MAX  64  /* variables that own something, in one function */
+#define OWN_MAX  128 /* places that own something, in one function */
 #define VIEW_MAX 256 /* variables that point somewhere */
 #define LOCK_MAX 16  /* locks one function takes */
 
@@ -30,13 +36,14 @@ typedef struct {
     CXCursor decl;
     String8 name;
     OriginSet *origins;
+    b32 is_arena; /* a pointer to one */
 } View;
 
 enum {
     Own_Never = 1 << 0,
     Own_Held = 1 << 1,
     Own_Gone = 1 << 2,
-    Own_AsBefore = 1 << 3, /* a lock not touched yet: as it was when the function began */
+    Own_AsBefore = 1 << 3, /* not touched yet: as it was when the function began */
 };
 
 /* a lock, by how it is written: r.packs.lock, for &r->packs.lock */
@@ -48,10 +55,38 @@ typedef struct {
 
 typedef struct {
     CXCursor decl;
-    String8 name;
+    String8 path;      /* in it, the field that owns: node_arena. Empty: itself */
+    String8 name;      /* as it is written: ix->node_arena */
     u32 depth;         /* of the block it is in */
+    b32 is_lent;       /* the struct is somebody else's, and is to be left as it was */
+    b32 is_option;     /* there may be nothing in it */
+    u8 before;         /* Own_AsBefore: what that is */
     OriginSet *scopes; /* that end when it is given up */
 } Owner;
+
+/* where something owned may be: a variable, or a field in it */
+typedef struct {
+    CXCursor decl; /* null: it can't be followed */
+    String8 path;
+    String8 name;
+    SigNode *field; /* the last field's signature, if there is one */
+} Spot;
+
+/* a variable that looks at what a field owns: w = r->packs.w */
+typedef struct Loan Loan;
+struct Loan {
+    Loan *next;
+    CXCursor decl;
+    Spot of;
+};
+
+/* a variable, and how deep the block is that it is in */
+typedef struct Declared Declared;
+struct Declared {
+    Declared *next;
+    CXCursor decl;
+    u32 depth;
+};
 
 /* what may be true at one place */
 typedef struct {
@@ -82,6 +117,8 @@ typedef struct {
     u32 owner_count;
     Lock locks[LOCK_MAX];
     u32 lock_count;
+    Declared *declared;
+    Loan *loans; /* the last first */
     u32 depth;
     b32 quiet; /* a loop's first rounds: not all is known yet */
     Loop *loop;
@@ -96,6 +133,8 @@ typedef struct {
 
 internal void statement(Walk *w, CXCursor c);
 internal void expression(Walk *w, CXCursor c);
+internal void part(Walk *w, CXCursor c);
+internal void refine(Walk *w, CXCursor condition, b32 is_true);
 
 /* ---- the tree ---- */
 
@@ -171,17 +210,6 @@ internal CXSourceLocation brace_of(Walk *w, CXCursor block) {
     return clang_getLocationForOffset(w->l->tu, file, offset ? offset - 1 : 0);
 }
 
-internal Owner *owner_of(Walk *w, CXCursor decl) {
-    for (u32 i = 0; i < w->owner_count; i++)
-        if (clang_equalCursors(w->owners[i].decl, decl))
-            return &w->owners[i];
-    return 0;
-}
-
-internal u32 index_of(Walk *w, Owner *o) {
-    return (u32)(o - w->owners);
-}
-
 internal b32 is_local(CXCursor decl) {
     enum CXCursorKind k = clang_getCursorKind(decl);
     CXCursor parent = clang_getCursorSemanticParent(decl);
@@ -190,23 +218,199 @@ internal b32 is_local(CXCursor decl) {
            (k == CXCursor_VarDecl && clang_getCursorKind(parent) == CXCursor_FunctionDecl && !is_static);
 }
 
-/* 0: there are too many to follow, which is told */
-internal Owner *new_owner(Walk *w, CXCursor decl) {
-    Owner *o = owner_of(w, decl);
-    if (o)
-        return o;
-    if (w->owner_count == OWN_MAX) {
-        say(w, decl, Str8F(w->l->arena, "more than %d variables that own something, too many to follow", OWN_MAX));
-        return 0;
+/* ---- places that own ---- */
+
+/* one path in another, or the same. Empty: all of the variable */
+internal b32 path_within(String8 path, String8 outer) {
+    return !outer.size || Path_IsIn(path, outer);
+}
+
+internal Spot spot_of(Walk *w, CXCursor c) {
+    Arena *arena = w->l->arena;
+    Spot none = { .decl = clang_getNullCursor() };
+    c = strip(c);
+    enum CXCursorKind k = clang_getCursorKind(c);
+    Children in = children_of(c);
+    if (k == CXCursor_DeclRefExpr) {
+        CXCursor to = clang_getCursorReferenced(c);
+        return is_local(to) ? (Spot){ .decl = to, .name = cx_string(arena, clang_getCursorSpelling(to)) } : none;
     }
-    o = &w->owners[w->owner_count++];
-    o->decl = decl;
-    o->name = cx_string(w->l->arena, clang_getCursorSpelling(decl));
-    o->depth = w->depth;
+    if (k == CXCursor_UnaryOperator && in.count == 1) { /* &x, *x: the same place */
+        enum CXUnaryOperatorKind op = clang_getCursorUnaryOperatorKind(c);
+        return op == CXUnaryOperator_AddrOf || op == CXUnaryOperator_Deref ? spot_of(w, in.v[0]) : none;
+    }
+    if (k != CXCursor_MemberRefExpr || !in.count)
+        return none;
+    Spot s = spot_of(w, in.v[0]);
+    CXCursor field = clang_getCursorReferenced(c);
+    String8 part = cx_string(arena, clang_getCursorSpelling(field));
+    String8 owner = Kind_NameOf(w->l, clang_getCursorType(clang_getCursorSemanticParent(field)));
+    b32 is_arrow = is_pointer(clang_getCursorType(in.v[0]));
+    s.path = s.path.size ? Str8Cat3(arena, s.path, Str8Lit("."), part) : part;
+    s.name = Str8Cat3(arena, s.name, is_arrow ? Str8Lit("->") : Str8Lit("."), part);
+    s.field = Kind_FindField(w->l, owner, part);
+    return s;
+}
+
+internal b32 is_spot(Spot s) {
+    return !clang_Cursor_isNull(s.decl);
+}
+
+/* the fields of a type that are own; a struct in it that has such fields, by them */
+typedef struct {
+    String8 v[16];
+    b32 is_option[16];
+    u32 count;
+} OwnFields;
+
+internal void own_fields(Walk *w, String8 type, String8 prefix, OwnFields *out) {
+    Arena *arena = w->l->arena;
+    for (SigNode *n = w->l->sigs; type.size && n; n = n->next) {
+        if (n->sig.kind != Sig_Field || n->sig.error.size || !Str8Match(n->sig.owner, type) || !Kind_IsOwn(n))
+            continue;
+        String8 path = prefix.size ? Str8Cat3(arena, prefix, Str8Lit("."), n->sig.name) : n->sig.name;
+        u32 before = out->count;
+        if (!Kind_IsPtr(n->sig.type))
+            own_fields(w, Kind_HeadOf(n->sig.type), path, out);
+        if (out->count != before || out->count == ArrayCount(out->v))
+            continue;
+        out->is_option[out->count] = n->sig.type->kind == SigType_Option;
+        out->v[out->count++] = path;
+    }
+}
+
+/* the type at a place, without its pointer */
+internal String8 type_at_spot(Walk *w, Spot s) {
+    if (s.path.size)
+        return s.field && !Kind_IsPtr(s.field->sig.type) ? Kind_HeadOf(s.field->sig.type) : (String8){ 0 };
+    CXType c = clang_getCursorType(s.decl);
+    return Kind_NameBehind(w->l, c);
+}
+
+internal u8 own_now(Walk *w, Owner *o) {
+    u8 is = w->now.of[o - w->owners];
+    return is & Own_AsBefore ? (u8)((is & ~Own_AsBefore) | o->before) : is;
+}
+
+internal void set_now(Walk *w, Owner *o, u8 is) {
+    w->now.of[o - w->owners] = is;
+}
+
+internal b32 is_at(Owner *o, Spot s) {
+    return clang_equalCursors(o->decl, s.decl) && path_within(o->path, s.path);
+}
+
+internal u32 count_at(Walk *w, Spot s) {
+    u32 count = 0;
+    for (u32 i = 0; i < w->owner_count; i++)
+        count += is_at(&w->owners[i], s) != 0;
+    return count;
+}
+
+internal u32 depth_of(Walk *w, CXCursor decl) {
+    for (Declared *d = w->declared; d; d = d->next)
+        if (clang_equalCursors(d->decl, decl))
+            return d->depth;
+    return 1; /* a parameter */
+}
+
+internal OriginSet *origins_of(Walk *w, CXCursor decl) {
+    OriginSet *set = 0;
     for (Variable *v = w->facts->variables; v; v = v->next)
         if (clang_equalCursors(v->decl, clang_getCanonicalCursor(decl)))
-            Solve_OriginsIn(w->facts->solver, v->type, &o->scopes);
+            Solve_OriginsIn(w->facts->solver, v->type, &set);
+    return set;
+}
+
+/* Is what is in the variable new, so that its fields own nothing yet? A struct of
+ * the function's own is, and one it has just made room for */
+internal b32 is_new(Walk *w, CXCursor decl) {
+    if (clang_getCursorKind(decl) == CXCursor_ParmDecl)
+        return b_false;
+    CXCursor init = clang_Cursor_getVarDeclInitializer(decl);
+    if (clang_Cursor_isNull(init))
+        return !is_pointer(clang_getCursorType(decl));
+    for (init = strip(init); clang_getCursorKind(init) == CXCursor_CStyleCastExpr;) {
+        Children in = children_of(init);
+        if (!in.count || in.count > ArrayCount(in.v))
+            return b_false;
+        init = strip(in.v[in.count - 1]);
+    }
+    enum CXCursorKind k = clang_getCursorKind(init);
+    return k == CXCursor_InitListExpr || k == CXCursor_CompoundLiteralExpr ||
+           (k == CXCursor_CallExpr &&
+            Str8HasPrefix(cx_string(w->l->arena, clang_getCursorSpelling(init)), Str8Lit("ArenaPush")));
+}
+
+/* one place more to follow. 0: there are too many, which is told */
+internal Owner *add_owner(Walk *w, Spot s, String8 path, b32 is_option) {
+    Arena *arena = w->l->arena;
+    if (w->owner_count == OWN_MAX) {
+        say(w, s.decl, Str8F(arena, "more than %d places that own something, too many to follow", OWN_MAX));
+        return 0;
+    }
+    Owner *o = &w->owners[w->owner_count++];
+    o->decl = s.decl;
+    o->path = path;
+    b32 is_arrow = is_pointer(clang_getCursorType(s.decl));
+    o->name = cx_string(arena, clang_getCursorSpelling(s.decl));
+    if (path.size)
+        o->name = Str8Cat3(arena, o->name, is_arrow ? Str8Lit("->") : Str8Lit("."), path);
+    o->depth = depth_of(w, s.decl);
+    o->is_option = is_option;
+    o->is_lent = path.size && !is_new(w, s.decl);
+    o->before = !o->is_lent ? Own_Never : is_option ? Own_Held | Own_Never : Own_Held;
+    o->scopes = origins_of(w, s.decl);
     return o;
+}
+
+/* The owners at a place, made if they aren't there: the fields that are own, or
+ * the place itself. Is there any? A variable owns because something own is put in
+ * it, and a field because it says so */
+internal b32 owners_at(Walk *w, Spot s) {
+    if (!is_spot(s))
+        return b_false;
+    OwnFields fields = { 0 };
+    own_fields(w, type_at_spot(w, s), s.path, &fields);
+    b32 is_made = count_at(w, s) != 0;
+    for (u32 i = 0; i < fields.count; i++) {
+        Spot field = { .decl = s.decl, .path = fields.v[i] };
+        if (!count_at(w, field))
+            is_made |= add_owner(w, s, fields.v[i], fields.is_option[i]) != 0;
+    }
+    if (!is_made && !fields.count && s.path.size && Kind_IsOwn(s.field))
+        is_made = add_owner(w, s, s.path, s.field->sig.type->kind == SigType_Option) != 0;
+    return is_made;
+}
+
+/* All of the variable is the function's own. It is one owner, if none of its fields
+ * is */
+internal b32 owners_in(Walk *w, CXCursor decl) {
+    Spot s = { .decl = decl };
+    if (!owners_at(w, s) && !add_owner(w, s, (String8){ 0 }, b_false))
+        return b_false;
+    for (u32 i = 0; i < w->owner_count; i++) {
+        Owner *o = &w->owners[i];
+        if (!is_at(o, s) || !o->is_lent)
+            continue;
+        o->is_lent = b_false;
+        o->before = Own_Never;
+    }
+    return b_true;
+}
+
+/* all that is at the place is the same: then it is told of as one */
+internal b32 is_uniform(Walk *w, Spot s) {
+    u8 all = 0;
+    for (u32 i = 0; i < w->owner_count; i++) {
+        if (!is_at(&w->owners[i], s))
+            continue;
+        u8 is = own_now(w, &w->owners[i]);
+        if (all && is != all)
+            return b_false;
+        all = is;
+    }
+    return b_true;
 }
 
 /* ---- what points where ---- */
@@ -237,12 +441,21 @@ internal b32 dies(OriginSet *origins, OriginSet *gone) {
 }
 
 /* a scope ends: all that points into it is dead until something new is put there */
-internal void end_scope(Walk *w, Owner *o) {
+internal void end_scopes(Walk *w, CXCursor decl, OriginSet *scopes, b32 is_cleared) {
     for (u32 i = 0; i < w->view_count; i++) {
-        b32 is_itself = clang_equalCursors(w->views[i].decl, clang_getCanonicalCursor(o->decl));
-        if (!is_itself && dies(w->views[i].origins, o->scopes))
+        b32 is_itself = clang_equalCursors(w->views[i].decl, clang_getCanonicalCursor(decl));
+        /* what is cleared is still an arena */
+        is_itself |= is_cleared && w->views[i].is_arena;
+        if (!is_itself && dies(w->views[i].origins, scopes))
             w->now.view[i] = View_Dead;
     }
+}
+
+internal b32 holds_any(Walk *w, Spot s) {
+    for (u32 i = 0; i < w->owner_count; i++)
+        if (is_at(&w->owners[i], s) && (own_now(w, &w->owners[i]) & Own_Held))
+            return b_true;
+    return b_false;
 }
 
 internal void look_at_view(Walk *w, CXCursor c) {
@@ -256,7 +469,7 @@ internal void look_at_view(Walk *w, CXCursor c) {
 }
 
 internal b32 is_apart(Walk *w, Origin *scope, Origin *other) {
-    if (other->kind == Origin_Static || (scope->scratch && other->no_scratch))
+    if (other->kind == Origin_Static || scope->fresh || (scope->scratch && (other->no_scratch || other->fresh)))
         return b_true;
     return scope->apart && Region_Has(Region_Origins(w->l->arena, scope->apart), other);
 }
@@ -290,7 +503,7 @@ internal void look_at_arenas(Walk *w, CXCursor arg) {
             continue;
         for (u32 i = 0; i < w->owner_count; i++) {
             Owner *o = &w->owners[i];
-            for (OriginSet *s = o->scopes; s && (w->now.of[i] & Own_Held); s = s->next)
+            for (OriginSet *s = o->scopes; s && (own_now(w, o) & Own_Held); s = s->next)
                 if (s->origin->kind == Origin_Scope)
                     look_at_use(w, use, o, s->origin);
         }
@@ -298,18 +511,18 @@ internal void look_at_arenas(Walk *w, CXCursor arg) {
 }
 
 /* one scope ends, and a later one is open that may lie on top of it */
-internal void look_at_order(Walk *w, CXCursor c, Owner *ends) {
+internal void look_at_order(Walk *w, CXCursor c, CXCursor decl, OriginSet *ends, String8 name) {
     for (u32 i = 0; i < w->owner_count; i++) {
         Owner *o = &w->owners[i];
-        if (o == ends || !(w->now.of[i] & Own_Held))
+        if (clang_equalCursors(o->decl, decl) || !(own_now(w, o) & Own_Held))
             continue;
         for (OriginSet *later = o->scopes; later; later = later->next)
-            for (OriginSet *s = ends->scopes; s; s = s->next)
+            for (OriginSet *s = ends; s; s = s->next)
                 if (later->origin->kind == Origin_Scope && s->origin->kind == Origin_Scope &&
                     later->origin->order > s->origin->order && !is_apart(w, later->origin, s->origin))
                     say_rule(w, clang_getCursorLocation(c), "region",
                              Str8F(w->l->arena, "'%.*s' may lie on top of '%.*s', and must be given up first",
-                                   Str8Expand(o->name), Str8Expand(ends->name)));
+                                   Str8Expand(o->name), Str8Expand(name)));
     }
 }
 
@@ -338,82 +551,382 @@ internal b32 makes_owned(Walk *w, CXCursor c) {
     return sig && sig->sig.type->inner->own;
 }
 
-internal void use(Walk *w, CXCursor c, Owner *o) {
-    u8 is = w->now.of[index_of(w, o)];
-    if (is & Own_Gone)
-        say(w, c,
-            Str8F(w->l->arena,
-                  is == Own_Gone ? "'%.*s' is used after it was given up" : "'%.*s' may have been given up already",
-                  Str8Expand(o->name)));
-}
-
-/* the variable's thing goes to somebody else */
-internal void give(Walk *w, CXCursor c, CXCursor decl, String8 to) {
-    Arena *arena = w->l->arena;
-    Owner *o = owner_of(w, decl);
-    String8 name = cx_string(arena, clang_getCursorSpelling(decl));
-    if (!o) {
-        say(w, c,
-            Str8F(arena, "%.*s takes what is its own, and '%.*s' doesn't own it", Str8Expand(to), Str8Expand(name)));
+/* what is at the place, in it, or what it is in */
+internal void use(Walk *w, CXCursor c, Spot s) {
+    for (u32 i = 0; i < w->owner_count; i++) {
+        Owner *o = &w->owners[i];
+        b32 is_touched =
+            clang_equalCursors(o->decl, s.decl) && (path_within(o->path, s.path) || path_within(s.path, o->path));
+        u8 is = is_touched ? own_now(w, o) : 0;
+        if (!(is & Own_Gone))
+            continue;
+        char const *how =
+            is == Own_Gone ? "'%.*s' is used after it was given up" : "'%.*s' may have been given up already";
+        String8 name =
+            is_uniform(w, (Spot){ .decl = s.decl }) ? cx_string(w->l->arena, clang_getCursorSpelling(s.decl)) : o->name;
+        say(w, c, Str8F(w->l->arena, how, Str8Expand(name)));
         return;
     }
-    u8 *is = &w->now.of[index_of(w, o)];
-    if (*is == Own_Gone)
-        say(w, c, Str8F(arena, "'%.*s' is given up a second time", Str8Expand(name)));
-    else if (*is & Own_Gone)
-        say(w, c, Str8F(arena, "'%.*s' may have been given up already", Str8Expand(name)));
-    else if (*is & Own_Never)
-        say(w, c, Str8F(arena, "'%.*s' may own nothing yet", Str8Expand(name)));
-    *is = Own_Gone;
+}
+
+/* The function ends what its caller has: that is in its signature. `clears`: only
+ * what is in it */
+internal b32 mentions(SigType *t, String8 name) {
+    for (; t; t = t->inner)
+        if (t->kind == SigType_Arg && Str8Match(t->name, name))
+            return b_true;
+    return b_false;
+}
+
+internal void look_at_callers(Walk *w, CXCursor c, OriginSet *ends, String8 name) {
+    SigType *params = w->sig && !w->sig->sig.error.size ? w->sig->sig.type->params : 0;
+    for (OriginSet *o = ends; o; o = o->next) {
+        if (o->origin->kind != Origin_Param || !o->origin->name.size || o->origin->name.str[0] != '\'')
+            continue;
+        b32 is_said = b_false;
+        for (SigType *p = params; p; p = p->next)
+            is_said |= (p->clears || p->own) && mentions(p, o->origin->name);
+        if (!is_said)
+            say_rule(
+                w, clang_getCursorLocation(c), "region",
+                Str8F(
+                    w->l->arena,
+                    "what the caller has in %.*s is gone after this ('%.*s'), and the signature doesn't say so: clears",
+                    Str8Expand(o->origin->name), Str8Expand(name)));
+    }
+}
+
+/* What is at the place goes to somebody else. moves: it only has another name now,
+ * and what is there may still be looked at. False: nothing there can be given */
+internal b32 give(Walk *w, CXCursor c, Spot s, String8 to, b32 moves) {
+    Arena *arena = w->l->arena;
+    if (!owners_at(w, s)) {
+        say(w, c,
+            Str8F(arena, "%.*s takes what is its own, and '%.*s' doesn't own it", Str8Expand(to), Str8Expand(s.name)));
+        return b_false;
+    }
+    b32 as_one = is_uniform(w, s);
+    b32 is_told = b_false;
+    for (u32 i = 0; i < w->owner_count; i++) {
+        Owner *o = &w->owners[i];
+        if (!is_at(o, s))
+            continue;
+        u8 is = own_now(w, o);
+        b32 may_be_none = o->is_option && o->path.size > s.path.size;
+        String8 name = as_one ? s.name : o->name;
+        char const *wrong = is == Own_Gone                     ? "'%.*s' is given up a second time"
+                            : is & Own_Gone                    ? "'%.*s' may have been given up already"
+                            : is == Own_Never && !may_be_none  ? "'%.*s' owns nothing here"
+                            : (is & Own_Never) && !may_be_none ? "'%.*s' may own nothing yet"
+                                                               : 0;
+        if (wrong && !(as_one && is_told)) {
+            say(w, c, Str8F(arena, wrong, Str8Expand(name)));
+            is_told = b_true;
+        }
+        set_now(w, o, moves ? Own_Never : Own_Gone);
+    }
+    return b_true;
 }
 
 /* to a call, which ends it */
-internal void give_to_call(Walk *w, CXCursor c, CXCursor decl, String8 to) {
-    Owner *o = owner_of(w, decl);
-    if (o)
-        look_at_order(w, c, o);
-    give(w, c, decl, to);
-    if (o)
-        end_scope(w, o);
+internal void give_to_call(Walk *w, CXCursor c, Spot s, String8 to) {
+    owners_at(w, s);
+    OriginSet *ends = origins_of(w, s.decl);
+    if (count_at(w, s)) {
+        look_at_order(w, c, s.decl, ends, s.name);
+        look_at_callers(w, c, ends, s.name);
+    }
+    if (give(w, c, s, to, b_false))
+        end_scopes(w, s.decl, ends, b_false);
 }
 
-/* c, which may be owned, goes into the variable */
-internal b32 put(Walk *w, CXCursor c, CXCursor decl) {
-    CXCursor from = variable_in(c);
-    Owner *source = clang_Cursor_isNull(from) ? 0 : owner_of(w, from);
-    b32 is_made = makes_owned(w, c);
-    if (!is_made && !source)
-        return b_false;
-    if (is_made)
-        expression(w, strip(c));
-    else
-        give(w, c, from, Str8Lit("the variable"));
-    Owner *o = new_owner(w, decl);
-    if (!o)
+/* what comes to be at a place, field by field */
+typedef struct {
+    u8 whole;        /* Own_Held, Own_Never or both; 0: it is nothing that is owned */
+    b32 by_field;    /* as below, and not all alike */
+    OwnFields paths; /* after the place */
+    u8 is[16];
+} Taken;
+
+internal Taken take_value(Walk *w, CXCursor value, b32 into_field, String8 to);
+
+/* { .arena = ArenaAlloc(n) } */
+internal Taken take_list(Walk *w, CXCursor list) {
+    Taken t = { .by_field = b_true };
+    CursorList parts = parts_of(w, list);
+    String8 type = Kind_NameOf(w->l, clang_getCursorType(list));
+    own_fields(w, type, (String8){ 0 }, &t.paths);
+    for (u32 i = 0; i < t.paths.count; i++)
+        t.is[i] = Own_Never;
+    for (u32 i = 0; i < parts.count; i++) {
+        CXCursor value = parts.v[i];
+        Children in = children_of(value);
+        b32 is_named = clang_getCursorKind(value) == CXCursor_UnexposedExpr && in.count == 2 &&
+                       clang_getCursorKind(in.v[0]) == CXCursor_MemberRef;
+        if (!is_named) {
+            part(w, value);
+            continue;
+        }
+        String8 name = cx_string(w->l->arena, clang_getCursorSpelling(clang_getCursorReferenced(in.v[0])));
+        b32 is_own = Kind_IsOwn(Kind_FindField(w->l, type, name));
+        Taken field = { 0 };
+        if (is_own)
+            field =
+                take_value(w, in.v[1], b_true, Str8F(w->l->arena, "'%.*s.%.*s'", Str8Expand(type), Str8Expand(name)));
+        if (!field.whole && !field.by_field)
+            part(w, in.v[1]);
+        for (u32 k = 0; k < t.paths.count; k++) {
+            if (!path_within(t.paths.v[k], name))
+                continue;
+            String8 rest = Str8Skip(t.paths.v[k], Min(name.size + 1, t.paths.v[k].size));
+            if (field.whole)
+                t.is[k] = field.whole;
+            for (u32 j = 0; field.by_field && j < field.paths.count; j++)
+                if (Str8Match(field.paths.v[j], rest))
+                    t.is[k] = field.is[j];
+            t.whole |= t.is[k];
+        }
+    }
+    if (!t.paths.count)
+        t = (Taken){ 0 };
+    return t;
+}
+
+/* The value, taken from where it is. A variable gives what it owns to another, or
+ * to a field that is own; a field gives to a field, and only lends to a variable */
+internal Taken take_value(Walk *w, CXCursor value, b32 into_field, String8 to) {
+    value = strip(value);
+    enum CXCursorKind k = clang_getCursorKind(value);
+    if (makes_owned(w, value)) {
+        SigType *result = called(w, value)->sig.type->inner;
+        expression(w, value);
+        return (Taken){ .whole = result->kind == SigType_Option ? Own_Held | Own_Never : Own_Held };
+    }
+    if (into_field && is_zero(value))
+        return (Taken){ .whole = Own_Never };
+    if (k == CXCursor_CompoundLiteralExpr) {
+        Children in = children_of(value);
+        value = in.count && in.count <= ArrayCount(in.v) ? in.v[in.count - 1] : value;
+        k = clang_getCursorKind(value);
+    }
+    if (k == CXCursor_InitListExpr)
+        return take_list(w, value);
+    Children in = children_of(value);
+    if (k == CXCursor_ConditionalOperator && in.count == 3) {
+        part(w, in.v[0]);
+        State before = w->now;
+        refine(w, in.v[0], b_true);
+        Taken yes = take_value(w, in.v[1], b_true, to);
+        State after = w->now;
+        w->now = before;
+        refine(w, in.v[0], b_false);
+        Taken no = take_value(w, in.v[2], b_true, to);
+        merge(&w->now, &after);
+        if (!((yes.whole | no.whole) & Own_Held) || yes.by_field || no.by_field) {
+            w->now = before;
+            return (Taken){ 0 };
+        }
+        return (Taken){ .whole = (u8)((yes.whole ? yes.whole : Own_Never) | (no.whole ? no.whole : Own_Never)) };
+    }
+    Spot from = spot_of(w, value);
+    b32 is_whole = k == CXCursor_DeclRefExpr && count_at(w, from);
+    b32 is_field = into_field && k == CXCursor_MemberRefExpr && Kind_IsOwn(from.field);
+    if (!is_whole && !is_field)
+        return (Taken){ 0 };
+    owners_at(w, from);
+    Taken t = { .by_field = b_true };
+    for (u32 i = 0; i < w->owner_count && t.paths.count < ArrayCount(t.is); i++) {
+        Owner *o = &w->owners[i];
+        if (!is_at(o, from))
+            continue;
+        String8 rest = from.path.size ? Str8Skip(o->path, Min(from.path.size + 1, o->path.size)) : o->path;
+        t.is[t.paths.count] = own_now(w, o) & (Own_Held | Own_Never);
+        t.paths.v[t.paths.count++] = rest;
+        t.whole |= own_now(w, o);
+    }
+    if (is_whole && !(t.whole & (Own_Held | Own_Gone)))
+        return (Taken){ 0 }; /* it only looks at something: a variable that owns nothing */
+    give(w, value, from, to, into_field);
+    t.whole = 0;
+    if (t.paths.count == 1 && !t.paths.v[0].size)
+        t = (Taken){ .whole = Own_Held };
+    return t;
+}
+
+/* the variable gets a value: is it one that a field owns? */
+internal void note_loan(Walk *w, CXCursor decl, CXCursor value) {
+    Loan *loan = PushStruct(w->l->arena, Loan);
+    *loan = (Loan){ .next = w->loans, .decl = decl, .of = spot_of(w, value) };
+    if (!loan->of.path.size || !Kind_IsOwn(loan->of.field) ||
+        clang_getCursorKind(strip(value)) != CXCursor_MemberRefExpr)
+        loan->of = (Spot){ .decl = clang_getNullCursor() };
+    w->loans = loan;
+}
+
+/* what it looks at; null if it is nothing that a field owns */
+internal Spot loan_of(Walk *w, CXCursor decl) {
+    for (Loan *loan = w->loans; loan; loan = loan->next)
+        if (clang_equalCursors(loan->decl, decl))
+            return loan->of;
+    return (Spot){ .decl = clang_getNullCursor() };
+}
+
+/* w = r->packs.w; r->packs.w = 0; and it is w that owns it now. False: nobody has
+ * looked at it */
+internal b32 take_out(Walk *w, Spot field) {
+    for (Loan *loan = w->loans; loan; loan = loan->next) {
+        Spot now = loan_of(w, loan->decl);
+        b32 is_it = is_spot(now) && clang_equalCursors(now.decl, field.decl) && Str8Match(now.path, field.path);
+        if (!is_it || count_at(w, field) != 1 || !owners_in(w, loan->decl))
+            continue;
+        u8 is = Own_Held;
+        for (u32 i = 0; i < w->owner_count; i++)
+            if (is_at(&w->owners[i], field))
+                is = own_now(w, &w->owners[i]);
+        for (u32 i = 0; i < w->owner_count; i++)
+            if (is_at(&w->owners[i], (Spot){ .decl = loan->decl }))
+                set_now(w, &w->owners[i], is);
+        loan->of = (Spot){ .decl = clang_getNullCursor() };
         return b_true;
-    u8 *is = &w->now.of[index_of(w, o)];
-    if (*is & Own_Held)
+    }
+    return b_false;
+}
+
+/* is it there already, and would be lost? */
+internal void look_at_written_over(Walk *w, CXCursor c, Spot s) {
+    for (u32 i = 0; i < w->owner_count; i++) {
+        Owner *o = &w->owners[i];
+        u8 is = is_at(o, s) ? own_now(w, o) : 0;
+        if (!(is & Own_Held))
+            continue;
         say(w, c,
-            Str8F(w->l->arena, "'%.*s' is written over while it %s something", Str8Expand(o->name),
-                  *is == Own_Held ? "owns" : "may own"));
-    *is = Own_Held;
+            Str8F(w->l->arena, "'%.*s' is written over while it %s something",
+                  Str8Expand(is_uniform(w, s) ? s.name : o->name), is == Own_Held ? "owns" : "may own"));
+        return;
+    }
+}
+
+internal void settle(Walk *w, CXCursor c, Spot to, Taken t) {
+    if (!to.path.size || !holds_any(w, to) || !take_out(w, to))
+        look_at_written_over(w, c, to);
+    for (u32 i = 0; i < w->owner_count; i++) {
+        Owner *o = &w->owners[i];
+        if (!is_at(o, to))
+            continue;
+        String8 rest = to.path.size ? Str8Skip(o->path, Min(to.path.size + 1, o->path.size)) : o->path;
+        u8 is = t.whole ? t.whole : Own_Never;
+        for (u32 k = 0; t.by_field && k < t.paths.count; k++)
+            if (Str8Match(t.paths.v[k], rest))
+                is = t.is[k];
+        if (!t.by_field && t.whole == Own_Held && o->is_option && rest.size)
+            is = Own_Held | Own_Never;
+        set_now(w, o, is);
+    }
+}
+
+/* c, which may be owned, goes into the variable, or a field in it that is own */
+internal b32 put(Walk *w, CXCursor c, Spot to) {
+    b32 into_field = to.path.size != 0;
+    if (into_field && !owners_at(w, to))
+        return b_false;
+    Taken t = take_value(w, c, into_field,
+                         into_field ? Str8F(w->l->arena, "'%.*s'", Str8Expand(to.name)) : Str8Lit("the variable"));
+    b32 is_known = count_at(w, to) != 0;
+    if (!t.whole && !t.by_field) {
+        b32 is_lent = b_false;
+        for (u32 i = 0; into_field && i < w->owner_count; i++)
+            is_lent |= is_at(&w->owners[i], to) && w->owners[i].is_lent;
+        if (is_lent)
+            say(w, c,
+                Str8F(w->l->arena, "'%.*s' owns what is in it, and this is somebody else's", Str8Expand(to.name)));
+        if (is_known) { /* it only looks at something from now on */
+            part(w, c);
+            look_at_written_over(w, c, to);
+            for (u32 i = 0; i < w->owner_count; i++)
+                if (is_at(&w->owners[i], to))
+                    set_now(w, &w->owners[i], Own_Never);
+        }
+        return is_known;
+    }
+    if (!into_field && !owners_in(w, to.decl))
+        return b_true;
+    settle(w, c, to, t);
     return b_true;
+}
+
+/* where p is known to be there, or not to be: if (p), if (!r->arena) */
+internal void refine(Walk *w, CXCursor condition, b32 is_true) {
+    condition = strip(condition);
+    enum CXCursorKind k = clang_getCursorKind(condition);
+    Children in = children_of(condition);
+    if (k == CXCursor_UnaryOperator && in.count == 1 &&
+        clang_getCursorUnaryOperatorKind(condition) == CXUnaryOperator_LNot) {
+        refine(w, in.v[0], !is_true);
+        return;
+    }
+    if (k == CXCursor_BinaryOperator && in.count == 2) {
+        enum CXBinaryOperatorKind op = clang_getCursorBinaryOperatorKind(condition);
+        b32 both = (op == CXBinaryOperator_LAnd && is_true) || (op == CXBinaryOperator_LOr && !is_true);
+        b32 is_equal = op == CXBinaryOperator_EQ;
+        if (both) {
+            refine(w, in.v[0], is_true);
+            refine(w, in.v[1], is_true);
+        } else if ((is_equal || op == CXBinaryOperator_NE) && is_zero(in.v[1])) {
+            refine(w, in.v[0], is_true != is_equal);
+        }
+        return;
+    }
+    if (!is_pointer(clang_getCursorType(condition)))
+        return;
+    Spot s = spot_of(w, condition);
+    if (is_spot(s) && !s.path.size && !count_at(w, s))
+        s = loan_of(w, s.decl);
+    if (s.path.size)
+        owners_at(w, s);
+    for (u32 i = 0; is_spot(s) && i < w->owner_count; i++) {
+        Owner *o = &w->owners[i];
+        b32 is_it = is_at(o, s) && (o->path.size == s.path.size || !s.path.size);
+        u8 is = is_it ? own_now(w, o) : 0;
+        if (is == (Own_Held | Own_Never) && !(is_true && o->is_option && o->path.size > s.path.size))
+            set_now(w, o, is_true ? Own_Held : Own_Never);
+    }
 }
 
 /* the way ends here for all that is declared deeper than `depth` */
 internal void leave(Walk *w, CXSourceLocation at, u32 depth, char const *how) {
+    Arena *arena = w->l->arena;
     for (u32 i = 0; i < w->owner_count; i++) {
         Owner *o = &w->owners[i];
-        u8 *is = &w->now.of[i];
-        if (o->depth <= depth)
+        if (o->depth <= depth || o->is_lent)
             continue;
-        if (*is & Own_Held) {
+        u8 is = own_now(w, o);
+        Spot whole = { .decl = o->decl, .name = cx_string(arena, clang_getCursorSpelling(o->decl)) };
+        b32 as_one = is_uniform(w, whole);
+        if (is & Own_Held) {
             Place from = place_of(w->l, clang_getCursorLocation(o->decl));
             say_at(w, at,
-                   Str8F(w->l->arena, "%s '%.*s' (line %u) %s given up", how, Str8Expand(o->name), from.line,
-                         *is == Own_Held ? "is not" : "may not be"));
+                   Str8F(arena, "%s '%.*s' (line %u) %s given up", how, Str8Expand(as_one ? whole.name : o->name),
+                         from.line, is == Own_Held ? "is not" : "may not be"));
         }
-        *is = Own_Never;
+        for (u32 k = 0; as_one && k < w->owner_count; k++)
+            if (is_at(&w->owners[k], whole))
+                set_now(w, &w->owners[k], Own_AsBefore);
+        set_now(w, o, Own_AsBefore);
+    }
+}
+
+/* the function ends: a struct that is somebody else's has all it had */
+internal void leave_lent(Walk *w, CXSourceLocation at) {
+    for (u32 i = 0; i < w->owner_count; i++) {
+        Owner *o = &w->owners[i];
+        u8 is = o->is_lent ? own_now(w, o) : 0;
+        b32 is_missing = (is & Own_Never) && !o->is_option;
+        if (!(is & Own_Gone) && !is_missing)
+            continue;
+        say_at(w, at,
+               Str8F(w->l->arena, "returns, and '%.*s' %s: nothing was put back%s", Str8Expand(o->name),
+                     is & Own_Held ? "may have been given up" : "was given up",
+                     o->is_option ? " (0, if there is to be nothing)" : ""));
     }
 }
 
@@ -582,6 +1095,32 @@ internal void look_at_guard(Walk *w, CXCursor c) {
 
 /* ---- expressions ---- */
 
+/* ArenaClear(o.arena): the arena stays, and all in it is gone */
+internal void clear(Walk *w, CXCursor arg, String8 function) {
+    Arena *arena = w->l->arena;
+    Spot s = spot_of(w, arg);
+    if (!is_spot(s)) {
+        say_rule(w, clang_getCursorLocation(arg), "region",
+                 Str8F(arena, "'%.*s' empties this, and it can't be seen what points into it", Str8Expand(function)));
+        return;
+    }
+    OriginSet *ends = origins_of(w, s.decl);
+    for (OriginSet *o = ends; o; o = o->next) {
+        if (o->origin->kind == Origin_Static)
+            say_rule(w, clang_getCursorLocation(arg), "region",
+                     Str8F(arena, "'%.*s' is static, which never ends, and '%.*s' empties it", Str8Expand(s.name),
+                           Str8Expand(function)));
+        if (o->origin->kind == Origin_Scope && !o->origin->fresh)
+            say_rule(w, clang_getCursorLocation(arg), "region",
+                     Str8F(arena,
+                           "'%.*s' lies on an arena that others use, too: give it up, and '%.*s' would empty all of it",
+                           Str8Expand(s.name), Str8Expand(function)));
+    }
+    look_at_order(w, arg, s.decl, ends, s.name);
+    look_at_callers(w, arg, ends, s.name);
+    end_scopes(w, s.decl, ends, b_true);
+}
+
 internal void call(Walk *w, CXCursor c) {
     Arena *arena = w->l->arena;
     SigNode *sig = called(w, c);
@@ -595,7 +1134,7 @@ internal void call(Walk *w, CXCursor c) {
         CXCursor arg = clang_Cursor_getArgument(c, (unsigned)i);
         b32 is_own = param && param->own;
         param = param ? param->next : 0;
-        if (!is_own || clang_Cursor_isNull(variable_in(arg)))
+        if (!is_own || !is_spot(spot_of(w, arg)))
             expression(w, is_own && makes_owned(w, arg) ? strip(arg) : arg);
         look_at_arenas(w, arg);
     }
@@ -605,14 +1144,17 @@ internal void call(Walk *w, CXCursor c) {
             use_lock(w, clang_Cursor_getArgument(c, (unsigned)i), param->lock, sig->sig.name);
     param = sig ? sig->sig.type->params : 0;
     for (int i = 0; i < count && param; i++, param = param->next) {
+        CXCursor arg = clang_Cursor_getArgument(c, (unsigned)i);
+        if (param->clears)
+            clear(w, arg, sig->sig.name);
         if (!param->own)
             continue;
-        CXCursor arg = clang_Cursor_getArgument(c, (unsigned)i);
-        CXCursor decl = variable_in(arg);
+        Spot from = spot_of(w, arg);
         String8 to = Str8F(arena, "'%.*s'", Str8Expand(sig->sig.name));
-        if (!clang_Cursor_isNull(decl))
-            give_to_call(w, arg, decl, to);
-        else if (!makes_owned(w, arg))
+        b32 is_none = is_zero(arg) && param->kind == SigType_Option;
+        if (is_spot(from))
+            give_to_call(w, arg, from, to);
+        else if (!makes_owned(w, arg) && !is_none)
             say(w, arg, Str8F(arena, "%.*s takes what is its own, and it can't be seen who owns this", Str8Expand(to)));
     }
     SigType *result = sig ? sig->sig.type->inner : 0;
@@ -635,8 +1177,10 @@ internal void part(Walk *w, CXCursor c) {
     expression(w, c);
 }
 
-internal void either_way(Walk *w, CXCursor c) {
+/* c, where `condition` came out as is_true; or nothing */
+internal void either_way(Walk *w, CXCursor condition, b32 is_true, CXCursor c) {
     State before = w->now;
+    refine(w, condition, is_true);
     part(w, c);
     merge(&w->now, &before);
 }
@@ -661,10 +1205,19 @@ internal void expression(Walk *w, CXCursor c) {
     CXCursor variable = k == CXCursor_MemberRefExpr ? value_in_variable(w, c) : clang_getNullCursor();
     if (k == CXCursor_MemberRefExpr)
         look_at_guard(w, c);
+    Spot spot = spot_of(w, c);
     if (!clang_Cursor_isNull(variable)) {
-        Owner *o = owner_of(w, clang_getCursorReferenced(variable));
-        if (o)
-            use(w, variable, o);
+        use(w, variable, spot);
+        return;
+    }
+    if (k == CXCursor_MemberRefExpr && is_spot(spot)) { /* ix->nodes: the other fields are no matter */
+        use(w, c, spot);
+        for (Children in = children_of(c); in.count; in = children_of(c)) {
+            c = strip(in.v[0]);
+            if (clang_getCursorKind(c) == CXCursor_MemberRefExpr)
+                look_at_guard(w, c);
+        }
+        look_at_view(w, c);
         return;
     }
     if (k == CXCursor_CallExpr) {
@@ -672,9 +1225,8 @@ internal void expression(Walk *w, CXCursor c) {
         return;
     }
     if (k == CXCursor_DeclRefExpr) {
-        Owner *o = owner_of(w, clang_getCursorReferenced(c));
-        if (o)
-            use(w, c, o);
+        if (is_spot(spot))
+            use(w, c, spot);
         look_at_view(w, c);
         return;
     }
@@ -688,12 +1240,18 @@ internal void expression(Walk *w, CXCursor c) {
     enum CXBinaryOperatorKind op = k == CXCursor_BinaryOperator ? clang_getCursorBinaryOperatorKind(c) : 0;
     if (parts.count == 2 && op == CXBinaryOperator_Assign) {
         CXCursor to = variable_in(parts.v[0]);
-        if (!clang_Cursor_isNull(to) && put(w, parts.v[1], to))
+        Spot target = spot_of(w, parts.v[0]);
+        b32 is_field = target.path.size && Kind_IsOwn(target.field);
+        if (!clang_Cursor_isNull(to))
+            note_loan(w, to, parts.v[1]);
+        if ((is_field || !clang_Cursor_isNull(to)) && put(w, parts.v[1], target)) {
+            if (!is_field)
+                revive(w, to);
             return;
-        CXCursor from = variable_in(parts.v[1]);
-        Owner *o = clang_Cursor_isNull(from) ? 0 : owner_of(w, from);
-        if (o)
-            say(w, parts.v[1], Str8F(w->l->arena, "'%.*s' is kept where cbelt can't follow it", Str8Expand(o->name)));
+        }
+        Spot from = spot_of(w, parts.v[1]);
+        if (!clang_Cursor_isNull(variable_in(parts.v[1])) && holds_any(w, from))
+            say(w, parts.v[1], Str8F(w->l->arena, "'%.*s' is kept where cbelt can't follow it", Str8Expand(from.name)));
         part(w, parts.v[1]);
         if (clang_Cursor_isNull(to))
             expression(w, parts.v[0]);
@@ -703,15 +1261,17 @@ internal void expression(Walk *w, CXCursor c) {
     }
     if (parts.count == 2 && (op == CXBinaryOperator_LAnd || op == CXBinaryOperator_LOr)) {
         part(w, parts.v[0]);
-        either_way(w, parts.v[1]);
+        either_way(w, parts.v[0], op == CXBinaryOperator_LAnd, parts.v[1]);
         return;
     }
     if (parts.count == 3 && k == CXCursor_ConditionalOperator) {
         part(w, parts.v[0]);
         State before = w->now;
+        refine(w, parts.v[0], b_true);
         part(w, parts.v[1]);
         State yes = w->now;
         w->now = before;
+        refine(w, parts.v[0], b_false);
         part(w, parts.v[2]);
         merge(&w->now, &yes);
         return;
@@ -734,11 +1294,17 @@ internal void declaration(Walk *w, CXCursor c) {
         if (clang_getCursorKind(decl) != CXCursor_VarDecl)
             continue;
         CXCursor value = clang_Cursor_getVarDeclInitializer(decl);
+        Declared *d = PushStruct(w->l->arena, Declared);
+        *d = (Declared){ .next = w->declared, .decl = decl, .depth = w->depth };
+        w->declared = d;
         if (clang_Cursor_isNull(value))
             revive(w, decl); /* nothing is in it yet */
         if (clang_Cursor_isNull(value))
             continue;
-        if (!is_local(decl) || !put(w, value, decl))
+        Spot to = { .decl = decl, .name = cx_string(w->l->arena, clang_getCursorSpelling(decl)) };
+        if (is_local(decl))
+            note_loan(w, decl, value);
+        if (!is_local(decl) || !put(w, value, to))
             part(w, value);
         revive(w, decl);
     }
@@ -907,23 +1473,40 @@ internal void jump(Walk *w, CXCursor c, b32 is_continue) {
     w->now.reached = b_false;
 }
 
+/* may the field at `path` of what c is be empty? */
+internal b32 is_option_in(Walk *w, CXCursor c, String8 path) {
+    CXType type = clang_getCursorType(c);
+    OwnFields fields = { 0 };
+    own_fields(w, Kind_NameBehind(w->l, type), (String8){ 0 }, &fields);
+    for (u32 i = 0; i < fields.count; i++)
+        if (Str8Match(fields.v[i], path))
+            return fields.is_option[i];
+    return b_false;
+}
+
 internal void return_statement(Walk *w, CXCursor c) {
     CursorList parts = parts_of(w, c);
     b32 gives = w->sig && !w->sig->sig.error.size && w->sig->sig.type->inner->own;
     if (parts.count) {
         CXCursor value = parts.v[0];
-        CXCursor from = variable_in(value);
-        if (gives && !clang_Cursor_isNull(from))
-            give(w, value, from, Str8Lit("the result"));
-        else if (gives && makes_owned(w, value))
-            expression(w, strip(value));
-        else
+        Taken t = { 0 };
+        if (gives)
+            t = take_value(w, value, b_true, Str8Lit("the result"));
+        b32 is_seen = t.whole || t.by_field;
+        if (!is_seen)
             part(w, value);
-        b32 is_seen = !clang_Cursor_isNull(from) || makes_owned(w, value);
-        if (gives && !is_seen)
+        b32 is_none = is_seen && !t.by_field && t.whole == Own_Never;
+        if (gives && (!is_seen || (is_none && w->sig->sig.type->inner->kind != SigType_Option)))
             say(w, value, Str8Lit("the result is own, and it can't be seen who owns this"));
+        for (u32 i = 0; i < t.paths.count; i++)
+            if (t.by_field && t.is[i] == Own_Never && !is_spot(spot_of(w, value)) &&
+                !is_option_in(w, value, t.paths.v[i]))
+                say(w, value,
+                    Str8F(w->l->arena, "the result is own, and there is nothing in its '%.*s'",
+                          Str8Expand(t.paths.v[i])));
     }
     leave_locks(w, clang_getCursorLocation(c));
+    leave_lent(w, clang_getCursorLocation(c));
     leave(w, clang_getCursorLocation(c), 0, "returns, and");
     w->now.reached = b_false;
 }
@@ -935,9 +1518,11 @@ internal void if_statement(Walk *w, CXCursor c) {
     part(w, parts.v[0]);
     State before = w->now;
     w->depth++; /* a branch without braces is a block, too */
+    refine(w, parts.v[0], b_true);
     statement(w, parts.v[1]);
     State yes = w->now;
     w->now = before;
+    refine(w, parts.v[0], b_false);
     if (parts.count > 2)
         statement(w, parts.v[2]);
     w->depth--;
@@ -1012,6 +1597,8 @@ internal void take_views(Walk *w, Arena *arena) {
         view->decl = v->decl;
         view->name = cx_string(w->l->arena, clang_getCursorSpelling(v->decl));
         view->origins = origins;
+        CXType type = clang_getCursorType(v->decl);
+        view->is_arena = is_pointer(type) && Str8Match(Kind_NameBehind(w->l, type), Str8Lit("Arena"));
     }
 }
 
@@ -1024,21 +1611,29 @@ internal void check_ways(Lint *l, BrandFacts *facts, CXCursor fn) {
     w->name = cx_string(l->arena, clang_getCursorSpelling(fn));
     w->sig = find_sig(l, w->name);
     w->now.reached = b_true;
-    MemSet(w->now.of, Own_Never, sizeof(w->now.of));
+    MemSet(w->now.of, Own_AsBefore, sizeof(w->now.of));
     MemSet(w->now.view, View_Good, sizeof(w->now.view));
     MemSet(w->now.lock, Own_AsBefore, sizeof(w->now.lock));
     take_views(w, t.arena);
     w->depth = 1;
     SigType *param = w->sig && !w->sig->sig.error.size ? w->sig->sig.type->params : 0;
     for (int i = 0; param && i < clang_Cursor_getNumArguments(fn); i++, param = param->next) {
-        Owner *o = param->own ? new_owner(w, clang_Cursor_getArgument(fn, (unsigned)i)) : 0;
-        if (o)
-            w->now.of[index_of(w, o)] = Own_Held;
+        Spot s = { .decl = clang_Cursor_getArgument(fn, (unsigned)i) };
+        if (!param->own || !owners_in(w, s.decl))
+            continue;
+        for (u32 k = 0; k < w->owner_count; k++) {
+            Owner *o = &w->owners[k];
+            if (!is_at(o, s))
+                continue;
+            b32 may_be_none = o->path.size ? o->is_option : param->kind == SigType_Option;
+            set_now(w, o, may_be_none ? Own_Held | Own_Never : Own_Held);
+        }
     }
     CursorList parts = parts_of(w, fn);
     if (parts.count) {
         statement(w, parts.v[parts.count - 1]);
         leave_locks(w, brace_of(w, parts.v[parts.count - 1]));
+        leave_lent(w, brace_of(w, parts.v[parts.count - 1]));
         leave(w, clang_getCursorLocation(fn), 0, "the function ends, and");
     }
     ScratchRelease(t);

@@ -51,6 +51,7 @@ typedef struct {
     String8 shared_name; /* Unsaid_Shared: the 'r of what is in the slice */
     String8 place_name;  /* and of the slice itself; one and the same, if its type takes only one */
     ResultRegion result;
+    b32 fresh;   /* ResultRegion_New: on top of no other arena */
     CXCursor at; /* the call */
     Bound *bounds;
     b32 fixed; /* a new 'a is fixed (in the function itself), not open (in a call of it) */
@@ -116,10 +117,23 @@ internal Region *static_region(Checker *ck) {
     return Region_Of(ck->l->arena, &g_static);
 }
 
-internal Region *new_scope(Checker *ck, CXCursor call) {
+/* an ArenaTemp, or something that owns one, lies on an arena that was there before.
+ * All else that is own has memory of its own */
+internal b32 lies_on_another(Checker *ck, String8 type) {
+    if (Str8Match(type, Str8Lit("ArenaTemp")))
+        return b_true;
+    for (SigNode *n = ck->l->sigs; n; n = n->next)
+        if (n->sig.kind == Sig_Field && !n->sig.error.size && Str8Match(n->sig.owner, type) && Kind_IsOwn(n) &&
+            !Str8Match(Kind_HeadOf(n->sig.type), type) && lies_on_another(ck, Kind_HeadOf(n->sig.type)))
+            return b_true;
+    return b_false;
+}
+
+internal Region *new_scope(Checker *ck, CXCursor call, b32 fresh) {
     Origin *o = new_origin(ck, Origin_Scope, Str8Lit(""));
     o->line = place_of(ck->l, clang_getCursorLocation(call)).line;
     o->order = ++ck->scope_count;
+    o->fresh = fresh;
     return Region_Of(ck->l->arena, o);
 }
 
@@ -129,7 +143,7 @@ internal Region *new_region(Checker *ck, Bindings *in, String8 name) {
     if (in->result == ResultRegion_Static)
         return static_region(ck);
     if (in->result == ResultRegion_New && in_call)
-        return new_scope(ck, in->at);
+        return new_scope(ck, in->at, in->fresh);
     if (in->result == ResultRegion_New || in_call)
         return Region_New(ck->l->arena);
     return Region_Of(ck->l->arena, new_origin(ck, Origin_Param, name));
@@ -636,6 +650,23 @@ typedef struct {
     Brand *hidden; /* one for all its fields: a tag and what it tells must agree */
 } InitWalk;
 
+/* the field on the left owns what is put in it */
+internal b32 owns_it(Checker *ck, CXCursor left) {
+    left = strip(left);
+    if (clang_getCursorKind(left) != CXCursor_MemberRefExpr)
+        return b_false;
+    CXCursor field = clang_getCursorReferenced(left);
+    String8 owner = Kind_NameOf(ck->l, clang_getCursorType(clang_getCursorSemanticParent(field)));
+    return Kind_IsOwn(Kind_FindField(ck->l, owner, cx_string(ck->l->arena, clang_getCursorSpelling(field))));
+}
+
+internal void put_in(Checker *ck, Ty *have, Ty *want, CXCursor at, b32 is_own, String8 what) {
+    if (is_own && is_looked_at(ck, at))
+        Solve_Move(&ck->solver, have, want, at, what);
+    else
+        goes(ck, have, want, at, what);
+}
+
 internal enum CXVisitorResult take_field(CXCursor field, CXClientData data) {
     InitWalk *w = data;
     if (w->fields)
@@ -644,7 +675,7 @@ internal enum CXVisitorResult take_field(CXCursor field, CXClientData data) {
     return CXVisit_Continue;
 }
 
-internal void init_value(Checker *ck, CXCursor c, Ty *target, String8 what);
+internal void init_value(Checker *ck, CXCursor c, Ty *target, b32 is_own, String8 what);
 
 internal enum CXChildVisitResult look_init_part(CXCursor c, CXCursor parent, CXClientData data) {
     Unused(parent);
@@ -663,9 +694,10 @@ internal enum CXChildVisitResult look_init_part(CXCursor c, CXCursor parent, CXC
     if (!clang_Cursor_isNull(field)) {
         String8 name = cx_string(ck->l->arena, clang_getCursorSpelling(field));
         String8 what = Str8F(ck->l->arena, "'%.*s.%.*s'", Str8Expand(w->owner), Str8Expand(name));
-        init_value(ck, value, field_type(ck, w->target, field, w->hidden), what);
+        b32 is_own = Kind_IsOwn(Kind_FindField(ck->l, w->owner, name));
+        init_value(ck, value, field_type(ck, w->target, field, w->hidden), is_own, what);
     } else if (w->target->kind == Ty_Ptr) {
-        init_value(ck, value, w->target->inner, Str8Lit("the array")); /* { a, b } */
+        init_value(ck, value, w->target->inner, b_false, Str8Lit("the array")); /* { a, b } */
     } else {
         walk(ck, value);
     }
@@ -687,11 +719,11 @@ internal void init_list(Checker *ck, CXCursor c, Ty *target) {
     clang_visitChildren(c, look_init_part, &w);
 }
 
-internal void init_value(Checker *ck, CXCursor c, Ty *target, String8 what) {
+internal void init_value(Checker *ck, CXCursor c, Ty *target, b32 is_own, String8 what) {
     if (clang_getCursorKind(c) == CXCursor_InitListExpr)
         init_list(ck, c, target);
     else
-        goes(ck, infer(ck, c), target, c, what);
+        put_in(ck, infer(ck, c), target, c, is_own, what);
 }
 
 internal String8 argument_said(Checker *ck, String8 function, u32 number) {
@@ -968,6 +1000,7 @@ internal Ty *infer_call(Checker *ck, CXCursor c) {
                 note_arenas(ck, haves[i], clang_Cursor_getArgument(c, (unsigned)i));
         SigType *result = sig->sig.type->inner;
         in.result = result->own ? ResultRegion_New : ResultRegion_Static;
+        in.fresh = result->own && !lies_on_another(ck, Kind_HeadOf(result));
         Ty *type = type_from_sig(ck, result, &in);
         keep_where(ck, sig, &in, c, name);
         return type;
@@ -1046,7 +1079,7 @@ internal Ty *infer_operator(Checker *ck, CXCursor c) {
     b32 is_add = op == CXBinaryOperator_Add || op == CXBinaryOperator_AddAssign;
     b32 is_sub = op == CXBinaryOperator_Sub || op == CXBinaryOperator_SubAssign;
     if (op == CXBinaryOperator_Assign) {
-        goes(ck, right, left, in.v[1], Str8Lit("the place it is put in"));
+        put_in(ck, right, left, in.v[1], owns_it(ck, in.v[0]), Str8Lit("the place it is put in"));
         return left;
     }
     if (op == CXBinaryOperator_Comma)
@@ -1272,7 +1305,7 @@ internal void walk(Checker *ck, CXCursor c) {
         CXCursor value = clang_Cursor_getVarDeclInitializer(c);
         if (!clang_Cursor_isNull(value)) {
             String8 name = cx_string(ck->l->arena, clang_getCursorSpelling(c));
-            init_value(ck, value, type, Str8F(ck->l->arena, "'%.*s'", Str8Expand(name)));
+            init_value(ck, value, type, b_false, Str8F(ck->l->arena, "'%.*s'", Str8Expand(name)));
         }
         return;
     }

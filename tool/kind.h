@@ -14,6 +14,12 @@ void Kind_CheckUnused(Lint *l);
 
 SigNode *Kind_FindType(Lint *l, String8 name);
 SigNode *Kind_FindConst(Lint *l, String8 name);
+/* the field says that it is own */
+b32 Kind_IsOwn(SigNode *field);
+/* what a type is called, without its pointers and arguments; empty: a function, or an 'a */
+String8 Kind_HeadOf(SigType *t);
+/* a pointer to it, or a value */
+b32 Kind_IsPtr(SigType *t);
 SigNode *Kind_FindField(Lint *l, String8 owner, String8 name);
 b32 Kind_IsRegion(SigParam *p);
 /* the place-th of those that are given */
@@ -29,6 +35,7 @@ String8 Kind_GroupOf(Lint *l, String8 a, String8 b);
 /* the name a type has in annotations: Commit, for Commit, struct Commit and a
  * typedef of them that has no `type` of its own */
 String8 Kind_NameOf(Lint *l, CXType c);
+String8 Kind_NameBehind(Lint *l, CXType type); /* of what a pointer points to */
 
 #undef CBELT_UNSAFE
 

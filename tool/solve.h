@@ -93,6 +93,7 @@ struct Flow {
     String8 what;
     String8 wrong; /* said in place of "wants .. and this is .." */
     b32 failed;
+    b32 moves;              /* what is own goes there, and lives there from now on */
     b32 other_type;         /* no such thing at all: seen through void * */
     Origin *lives, *wanted; /* what is wrong with where it lives, if it is */
 };
@@ -133,6 +134,8 @@ Ty *Solve_OpenNumber(Solver *s);
 Ty *Solve_Known(Ty *t);
 
 void Solve_Say(Solver *s, Ty *from, Ty *to, Relation relation, CXCursor at, String8 what);
+/* `from` is own, and goes into something that owns it now */
+void Solve_Move(Solver *s, Ty *from, Ty *to, CXCursor at, String8 what);
 /* a + b and the like: the result's number */
 Ty *Solve_Operator(Solver *s, NumberOpKind op, Ty *a, Ty *b, CXCursor at);
 /* nothing of `region` may be scratch: 'r != scratch */

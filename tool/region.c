@@ -45,15 +45,29 @@ OriginSet *Region_Origins(Arena *arena, Region *r) {
     return r->set;
 }
 
-/* what points into a later scope can't be in an earlier one (Region_Outlives),
- * so `holds` only leads to earlier ones, and this ends */
-b32 Region_DiesWith(Origin *origin, Origin *gone) {
+/* above: those on the way here. An arena and what owns it hold each other */
+internal b32 dies_with(Origin *origin, Origin *gone, OriginSet *above) {
     if (origin == gone)
         return b_true;
+    if (Region_Has(above, origin))
+        return b_false;
+    OriginSet here = { .next = above, .origin = origin };
     for (OriginSet *s = origin->holds; s; s = s->next)
-        if (Region_DiesWith(s->origin, gone))
+        if (dies_with(s->origin, gone, &here))
             return b_true;
     return b_false;
+}
+
+b32 Region_DiesWith(Origin *origin, Origin *gone) {
+    return dies_with(origin, gone, 0);
+}
+
+void Region_Keep(Arena *arena, Origin *origin, Origin *by) {
+    if (origin == by)
+        return;
+    Region_Add(arena, &origin->within, by);
+    if (by->kind != Origin_Static)
+        Region_Add(arena, &origin->holds, by);
 }
 
 String8 Region_Said(Arena *arena, Origin *origin) {
@@ -73,6 +87,9 @@ String8 Region_Said(Arena *arena, Origin *origin) {
 b32 Region_Outlives(Origin *from, Origin *to) {
     if (from == to || from->kind == Origin_Static)
         return b_true;
+    for (OriginSet *s = from->within; s; s = s->next)
+        if (s->origin == to || s->origin->kind == Origin_Static)
+            return b_true;
     if (to->kind == Origin_Stack)
         return b_true; /* it is held there, and dies with its own */
     if (to->kind != Origin_Scope)

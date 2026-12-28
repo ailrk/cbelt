@@ -15,7 +15,8 @@
  *   OWNER.NAME : TYPE                  a struct's field, or a function's local variable
  *
  *   TYPE    type (-> type)*            the last is the result; `...` may be the last parameter
- *   type    (own | locks | unlocks | locked)? head suffix*          own: whoever gets it must give it up
+ *   type    (own | clears | locks | unlocks | locked)? head suffix*  own: whoever gets it must give it up
+ *                                                                  clears: what was in it is gone, it stays
  *   head    NAME | struct NAME | enum NAME | 'a | unit | never | ( TYPE )
  *   suffix  ptr | const | option | 'a | ('a : KIND) | NAME     (the last three: arguments, as in Hash commit;
  *                                                             after ptr: the region it points into)
@@ -52,6 +53,7 @@ struct SigType {
     SigType *next;
     b32 variadic;
     b32 own;
+    b32 clears; /* a parameter: what lives in its regions is gone after the call */
     SigLock lock;
 };
 

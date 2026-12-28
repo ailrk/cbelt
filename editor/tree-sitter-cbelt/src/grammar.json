@@ -230,6 +230,15 @@
                 "type": "ALIAS",
                 "content": {
                   "type": "STRING",
+                  "value": "clears"
+                },
+                "named": true,
+                "value": "field_identifier"
+              },
+              {
+                "type": "ALIAS",
+                "content": {
+                  "type": "STRING",
                   "value": "locks"
                 },
                 "named": true,
@@ -721,6 +730,10 @@
               },
               {
                 "type": "STRING",
+                "value": "clears"
+              },
+              {
+                "type": "STRING",
                 "value": "locks"
               },
               {
@@ -1050,6 +1063,15 @@
           "content": {
             "type": "STRING",
             "value": "own"
+          },
+          "named": true,
+          "value": "identifier"
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "STRING",
+            "value": "clears"
           },
           "named": true,
           "value": "identifier"

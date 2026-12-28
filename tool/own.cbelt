@@ -11,21 +11,14 @@ same_state : State const ptr -> State const ptr -> b32
 say_at : Walk 'r ptr -> CXSourceLocation -> String8 'a -> unit
 say : Walk 'r ptr -> CXCursor -> String8 'a -> unit
 brace_of : Walk 'r ptr -> CXCursor -> CXSourceLocation
-owner_of : Walk 'r ptr -> CXCursor -> Owner ptr 'r
-index_of : Walk 'r ptr -> Owner ptr -> u32
 is_local : CXCursor -> b32
-new_owner : Walk 'r ptr -> CXCursor -> Owner ptr 'r
 variable_in : CXCursor -> CXCursor
 called : Walk 'r ptr -> CXCursor -> SigNode ptr 'r
 makes_owned : Walk 'r ptr -> CXCursor -> b32
-use : Walk 'r ptr -> CXCursor -> Owner ptr -> unit
-give : Walk 'r ptr -> CXCursor -> CXCursor -> String8 'a -> unit
-put : Walk 'r ptr -> CXCursor -> CXCursor -> b32
 leave : Walk 'r ptr -> CXSourceLocation -> u32 -> char const ptr -> unit
 call : Walk 'r ptr -> CXCursor -> unit
 dropped : Walk 'r ptr -> CXCursor -> unit
 part : Walk 'r ptr -> CXCursor -> unit
-either_way : Walk 'r ptr -> CXCursor -> unit
 declaration : Walk 'r ptr -> CXCursor -> unit
 block : Walk 'r ptr -> CXCursor -> unit
 for_parts : Walk 'r ptr -> CXCursor -> LoopParts
@@ -44,11 +37,8 @@ say_rule : Walk 'r ptr -> CXSourceLocation -> char const ptr -> String8 'a -> un
 view_of : Walk 'r ptr -> CXCursor -> View ptr 'r
 revive : Walk 'r ptr -> CXCursor -> unit
 dies : OriginSet ptr -> OriginSet ptr -> b32
-end_scope : Walk 'r ptr -> Owner ptr -> unit
 look_at_view : Walk 'r ptr -> CXCursor -> unit
 is_apart : Walk 'r ptr -> Origin ptr -> Origin ptr -> b32
-look_at_order : Walk 'r ptr -> CXCursor -> Owner ptr -> unit
-give_to_call : Walk 'r ptr -> CXCursor -> CXCursor -> String8 'a -> unit
 take_views : Walk 'r ptr -> Arena 'r ptr -> unit
 value_in_variable : Walk 'r ptr -> CXCursor -> CXCursor
 look_at_use : Walk 'r ptr -> ArenaUse ptr -> Owner ptr -> Origin ptr -> unit
@@ -63,3 +53,40 @@ say_lock : Walk 'r ptr -> CXCursor -> String8 'a -> unit
 use_lock : Walk 'r ptr -> CXCursor -> SigLock -> String8 'a -> unit
 leave_locks : Walk 'r ptr -> CXSourceLocation -> unit
 look_at_guard : Walk 'r ptr -> CXCursor -> unit
+refine : Walk 'r ptr -> CXCursor -> b32 -> unit
+path_within : String8 'a -> String8 'b -> b32
+spot_of : Walk 'r ptr -> CXCursor -> Spot
+is_spot : Spot -> b32
+own_fields : Walk 'r ptr -> String8 'a -> String8 'b -> OwnFields ptr -> unit
+type_at_spot : Walk 'r ptr -> Spot -> String8 'r
+own_now : Walk 'r ptr -> Owner ptr -> u8
+set_now : Walk 'r ptr -> Owner ptr -> u8 -> unit
+is_at : Owner ptr -> Spot -> b32
+count_at : Walk 'r ptr -> Spot -> u32
+depth_of : Walk 'r ptr -> CXCursor -> u32
+origins_of : Walk 'r ptr -> CXCursor -> OriginSet ptr 'r
+is_new : Walk 'r ptr -> CXCursor -> b32
+add_owner : Walk 'r ptr -> Spot -> String8 'a -> b32 -> Owner ptr 'r
+owners_at : Walk 'r ptr -> Spot -> b32
+owners_in : Walk 'r ptr -> CXCursor -> b32
+is_uniform : Walk 'r ptr -> Spot -> b32
+end_scopes : Walk 'r ptr -> CXCursor -> OriginSet ptr -> b32 -> unit
+holds_any : Walk 'r ptr -> Spot -> b32
+mentions : SigType 'r ptr -> String8 'a -> b32
+look_at_callers : Walk 'r ptr -> CXCursor -> OriginSet ptr -> String8 'a -> unit
+take_list : Walk 'r ptr -> CXCursor -> Taken
+note_loan : Walk 'r ptr -> CXCursor -> CXCursor -> unit
+loan_of : Walk 'r ptr -> CXCursor -> Spot
+take_out : Walk 'r ptr -> Spot -> b32
+look_at_written_over : Walk 'r ptr -> CXCursor -> Spot -> unit
+settle : Walk 'r ptr -> CXCursor -> Spot -> Taken -> unit
+leave_lent : Walk 'r ptr -> CXSourceLocation -> unit
+clear : Walk 'r ptr -> CXCursor -> String8 'a -> unit
+is_option_in : Walk 'r ptr -> CXCursor -> String8 'a -> b32
+look_at_order : Walk 'r ptr -> CXCursor -> CXCursor -> OriginSet ptr -> String8 'a -> unit
+use : Walk 'r ptr -> CXCursor -> Spot -> unit
+give : Walk 'r ptr -> CXCursor -> Spot -> String8 'a -> b32 -> b32
+give_to_call : Walk 'r ptr -> CXCursor -> Spot -> String8 'a -> unit
+take_value : Walk 'r ptr -> CXCursor -> b32 -> String8 'a -> Taken
+put : Walk 'r ptr -> CXCursor -> Spot -> b32
+either_way : Walk 'r ptr -> CXCursor -> b32 -> CXCursor -> unit

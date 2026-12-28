@@ -81,7 +81,8 @@ typedef struct ArenaTemp {
     usize pos;
 } ArenaTemp;
 
-Arena *ArenaAlloc(usize cap);
+Arena *ArenaAlloc(usize cap);   /* whoever has it releases it, or gives it to something that does */
+Arena *ArenaForever(usize cap); /* the same, never to be released: what is in it lasts as long as the program */
 void ArenaRelease(Arena *arena);
 void *ArenaPushAligned(Arena *arena, usize size, usize align); /* not zeroed; align: a power of two */
 void *ArenaPush(Arena *arena, usize size);                     /* 8-aligned, not zeroed */

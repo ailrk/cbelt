@@ -8,3 +8,5 @@ Region_Origins : Arena 'r ptr -> Region ptr -> OriginSet ptr 'r
 Region_DiesWith : Origin ptr -> Origin ptr -> b32
 Region_Said : Arena 'r ptr -> Origin ptr -> String8 'r
 Region_Outlives : Origin ptr -> Origin ptr -> b32
+dies_with : Origin ptr -> Origin ptr -> OriginSet ptr -> b32
+Region_Keep : Arena 'r ptr -> Origin ptr -> Origin ptr -> unit

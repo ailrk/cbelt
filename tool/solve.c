@@ -181,6 +181,12 @@ void Solve_Say(Solver *s, Ty *from, Ty *to, Relation relation, CXCursor at, Stri
     add_types(s, from, to, relation, new_flow(s, from, to, at, what), b_false);
 }
 
+void Solve_Move(Solver *s, Ty *from, Ty *to, CXCursor at, String8 what) {
+    Flow *flow = new_flow(s, from, to, at, what);
+    flow->moves = b_true;
+    add_types(s, from, to, Relation_Goes, flow, b_false);
+}
+
 Ty *Solve_Operator(Solver *s, NumberOpKind op, Ty *a, Ty *b, CXCursor at) {
     Ty *result = Solve_OpenNumber(s);
     NumberOp *o = PushStruct(s->l->arena, NumberOp);
@@ -428,7 +434,9 @@ internal b32 join_regions(Solver *s, RegionRule *r) {
     if (from == to)
         return b_false;
     if (from->is && to->is) {
-        if (from->is != to->is && !r->flow->lives) {
+        if (r->flow->moves && from->is->kind == Origin_Scope) {
+            Region_Keep(s->l->arena, from->is, to->is);
+        } else if (from->is != to->is && !r->flow->lives) {
             r->flow->lives = from->is;
             r->flow->wanted = to->is;
         }
@@ -468,6 +476,12 @@ internal void solve_regions(Solver *s) {
             if (r->relation == Relation_Goes)
                 changed |= raise_region(s, r);
     }
+    /* what is given away lives with who has it now */
+    for (RegionRule *r = s->region_rules; r; r = r->next)
+        for (OriginSet *o = r->flow->moves ? Region_Origins(s->l->arena, r->from) : 0; o; o = o->next)
+            for (OriginSet *by = Region_Origins(s->l->arena, r->to); by && o->origin->kind == Origin_Scope;
+                 by = by->next)
+                Region_Keep(s->l->arena, o->origin, by->origin);
     for (RegionRule *r = s->region_rules; r; r = r->next) {
         Region *to = Region_Known(r->to);
         if (r->relation != Relation_Goes || !to->is)

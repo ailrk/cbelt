@@ -5,6 +5,7 @@ Kind_FindField : Lint 'r ptr -> String8 'a -> String8 'b -> SigNode ptr 'r optio
 Kind_IsRegion : SigParam 'r ptr -> b32
 without_struct : String8 'a -> String8 static
 Kind_NameOf : Lint 'r ptr -> CXType -> String8 'r
+Kind_NameBehind : Lint 'r ptr -> CXType -> String8 'r
 complain : Lint 'r ptr -> SigNode ptr -> String8 'a -> unit
 params_said : Arena 'r ptr -> SigParam 'r ptr -> String8 'r
 count_params : SigParam 'r ptr -> u32
@@ -40,3 +41,6 @@ look_name : CXCursor -> CXClientData -> enum CXVisitorResult
 has_field : CXCursor -> String8 'a -> b32
 Kind_ParamAt : SigNode ptr option -> u32 -> SigParam static ptr static option
 check_by : Lint 'r ptr -> SigNode ptr -> VarKind ptr ptr -> unit
+Kind_IsOwn : SigNode ptr -> b32
+Kind_HeadOf : SigType 'r ptr -> String8 'r
+Kind_IsPtr : SigType 'r ptr -> b32
