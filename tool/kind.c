@@ -301,7 +301,7 @@ internal void check_field_vars(Lint *l, SigNode *n, VarKind *vars) {
     for (VarKind *v = vars; v; v = v->next) {
         b32 known = b_false;
         for (SigParam *p = owner ? owner->sig.params : 0; p; p = p->next)
-            known |= Str8Match(p->name, v->name) && Str8Match(p->of, v->kind);
+            known |= Str8Match(p->name, v->name) && (Str8Match(p->of, v->kind) || Kind_Holds(l, v->kind, p->of));
         if (!known)
             complain(l, n,
                      Str8F(l->arena, "'%.*s' takes no (%.*s : %.*s)", Str8Expand(n->sig.owner), Str8Expand(v->name),

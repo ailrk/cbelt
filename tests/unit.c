@@ -250,6 +250,17 @@ internal void test_bytes(void) {
     U32SliceSort((U32Slice){ 0 }, u32_order);
     SetCounted(small.numbers, small.few, U32SliceSub(slice, 0, 3));
     Check(small.few == 3 && small.numbers[2] == 2);
+    String8 run = Str8Make(a, 9);
+    Str8Put(run, 0, Str8Lit("ab-------"));
+    Str8Run(run, 2, 0, 6);
+    Check(Str8Match(run, Str8Lit("abababab-")));
+    Str8Run(run, 0, 7, 2);
+    Check(Str8Match(run, Str8Lit("b-ababab-")));
+    Check(Str8Load32(run, 5) == Str8Load32(Str8Lit("bab-"), 0) || run.str[5] != 'b');
+    u32 fixed[3] = { 3, 1, 2 };
+    U32SliceSort(SliceOf(U32Slice, fixed), u32_order);
+    Check(fixed[0] == 1 && fixed[2] == 3 && SliceOf(U32Slice, fixed).count == 3);
+    Check(U32SliceMakeNoZero(a, 5).count == 5);
     Arena *only = ArenaAlloc(MB(1));
     U32Array still = { 0 };
     u32 *first = U32ArrayGrow(only, &still);
@@ -261,6 +272,15 @@ internal void test_bytes(void) {
     ArenaRelease(a);
 }
 
+internal void load_past_end(void) {
+    g_sink = Str8Load32(Str8Lit("abcde"), 2);
+}
+internal void put_past_end(void) {
+    Str8Put(Str8Make(ArenaAlloc(MB(1)), 4), 2, Str8Lit("abc"));
+}
+internal void run_past_end(void) {
+    Str8Run(Str8Make(ArenaAlloc(MB(1)), 4), 1, 0, 4);
+}
 internal void grown_on_shared(void) {
     Arena *shared = ArenaAlloc(MB(1));
     U32Array a = { 0 };
@@ -298,6 +318,9 @@ internal void count_of_another(void) {
 int main(void) {
     Check(crashes(count_of_another));
     Check(crashes(grown_on_shared));
+    Check(crashes(load_past_end));
+    Check(crashes(put_past_end));
+    Check(crashes(run_past_end));
     test_bytes();
     test_arena();
     test_slice();

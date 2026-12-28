@@ -26,3 +26,6 @@ count_too_big : unit -> unit
 count_of_another : unit -> unit
 type Two ('r : region)
 grown_on_shared : unit -> unit
+load_past_end : unit -> unit
+put_past_end : unit -> unit
+run_past_end : unit -> unit

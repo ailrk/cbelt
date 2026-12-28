@@ -495,6 +495,28 @@ void CbeltCopyInto(void *array, usize size, String8 s) {
     MemCopy(array, s.str, size);
 }
 
+internal void need(String8 s, usize at, usize n) {
+    if (at > s.size || n > s.size - at)
+        CbeltDie("bytes written past the end");
+}
+
+void Str8Put(String8 to, usize at, String8 from) {
+    need(to, at, from.size);
+    if (from.size)
+        MemMove(to.str + at, from.str, from.size);
+}
+
+void Str8Run(String8 s, usize at, usize from, usize n) {
+    need(s, at, n);
+    need(s, from, n);
+    u8 *to = s.str + at, *source = s.str + from;
+    if (at >= from + n || from >= at + n)
+        MemCopy(to, source, n);
+    else
+        for (usize i = 0; i < n; i++)
+            to[i] = source[i];
+}
+
 String8 Str8EatBytes(String8 *s, usize n) {
     String8 head = Str8Prefix(*s, n);
     *s = Str8Skip(*s, n);

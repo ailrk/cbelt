@@ -18,3 +18,8 @@ check_operator : Lint 'r ptr -> CXCursor -> enum CXCursorKind -> unit
 check : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
 Lint_Rules : Lint 'r ptr -> unit
 is_told : Lint 'r ptr -> CXCursor -> CXType -> b32
+look_pointer : CXCursor -> CXClientData -> enum CXVisitorResult
+holds_pointer : CXType -> b32
+check_not_zeroed : Lint 'r ptr -> CXCursor -> CXType -> unit
+look_items : CXCursor -> CXClientData -> enum CXVisitorResult
+look_not_zeroed : Lint 'r ptr -> CXCursor -> enum CXCursorKind -> unit

@@ -77,6 +77,19 @@ u32 indexing(Arena *arena, u32 *p, U32Slice s, usize i) {
     return x + arr[0];         // expect: bare-index
 }
 
+typedef struct { u32 n; struct { u32 m; char const *deep; } in[2]; } Deep;
+CBELT_SLICE(DeepSlice, Deep);
+//@ type DeepSlice ('r : region)
+//@ not_zeroed : Arena 'r ptr -> unit
+void not_zeroed(Arena *arena) {
+    U32SliceMakeNoZero(arena, 3);
+    DeepSliceMakeNoZero(arena, 3); // expect: not-zeroed
+    DeepSliceMake(arena, 3);
+    u32 *numbers = PushArrayNoZero(arena, u32, 3);
+    String8 *strings = PushArrayNoZero(arena, String8, 3); // expect: not-zeroed
+    Unused(numbers); Unused(strings);
+}
+
 //@ calls : Arena 'r ptr -> unit
 void calls(Arena *arena) {
     void *m = malloc(4);       // expect: banned-call

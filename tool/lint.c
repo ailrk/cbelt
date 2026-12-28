@@ -210,6 +210,63 @@ internal void check_init(Lint *l, CXCursor c) {
         report(l, c, "forged-slice", Str8Lit("a slice or string put together by hand; its count may be wrong"));
 }
 
+internal enum CXVisitorResult look_pointer(CXCursor field, CXClientData data);
+
+/* is there a pointer in it, however deep? */
+internal b32 holds_pointer(CXType t) {
+    t = clang_getCanonicalType(t);
+    CXType element = clang_getArrayElementType(t);
+    if (element.kind != CXType_Invalid)
+        return holds_pointer(element);
+    if (t.kind != CXType_Record)
+        return t.kind == CXType_Pointer;
+    b32 yes = b_false;
+    clang_Type_visitFields(t, look_pointer, &yes);
+    return yes;
+}
+
+internal enum CXVisitorResult look_pointer(CXCursor field, CXClientData data) {
+    b32 *yes = data;
+    *yes |= holds_pointer(clang_getCursorType(field));
+    return *yes ? CXVisit_Break : CXVisit_Continue;
+}
+
+/* PushArrayNoZero, HashSliceMakeNoZero: what was there before is in it. A number
+ * may be wrong then; a pointer is one to anywhere */
+internal void check_not_zeroed(Lint *l, CXCursor c, CXType made) {
+    CXType plain = clang_getCanonicalType(made);
+    CXType item = plain.kind == CXType_Pointer ? clang_getPointeeType(plain) : plain;
+    if (holds_pointer(item))
+        report(l, c, "not-zeroed",
+               Str8Lit("this isn't zeroed, and there are pointers in it: they would point anywhere"));
+}
+
+/* T of the slice a call makes: of its field v */
+internal enum CXVisitorResult look_items(CXCursor field, CXClientData data) {
+    CXType *items = data;
+    CXType t = clang_getCanonicalType(clang_getCursorType(field));
+    if (t.kind == CXType_Pointer)
+        *items = t;
+    return CXVisit_Continue;
+}
+
+internal void look_not_zeroed(Lint *l, CXCursor c, enum CXCursorKind k) {
+    ArenaTemp t = ScratchGet(&l->arena, 1);
+    String8 name = cx_string(t.arena, clang_getCursorSpelling(k == CXCursor_CallExpr ? c : strip(c)));
+    if (k == CXCursor_CallExpr && Str8Match(Str8Suffix(name, 10), Str8Lit("MakeNoZero"))) {
+        CXType items = { 0 };
+        clang_Type_visitFields(clang_getCanonicalType(clang_getCursorType(c)), look_items, &items);
+        check_not_zeroed(l, c, items);
+    }
+    Children in = children_of(c);
+    if (k == CXCursor_CStyleCastExpr && in.count && in.count <= ArrayCount(in.v)) {
+        String8 made = cx_string(t.arena, clang_getCursorSpelling(strip(in.v[in.count - 1])));
+        if (Str8Match(made, Str8Lit("ArenaPushCount")))
+            check_not_zeroed(l, c, clang_getCursorType(c));
+    }
+    ScratchRelease(t);
+}
+
 internal void check_operator(Lint *l, CXCursor c, enum CXCursorKind kind) {
     Children in = children_of(c);
     if (!in.count)
@@ -254,8 +311,13 @@ internal enum CXChildVisitResult check(CXCursor c, CXCursor parent, CXClientData
         return CXChildVisit_Continue;
     if (k == CXCursor_FunctionDecl && p.file && (p.file->opted || p.file->library))
         check_function(l, c);
+    if (k == CXCursor_FunctionDecl && made_by_library(l, c))
+        return CXChildVisit_Continue;
     /* p[i] begins where p does, which a macro of the library may have written: PushArray(...)[i] */
     CXSourceLocation written = k == CXCursor_ArraySubscriptExpr ? clang_getRangeEnd(clang_getCursorExtent(c)) : loc;
+    if ((k == CXCursor_CallExpr || k == CXCursor_CStyleCastExpr) && p.file && p.file->opted &&
+        !is_unsafe(p.file, p.line))
+        look_not_zeroed(l, c, k);
     /* an unsafe function may still have safe lines in it: go on inside */
     if (!p.file || !p.file->opted || is_unsafe(p.file, p.line) || spelled_in_library(l, written))
         return CXChildVisit_Recurse;

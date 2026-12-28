@@ -140,6 +140,7 @@ kept: nothing is made there.
 | casts between pointer types, or of a number to a pointer | a function of the library |
 | `union` | a struct with a tag, for now |
 | `memcpy`, `strcpy`, `sprintf` and their like | `Str8Copy`, `Str8F` |
+| `PushArrayNoZero`, `NameMakeNoZero` of what has a pointer in it | the same without `NoZero` |
 | `goto`, `setjmp`, `longjmp` | `return`, a helper function |
 
 Indexing an array whose size is in its type (`u32 a[16]`) is fine.
@@ -200,7 +201,6 @@ for what is in the arena and what points to the caller's variables.
 
 ## Open questions
 
-- `ArenaPushNoZero` and the like give memory with old contents. Is that safe?
 - Most of libc has no signature, so safe code can't print yet: signatures for it,
   or wrappers in the library?
 

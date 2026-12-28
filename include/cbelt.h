@@ -123,6 +123,10 @@ void ScratchThreadFree(void); /* before a worker thread exits */
     __attribute__((unused)) static inline Name Name##Make(Arena *arena, usize count) {                                 \
         return (Name){ .count = count, .v = PushArray(arena, T, count) };                                              \
     }                                                                                                                  \
+    /* with what was there before in it: for numbers, not for what points somewhere */                                 \
+    __attribute__((unused)) static inline Name Name##MakeNoZero(Arena *arena, usize count) {                           \
+        return (Name){ .count = count, .v = PushArrayNoZero(arena, T, count) };                                        \
+    }                                                                                                                  \
     __attribute__((unused)) static inline Name Name##Sub(Name s, usize lo, usize hi) {                                 \
         hi = hi < s.count ? hi : s.count;                                                                              \
         lo = lo < hi ? lo : hi;                                                                                        \
@@ -172,6 +176,9 @@ usize CbeltFits(usize count, usize as_field);
  * void const * to C, and T const ptr to cbelt */
 typedef int CbeltOrder(void const *a, void const *b);
 void CbeltSort(void *v, usize count, usize size, CbeltOrder *order);
+
+/* a fixed array as a slice: U32Slice s = SliceOf(U32Slice, counts); */
+#define SliceOf(Name, a) ((Name){ .count = sizeof(a) / sizeof((a)[0]) + CbeltIsArray(a), .v = (a) })
 
 /* ---- arrays that grow ----
  *     CBELT_ARRAY(HashArray, HashSlice, Hash);      // after its slice
@@ -295,6 +302,21 @@ String8 Str8Make(Arena *arena, usize size);
     (0 *                                                                                                               \
      sizeof(struct { int not_an_array : __builtin_types_compatible_p(__typeof__(a), __typeof__(&(a)[0])) ? -1 : 1; }))
 void CbeltCopyInto(void *array, usize size, String8 s);
+
+/* four bytes at `at` as they lie, for hashing and comparing: on another machine
+ * it may be another number */
+static inline u32 Str8Load32(String8 s, usize at) {
+    if (__builtin_expect(at > s.size || s.size - at < 4, 0))
+        CbeltDie("four bytes read past the end");
+    u32 v;
+    __builtin_memcpy(&v, s.str + at, 4);
+    return v;
+}
+/* `from`, written over what is in `to` from `at` on */
+void Str8Put(String8 to, usize at, String8 from);
+/* n bytes of the same text from `from` to `at`, first to last: if they overlap, a
+ * run of what is between them comes of it, as in LZ */
+void Str8Run(String8 s, usize at, usize from, usize n);
 
 /* the first n bytes, taken off *s; fewer if there are no more */
 String8 Str8EatBytes(String8 *s, usize n);
