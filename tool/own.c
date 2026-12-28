@@ -583,7 +583,6 @@ internal void look_at_order(Walk *w, CXCursor c, CXCursor decl, OriginSet *ends,
 
 internal b32 holds_any(Walk *w, Spot s);
 internal Spot loan_of(Walk *w, CXCursor decl);
-internal void set_pointer(Walk *w, Spot s, u8 is);
 
 /* ---- giving and taking ---- */
 
