@@ -39,3 +39,7 @@ fmt:
 
 fmt-check:
     clang-format --dry-run -Werror {{sources}}
+
+# the editor support's grammar
+editor:
+    make -C editor test

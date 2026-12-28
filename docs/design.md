@@ -1,6 +1,6 @@
 # cbelt: design so far
 
-Status: design agreed in conversation on 2026-12-27; the library, the rules page and the linter are built, the checker is not.
+Status: design agreed in conversation on 2026-12-27; the library, the linter and the checker's brands are built; linear scopes and regions are not.
 
 cbelt is a base library, a linter and (later) a type checker for a disciplined
 dialect of C. A project that uses it is still an ordinary C project: any
@@ -108,3 +108,21 @@ of gyt's tests pass, with the sanitizers and against git.
 
 To do because of it: typed thread functions and a typed sort in the library
 would take away four of the six unsafe places. `Min` that evaluates once.
+
+## Brands in gyt (2026-12-27)
+
+Seven brands: the five kinds of object, `file` (a manifest or a whole chunk) and
+`content` (names no object). Four locals of `gyt_gc.c` mix brands and say so;
+nothing else was needed in it. Of four mistakes planted, none of which clang
+warns of as such, three were found.
+
+The fourth: `HashSetInsert(seen, e->content)`, where `seen` is of `any`. `any`
+lets in `content`, which is no object. Proposed: a kind inside a kind, and its
+name as a brand,
+
+    kind object = commit | tree | manifest | chunk | node
+    kind hash = object | content
+
+so that `Hash object` takes every object and no `content`.
+
+A local's brand is fixed by what is put in it first, in the order of the text.

@@ -456,7 +456,7 @@ internal Ty *infer_operator(Checker *ck, CXCursor c) {
     Ty *right = infer(ck, in.v[1]);
     switch (clang_getCursorBinaryOperatorKind(c)) {
     case CXBinaryOperator_Assign:
-        goes(ck, right, left, in.v[1], Str8Lit("what it is put in"));
+        goes(ck, right, left, in.v[1], Str8Lit("the place it is put in"));
         return left;
     case CXBinaryOperator_Comma:
         return right;

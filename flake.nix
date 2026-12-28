@@ -40,7 +40,8 @@
       devShells = forAll (pkgs: {
         default = pkgs.mkShell.override { stdenv = pkgs.clangStdenv; } {
           buildInputs = [ pkgs.llvmPackages.libclang ];
-          packages = [ pkgs.just pkgs.clang-tools pkgs.gdb ];
+          # tree-sitter and nodejs: for editor/
+          packages = [ pkgs.just pkgs.clang-tools pkgs.gdb pkgs.tree-sitter pkgs.nodejs ];
         };
       });
     };

@@ -53,8 +53,8 @@ is left out, and `//` begins a comment. The header needn't include `<cbelt.h>`.
     Repo_ReadCommit : Arena 'r ptr -> Repo ptr -> Hash commit -> Commit 'r
 
 With what is for the checker taken off, it must be exactly the function's C
-type, or lint says so. **What brands, regions, `option` and `where` mean is not
-checked yet.**
+type, or lint says so. **Brands are checked; regions are only counted, and
+`option` and `where` only read.**
 
 ## Kinds, types and fields
 
@@ -67,9 +67,16 @@ checked yet.**
 - `kind` names a closed set of brands. `region` is a kind of its own, built in.
 - `type` says what a C type takes. A signature that uses the type gives it just
   as many arguments, each of its kind.
-- `STRUCT.FIELD : TYPE` is a field's type; the `'r` in it is the struct's.
+- `STRUCT.FIELD : TYPE` is a field's type; the `'r` in it is the struct's. Every
+  field with a brand in it has one. What `CBELT_SLICE` and `CBELT_ARRAY` make
+  needs only its `type`, with the parameters of what it holds.
+- `FUNCTION.LOCAL : TYPE` is a local variable's. It is worked out from what is
+  first put in the variable, so only one that mixes brands needs it.
 - `any` is a brand of every kind: a `Hash commit` may be used as a `Hash any`,
-  and not the other way round.
+  and not the other way round. Behind a pointer only if it is to `const`:
+  something else might be written there.
+
+In a function, its own `'k` is some brand, and nothing is known of which.
 
 Words with a meaning: `kind`, `type`, `unsafe`, `where`, `ptr`, `const`,
 `option`, `unit`, `struct`, `enum`, `region`, `any`.
@@ -106,6 +113,7 @@ returned on is passed to `ScratchGet` as a conflict.
 | Mistake | Caught by |
 |---|---|
 | the table above, missing or wrong signatures | `cbelt lint` |
+| a brand where another is wanted | `cbelt lint`, outside unsafe |
 | `s.v[i]` past `count` | `-fsanitize=bounds`, in any build |
 | an array's size that wraps, an arena that is full | the library, always |
 | no scratch arena free of the conflicts | the library, always |
