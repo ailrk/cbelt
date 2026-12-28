@@ -2,7 +2,7 @@
 #define CBELT_H
 
 /*
- * cbelt: a base library for C.
+ * cbelt: a minimal base library for C.
  *
  * Any C11 compiler with the GNU extensions builds it (gcc, clang). A file
  * that includes this header itself is held to docs/rules.md by cbelt's

@@ -1,5 +1,5 @@
 {
-  description = "A type checker and a base library for C";
+  description = "A type checker and a minimal base library for C";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 

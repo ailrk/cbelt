@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>cbelt: a type checker and a base library for C</title>
-<meta name="description" content="A type checker and a base library for C.">
+<title>cbelt: a type checker and a minimal base library for C</title>
+<meta name="description" content="A type checker and a minimal base library for C.">
 <link rel="stylesheet" href="style.css">
 </head>
 <body>
 <main>
 <nav><a href="index.html" aria-current="page">cbelt</a> <a href="start.html">Get started</a> <a href="library.html">Base library</a> <a href="types.html">Types</a> <a href="memory.html">Memory</a> <a href="regions.html">Regions</a> <a href="locks.html">Locks</a> <a href="ideas.html">Ideas</a> <a href="limits.html">Limits</a></nav>
 <h1>cbelt</h1>
-<p class="lead">A type checker and a base library for C.</p>
-<p>You write signatures for your functions in a separate file, and cbelt checks the C against them. The base library has arenas, slices, strings and growing arrays, and comes with its own signatures.</p>
+<p class="lead">A type checker and a minimal base library for C.</p>
+<p>You write signatures for your functions in a separate file, and cbelt checks the C against them. The base library is about 1,300 lines: arenas, slices, strings and growing arrays, with their signatures.</p>
 <p>This function has two bugs. cbelt reports both:</p>
 <pre data-from="notes_bad.c">u32 files_in(Hash commit) {
     ArenaTemp t = ScratchGet(0, 0);
