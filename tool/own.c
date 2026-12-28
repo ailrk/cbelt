@@ -36,6 +36,7 @@ enum {
     Own_Never = 1 << 0,
     Own_Held = 1 << 1,
     Own_Gone = 1 << 2,
+    Own_AsBefore = 1 << 3, /* a lock not touched yet: as it was when the function began */
 };
 
 /* a lock, by how it is written: r.packs.lock, for &r->packs.lock */
@@ -57,7 +58,7 @@ typedef struct {
     b32 reached;
     u8 of[OWN_MAX];    /* Own_..., by owner */
     u8 view[VIEW_MAX]; /* View_..., by view */
-    u8 lock[LOCK_MAX]; /* Own_Held or Own_Never, by lock */
+    u8 lock[LOCK_MAX]; /* Own_Held, Own_Never, Own_AsBefore, by lock */
 } State;
 
 /* where break and continue go */
@@ -441,16 +442,27 @@ internal u8 *lock_state(Walk *w, CXCursor at, String8 path) {
             return &w->now.lock[i];
     if (w->lock_count == LOCK_MAX)
         return 0;
-    w->locks[w->lock_count] = (Lock){ .path = path, .line = place_of(w->l, clang_getCursorLocation(at)).line };
+    w->locks[w->lock_count] = (Lock){ .path = path,
+                                      .line = place_of(w->l, clang_getCursorLocation(at)).line,
+                                      .is_callers = is_held_by_caller(w, path) };
     return &w->now.lock[w->lock_count++];
+}
+
+/* Own_Held, Own_Never or both */
+internal u8 lock_now(Walk *w, u32 i) {
+    u8 is = w->now.lock[i];
+    if (!(is & Own_AsBefore))
+        return is;
+    u8 before = w->locks[i].is_callers ? Own_Held : Own_Never;
+    return (u8)((is & ~Own_AsBefore) | before);
 }
 
 /* some lock that is `path`, or in it, is held */
 internal u8 held_in(Walk *w, String8 path) {
     u8 is = 0;
     for (u32 i = 0; i < w->lock_count; i++)
-        if (Path_IsIn(w->locks[i].path, path))
-            is |= w->now.lock[i];
+        if (Path_IsIn(w->locks[i].path, path) && (w->now.lock[i] != Own_AsBefore || w->locks[i].is_callers))
+            is |= lock_now(w, i);
     if (is_held_by_caller(w, path))
         is = is ? is : Own_Held;
     return is & Own_Held ? is : 0;
@@ -482,32 +494,65 @@ internal void use_lock(Walk *w, CXCursor arg, SigLock lock, String8 function) {
         say_lock(w, arg, Str8F(arena, "more than %d locks in one function, too many to follow", LOCK_MAX));
         return;
     }
-    b32 is_callers = is_held_by_caller(w, path) && !*is;
-    b32 is_held = (*is & Own_Held) || is_callers;
+    u8 now = lock_now(w, (u32)(is - w->now.lock));
+    b32 is_held = now & Own_Held;
     if (lock == SigLock_Locks) {
         if (is_held)
             say_lock(w, arg,
                      Str8F(arena, "'%.*s' %s held already: this waits for itself", Str8Expand(path),
-                           *is & Own_Never ? "may be" : "is"));
+                           now & Own_Never ? "may be" : "is"));
         *is = Own_Held;
         return;
     }
     if (!is_held)
         say_lock(w, arg, Str8F(arena, "'%.*s' is given back, and is not held", Str8Expand(path)));
-    else if (*is & Own_Never)
+    else if (now & Own_Never)
         say_lock(w, arg, Str8F(arena, "'%.*s' is given back, and may not be held", Str8Expand(path)));
     *is = Own_Never;
 }
 
+/* the lock in the parameter `name` is as its word in the signature says: held at the
+ * end, or not */
+internal void leave_param_lock(Walk *w, CXSourceLocation at, String8 name, SigLock lock) {
+    Arena *arena = w->l->arena;
+    b32 is_done = lock == SigLock_Locked; /* nothing need be done to a lock that stays held */
+    b32 is_maybe = b_false;
+    for (u32 i = 0; i < w->lock_count; i++) {
+        if (!Path_IsIn(w->locks[i].path, name))
+            continue;
+        u8 now = lock_now(w, i);
+        if (lock == SigLock_Locked && (now & Own_Never))
+            say_rule(w, at, "lock",
+                     Str8F(arena, "returns, and the lock '%.*s' %s given back, which the caller still counts on",
+                           Str8Expand(w->locks[i].path), now & Own_Held ? "may be" : "was"));
+        u8 wanted = lock == SigLock_Locks ? Own_Held : Own_Never;
+        is_done |= now == wanted;
+        is_maybe |= (now & wanted) != 0;
+    }
+    if (is_done)
+        return;
+    char const *does = lock == SigLock_Locks ? "locks" : "unlocks";
+    say_rule(w, at, "lock",
+             Str8F(arena, "returns, and by the signature it %s '%.*s': %s", does, Str8Expand(name),
+                   is_maybe ? "not on each way here" : "it doesn't"));
+}
+
 /* at the function's end, each lock is as its signature says */
 internal void leave_locks(Walk *w, CXSourceLocation at) {
+    SigType *param = w->sig && !w->sig->sig.error.size ? w->sig->sig.type->params : 0;
+    for (int i = 0; param && i < clang_Cursor_getNumArguments(w->function); i++, param = param->next) {
+        CXCursor named = clang_Cursor_getArgument(w->function, (unsigned)i);
+        if (param->lock)
+            leave_param_lock(w, at, cx_string(w->l->arena, clang_getCursorSpelling(named)), param->lock);
+    }
     for (u32 i = 0; i < w->lock_count; i++) {
-        b32 is_held = w->now.lock[i] & Own_Held;
-        if (!is_held || is_of_param(w, w->locks[i].path, SigLock_Locks) || is_held_by_caller(w, w->locks[i].path))
+        String8 path = w->locks[i].path;
+        u8 now = lock_now(w, i);
+        if (!(now & Own_Held) || is_of_param(w, path, SigLock_Locks) || is_held_by_caller(w, path))
             continue;
         say_rule(w, at, "lock",
-                 Str8F(w->l->arena, "returns, and the lock '%.*s' (line %u) %s held", Str8Expand(w->locks[i].path),
-                       w->locks[i].line, w->now.lock[i] & Own_Never ? "may still be" : "is still"));
+                 Str8F(w->l->arena, "returns, and the lock '%.*s' (line %u) %s held", Str8Expand(path),
+                       w->locks[i].line, now & Own_Never ? "may still be" : "is still"));
     }
 }
 
@@ -981,6 +1026,7 @@ internal void check_ways(Lint *l, BrandFacts *facts, CXCursor fn) {
     w->now.reached = b_true;
     MemSet(w->now.of, Own_Never, sizeof(w->now.of));
     MemSet(w->now.view, View_Good, sizeof(w->now.view));
+    MemSet(w->now.lock, Own_AsBefore, sizeof(w->now.lock));
     take_views(w, t.arena);
     w->depth = 1;
     SigType *param = w->sig && !w->sig->sig.error.size ? w->sig->sig.type->params : 0;

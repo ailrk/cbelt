@@ -153,8 +153,10 @@ internal void add_types(Solver *s, Ty *from, Ty *to, Relation relation, Flow *fl
     }
     if (from->kind == Ty_Ptr) {
         add_region(s, from->region, to->region, relation, flow);
-        /* what can be written to from the other side must be the very same */
-        add_types(s, from->inner, to->inner, to->read_only ? Relation_Goes : Relation_Same, flow, b_true);
+        /* what can be written to from the other side must be the very same; who only
+         * asks whether two pointers are equal writes nothing */
+        Relation inside = to->read_only ? Relation_Goes : Relation_Same;
+        add_types(s, from->inner, to->inner, relation == Relation_Compared ? relation : inside, flow, b_true);
     } else if (from->kind == Ty_Function) {
         /* it will be given what `to` is given, and gives what `to` is to give */
         Ty *a = from->params;

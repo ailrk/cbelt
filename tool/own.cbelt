@@ -55,6 +55,8 @@ look_at_use : Walk 'r ptr -> ArenaUse ptr -> Owner ptr -> Origin ptr -> unit
 look_at_arenas : Walk 'r ptr -> CXCursor -> unit
 is_of_param : Walk 'r ptr -> String8 'a -> SigLock -> b32
 is_held_by_caller : Walk 'r ptr -> String8 'a -> b32
+lock_now : Walk 'r ptr -> u32 -> u8
+leave_param_lock : Walk 'r ptr -> CXSourceLocation -> String8 'a -> SigLock -> unit
 lock_state : Walk 'r ptr -> CXCursor -> String8 'a -> u8 ptr 'r option
 held_in : Walk 'r ptr -> String8 'a -> u8
 say_lock : Walk 'r ptr -> CXCursor -> String8 'a -> unit

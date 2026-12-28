@@ -7,6 +7,7 @@ new_type : Checker 'r ptr -> TyKind -> Ty ptr 'r
 pointer_to : Checker 'r ptr -> Ty ptr -> b32 -> Ty ptr 'r
 binding_of : Checker 'r ptr -> Bindings ptr -> String8 'a -> Binding ptr 'r
 named_type : Checker 'r ptr -> String8 'a -> Bindings ptr -> Ty ptr 'r
+type_at : Checker 'r ptr -> CXType -> Bindings ptr -> b32 -> Ty ptr 'r
 type_from_c : Checker 'r ptr -> CXType -> Bindings ptr -> Ty ptr 'r
 type_from_sig : Checker 'r ptr -> SigType 'r ptr -> Bindings ptr -> Ty ptr 'r
 is_looked_at : Checker 'r ptr -> CXCursor -> b32
@@ -62,6 +63,7 @@ look_for_v : CXCursor -> CXClientData -> enum CXVisitorResult
 order_of : Checker 'r ptr -> Ty ptr 'r -> CXType -> Ty ptr 'r
 kind_at : Checker 'r ptr -> String8 'a -> u32 -> String8 'r
 count_regions : SigNode ptr option -> u32
+is_array_of : Checker 'r ptr -> String8 'a -> CXType -> b32
 takes_two_regions : Checker 'r ptr -> CXCursor -> b32
 tag_test : Checker 'r ptr -> CXCursor -> CXCursor -> TagTest
 look_brand_left : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult

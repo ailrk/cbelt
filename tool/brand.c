@@ -202,7 +202,9 @@ internal Ty *type_of_name(Checker *ck, String8 name, Bindings *in) {
     return is_number ? Solve_NewNumber(&ck->solver, Number_New, t) : t;
 }
 
-internal Ty *type_from_c(Checker *ck, CXType c, Bindings *in) {
+/* is_place: a pointer here is where the slice is. Those in it are where its items
+ * point */
+internal Ty *type_at(Checker *ck, CXType c, Bindings *in, b32 is_place) {
     CXType plain = clang_getCanonicalType(c);
     CXType element = clang_getArrayElementType(plain);
     if (plain.kind == CXType_Pointer || element.kind != CXType_Invalid) {
@@ -210,8 +212,8 @@ internal Ty *type_from_c(Checker *ck, CXType c, Bindings *in) {
         CXType to = plain.kind == CXType_Pointer ? clang_getPointeeType(c) : clang_getArrayElementType(c);
         if (to.kind == CXType_Invalid)
             to = plain.kind == CXType_Pointer ? clang_getPointeeType(plain) : element;
-        Ty *t = pointer_to(ck, type_from_c(ck, to, in), clang_isConstQualifiedType(to) != 0);
-        t->region = unsaid_region(ck, in, b_true);
+        Ty *t = pointer_to(ck, type_at(ck, to, in, b_false), clang_isConstQualifiedType(to) != 0);
+        t->region = unsaid_region(ck, in, is_place);
         return t;
     }
     String8 name = Kind_NameOf(ck->l, c);
@@ -220,6 +222,10 @@ internal Ty *type_from_c(Checker *ck, CXType c, Bindings *in) {
     if (is_int(plain))
         return Solve_NewNumber(&ck->solver, Number_Plain, 0);
     return &g_plain;
+}
+
+internal Ty *type_from_c(Checker *ck, CXType c, Bindings *in) {
+    return type_at(ck, c, in, b_true);
 }
 
 /* u32 and the like, but for a newtype */
@@ -899,6 +905,14 @@ internal Ty *order_of(Checker *ck, Ty *slice, CXType sort) {
 }
 
 /* what CBELT_SLICE makes has the slice for its first parameter, or its result */
+/* is it the array that NamePush and the like are for? */
+internal b32 is_array_of(Checker *ck, String8 function, CXType c) {
+    String8 array = Kind_NameOf(ck->l, c);
+    String8 does = Str8Skip(function, array.size);
+    return array.size && Str8HasPrefix(function, array) &&
+           (Str8Match(does, Str8Lit("Push")) || Str8Match(does, Str8Lit("Grow")) || Str8Match(does, Str8Lit("Cut")));
+}
+
 internal b32 takes_two_regions(Checker *ck, CXCursor fn) {
     CXType type = clang_getCursorType(fn);
     b32 two = count_regions(Kind_FindType(ck->l, Kind_NameOf(ck->l, clang_getResultType(type)))) > 1;
@@ -975,13 +989,15 @@ internal Ty *infer_call(Checker *ck, CXCursor c) {
         CXCursor arg = clang_Cursor_getArgument(c, (unsigned)i);
         Ty *have = infer(ck, arg);
         if (made && i < clang_getNumArgTypes(type)) {
-            Ty *want = type_from_c(ck, clang_getArgType(type, (unsigned)i), &in);
+            CXType wanted = clang_getArgType(type, (unsigned)i);
+            Ty *want = type_at(ck, wanted, &in, b_false);
             if (i == 0)
                 first = have;
             if (i == 1 && Str8Match(Str8Suffix(name, 4), Str8Lit("Sort")))
                 want = order_of(ck, first, type);
-            if (want->kind == Ty_Ptr)
-                want->region = Region_New(ck->l->arena); /* the array itself may be anywhere */
+            /* the array itself may be anywhere, and an item that is a pointer may not */
+            if (want->kind == Ty_Ptr && (i == 0 || is_array_of(ck, name, clang_getPointeeType(wanted))))
+                want->region = Region_New(ck->l->arena);
             goes(ck, have, want, arg, argument_said(ck, name, (u32)i + 1));
             note_arenas(ck, have, arg);
         }

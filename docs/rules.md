@@ -199,7 +199,8 @@ owned there needs no release.
 
 A lock is known by how it is written, `r->packs.lock`; `.` and `->` are alike. By
 another name it is another lock. On each way through a function each lock is
-given back, or the signature says otherwise. That two threads take two locks in
+given back, or the signature says otherwise. The function itself is held to these
+words, too: one that `locks` has locked it on each way out. That two threads take two locks in
 two orders is not seen.
 
 ## Where things live

@@ -104,3 +104,41 @@ void half(Shared *s) {
     unlock_it(&s->lock);
     add(s, 1);                            // expect: lock
 }
+
+//@ says_so : locks Shared ptr -> unit
+void says_so(Shared *s) {
+    s->inner.free = 1;
+} // expect: lock
+
+//@ sometimes : locks Shared ptr -> b32 -> unit
+void sometimes(Shared *s, b32 yes) {
+    if (yes)
+        lock_it(&s->lock);
+} // expect: lock
+
+//@ keeps : unlocks Shared ptr -> b32 -> unit
+void keeps(Shared *s, b32 yes) {
+    if (!yes)
+        return;                           // expect: lock
+    unlock_it(&s->lock);
+}
+
+//@ gives_away : locked Shared ptr -> unit
+void gives_away(Shared *s) {
+    unlock_it(&s->lock);
+} // expect: lock
+
+//@ lets_others : locked Shared ptr -> unit
+void lets_others(Shared *s) {
+    unlock_it(&s->lock);
+    lock_it(&s->lock);
+}
+
+//@ one_way : Shared ptr -> b32 -> unit
+void one_way(Shared *s, b32 yes) {
+    if (yes)
+        lock_it(&s->lock);
+    s->total++;                           // expect: lock
+    if (yes)
+        unlock_it(&s->lock);              // expect: lock
+} // expect: lock
