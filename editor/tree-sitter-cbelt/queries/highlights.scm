@@ -16,7 +16,7 @@
 (tagged_name name: (identifier) @type)
 ((type_identifier) @type.builtin
   (#any-of? @type.builtin
-    "unit" "u8" "u16" "u32" "u64" "i8" "i16" "i32" "i64" "f32" "f64" "usize" "isize" "b32" "char" "int"))
+    "unit" "never" "u8" "u16" "u32" "u64" "i8" "i16" "i32" "i64" "f32" "f64" "usize" "isize" "b32" "char" "int"))
 
 (type_variable) @variable.parameter
 (brand) @constant
@@ -25,7 +25,7 @@
 (where_clause (identifier) @variable)
 
 ["type" "newtype" "kind" "struct" "enum"] @keyword.type
-"unsafe" @keyword.modifier
+["unsafe" "own"] @keyword.modifier
 "where" @keyword
 ["ptr" "const" "option"] @type.qualifier
 

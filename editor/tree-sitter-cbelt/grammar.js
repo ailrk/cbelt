@@ -6,7 +6,7 @@
 // that goes on with the one before must stand alone, too: continuation.
 
 // words with a meaning somewhere, which are names all the same before a `:`
-const WORDS = ['type', 'newtype', 'kind', 'unsafe', 'where', 'ptr', 'const', 'option', 'struct', 'enum'];
+const WORDS = ['type', 'newtype', 'kind', 'unsafe', 'where', 'ptr', 'const', 'option', 'own', 'struct', 'enum'];
 
 const named = ($, as) => [
   as.name === 'identifier' ? as : alias($.identifier, as),
@@ -99,8 +99,11 @@ module.exports = grammar({
       $.const_type,
       $.option_type,
       $.applied_type,
+      $.owned_type,
     ),
 
+    // own ArenaTemp 'r: own is of all that follows
+    owned_type: $ => prec(-1, seq('own', $._type)),
     tagged_name: $ => seq(choice('struct', 'enum'), field('name', $.identifier)),
     parenthesized_type: $ => seq('(', $._arrows, ')'),
     pointer_type: $ => seq($._type, 'ptr'),

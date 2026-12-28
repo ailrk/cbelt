@@ -338,3 +338,33 @@ newtype : u32 -> unit
     (function_type
       (type_identifier)
       (type_identifier))))
+
+====================
+What is own
+====================
+
+f : Arena 'c ptr -> own ArenaTemp 's
+g : own ArenaTemp 'r -> never
+
+---
+
+(source_file
+  (signature
+    (identifier)
+    (function_type
+      (pointer_type
+        (applied_type
+          (type_identifier)
+          (type_variable)))
+      (owned_type
+        (applied_type
+          (type_identifier)
+          (type_variable)))))
+  (signature
+    (identifier)
+    (function_type
+      (owned_type
+        (applied_type
+          (type_identifier)
+          (type_variable)))
+      (type_identifier))))

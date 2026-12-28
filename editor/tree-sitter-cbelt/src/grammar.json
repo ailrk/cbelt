@@ -221,6 +221,15 @@
                 "type": "ALIAS",
                 "content": {
                   "type": "STRING",
+                  "value": "own"
+                },
+                "named": true,
+                "value": "field_identifier"
+              },
+              {
+                "type": "ALIAS",
+                "content": {
+                  "type": "STRING",
                   "value": "struct"
                 },
                 "named": true,
@@ -574,8 +583,29 @@
         {
           "type": "SYMBOL",
           "name": "applied_type"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "owned_type"
         }
       ]
+    },
+    "owned_type": {
+      "type": "PREC",
+      "value": -1,
+      "content": {
+        "type": "SEQ",
+        "members": [
+          {
+            "type": "STRING",
+            "value": "own"
+          },
+          {
+            "type": "SYMBOL",
+            "name": "_type"
+          }
+        ]
+      }
     },
     "tagged_name": {
       "type": "SEQ",
@@ -878,6 +908,15 @@
           "content": {
             "type": "STRING",
             "value": "option"
+          },
+          "named": true,
+          "value": "identifier"
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "STRING",
+            "value": "own"
           },
           "named": true,
           "value": "identifier"
