@@ -23,15 +23,22 @@ typedef struct {
     b32 yes;
 } Guard;
 
+/* the name of the field that says how many a pointer has; empty: none does */
+internal String8 count_of(Arena *arena, CXCursor field) {
+    String8 type = cx_string(arena, clang_getTypeSpelling(clang_getCursorType(field)));
+    usize at = Str8FindSubstr(type, Str8Lit("counted_by("));
+    if (at == STR8_NOT_FOUND)
+        return (String8){ 0 };
+    String8 rest = Str8Skip(type, at + Str8Lit("counted_by(").size);
+    return Str8Trim(Str8Eat(&rest, ')'));
+}
+
 /* field: is it a pointer that knows its count, or that count? */
 internal enum CXVisitorResult look_guarded(CXCursor f, CXClientData data) {
     Guard *g = data;
     ArenaTemp t = ScratchGet(0, 0);
-    String8 type = cx_string(t.arena, clang_getTypeSpelling(clang_getCursorType(f)));
-    usize at = Str8FindSubstr(type, Str8Lit("counted_by("));
-    if (at != STR8_NOT_FOUND) {
-        String8 rest = Str8Skip(type, at + Str8Lit("counted_by(").size);
-        String8 count = Str8Trim(Str8Eat(&rest, ')'));
+    String8 count = count_of(t.arena, f);
+    if (count.size) {
         g->yes |= clang_Cursor_isNull(g->field) || clang_equalCursors(g->field, f) ||
                   Str8Match(count, cx_string(t.arena, clang_getCursorSpelling(g->field)));
     }
@@ -240,6 +247,175 @@ internal enum CXVisitorResult look_pointer(CXCursor field, CXClientData data) {
     return *yes ? CXVisit_Break : CXVisit_Continue;
 }
 
+/* ---- several pointers with one count ----
+ * The bounds check goes by the count alone. So all that have it are made at once, or one
+ * would have fewer than it says. */
+
+typedef struct {
+    Arena *arena;
+    String8 count;
+    String8 made; /* these are, each between spaces */
+    String8List left;
+} Sharing;
+
+internal enum CXVisitorResult look_sharing(CXCursor f, CXClientData data) {
+    Sharing *s = data;
+    String8 name = cx_string(s->arena, clang_getCursorSpelling(f));
+    String8 is = Str8Cat3(s->arena, Str8Lit(" "), name, Str8Lit(" "));
+    if (Str8Match(count_of(s->arena, f), s->count) && !has_substr(s->made, is))
+        Str8ListPush(s->arena, &s->left, Str8Cat3(s->arena, Str8Lit("'"), name, Str8Lit("'")));
+    return CXVisit_Continue;
+}
+
+/* the fields with the count of `field`, but for those that are made: 'a', 'b' */
+internal String8 others_with(Arena *arena, CXCursor field, String8 count, String8 made) {
+    Sharing s = { .arena = arena, .count = count, .made = made };
+    CXType record = clang_getCursorType(clang_getCursorSemanticParent(field));
+    clang_Type_visitFields(clang_getCanonicalType(record), look_sharing, &s);
+    return Str8ListJoin(arena, &s.left, Str8Lit(", "));
+}
+
+typedef struct {
+    CXCursor is; /* p = cbelt_new, in one of the library's macros */
+    char const *by;
+} MadeBy;
+
+internal enum CXChildVisitResult look_made(CXCursor c, CXCursor parent, CXClientData data) {
+    Unused(parent);
+    MadeBy *m = data;
+    Children in = children_of(c);
+    if (clang_getCursorKind(c) != CXCursor_BinaryOperator || in.count != 2 ||
+        clang_getCursorBinaryOperatorKind(c) != CXBinaryOperator_Assign)
+        return CXChildVisit_Recurse;
+    CXCursor from = strip(in.v[1]);
+    if (clang_getCursorKind(from) == CXCursor_MemberRefExpr) /* cbelt_slice.v */
+        from = strip(children_of(from).v[0]);
+    ArenaTemp t = ScratchGet(0, 0);
+    b32 is_it = Str8Match(cx_string(t.arena, clang_getCursorSpelling(from)), Str8C(m->by));
+    is_it &= clang_getCursorKind(strip(in.v[0])) == CXCursor_MemberRefExpr;
+    ScratchRelease(t);
+    if (!is_it)
+        return CXChildVisit_Recurse;
+    m->is = strip(in.v[0]);
+    return CXChildVisit_Break;
+}
+
+/* the field one of the library's macros sets in c, by the name of what it sets it to */
+internal CXCursor made_in(CXCursor c, char const *by) {
+    MadeBy m = { .is = clang_getNullCursor(), .by = by };
+    clang_visitChildren(c, look_made, &m);
+    return m.is;
+}
+
+/* MakeCounted, SetCounted and PushCountedInPlace: only for a pointer that has the count alone */
+internal void check_made_alone(Lint *l, CXCursor c) {
+    static char const *const by[] = { "cbelt_new", "cbelt_slice", "cbelt_all" };
+    CXCursor to = clang_getNullCursor();
+    for (u32 i = 0; i < ArrayCount(by) && clang_Cursor_isNull(to); i++)
+        to = made_in(c, by[i]);
+    if (clang_Cursor_isNull(to))
+        return;
+    ArenaTemp t = ScratchGet(&l->arena, 1);
+    CXCursor field = clang_getCursorReferenced(to);
+    String8 count = count_of(t.arena, field);
+    String8 name = cx_string(t.arena, clang_getCursorSpelling(field));
+    String8 others = count.size
+                         ? others_with(t.arena, field, count, Str8Cat3(t.arena, Str8Lit(" "), name, Str8Lit(" ")))
+                         : (String8){ 0 };
+    if (others.size)
+        report(l, c, "forged-slice",
+               Str8F(t.arena, "'%.*s' is also the count of %.*s, and they would not have as many: MakeTables",
+                     Str8Expand(count), Str8Expand(others)));
+    ScratchRelease(t);
+}
+
+typedef struct {
+    Lint *l;
+    Arena *arena;
+    CXCursor field; /* one of those made, or null */
+    String8 made, count, of;
+} Tables;
+
+/* each MakeTable that stands in the block itself. Under an if it may not be reached */
+internal enum CXChildVisitResult look_table(CXCursor c, CXCursor parent, CXClientData data) {
+    Unused(parent);
+    Tables *t = data;
+    CXCursor to = clang_getCursorKind(c) == CXCursor_DoStmt ? made_in(c, "cbelt_table") : clang_getNullCursor();
+    if (clang_Cursor_isNull(to))
+        return CXChildVisit_Continue;
+    CXCursor field = clang_getCursorReferenced(to);
+    if (!Str8Match(count_of(t->arena, field), t->count) || !Str8Match(Path_Of(t->l, children_of(to).v[0]), t->of)) {
+        report(t->l, c, "forged-slice", Str8F(t->arena, "'%.*s' isn't the count of this", Str8Expand(t->count)));
+        return CXChildVisit_Continue;
+    }
+    t->field = field;
+    t->made = Str8Cat3(t->arena, t->made, cx_string(t->arena, clang_getCursorSpelling(field)), Str8Lit(" "));
+    return CXChildVisit_Continue;
+}
+
+typedef struct {
+    CXCursor first, last;
+} Ends;
+
+internal enum CXChildVisitResult look_ends(CXCursor c, CXCursor parent, CXClientData data) {
+    Unused(parent);
+    Ends *e = data;
+    if (clang_Cursor_isNull(e->first))
+        e->first = c;
+    e->last = c;
+    return CXChildVisit_Continue;
+}
+
+/* what a for begins with, and its body */
+internal void for_ends(CXCursor c, CXCursor *first, CXCursor *body) {
+    Ends e = { clang_getNullCursor(), clang_getNullCursor() };
+    clang_visitChildren(c, look_ends, &e);
+    *first = e.first;
+    *body = e.last;
+}
+
+internal enum CXChildVisitResult look_count_set(CXCursor c, CXCursor parent, CXClientData data) {
+    Unused(parent);
+    CXCursor *count = data;
+    Children in = children_of(c);
+    if (clang_getCursorKind(c) == CXCursor_BinaryOperator && in.count == 2 &&
+        clang_getCursorBinaryOperatorKind(c) == CXBinaryOperator_Assign && is_zero(in.v[1])) {
+        *count = strip(in.v[0]);
+        return CXChildVisit_Break;
+    }
+    return CXChildVisit_Recurse;
+}
+
+/* MakeTables(v->nodes, n) { ... }: is each there that has the count? */
+internal void check_tables(Lint *l, CXCursor c) {
+    ArenaTemp s = ScratchGet(&l->arena, 1);
+    CXCursor count = clang_getNullCursor(), body = clang_getNullCursor(), made = clang_getNullCursor();
+    clang_visitChildren(c, look_count_set, &count);
+    for_ends(c, &made, &body);
+    b32 is_tables =
+        clang_getCursorKind(made) == CXCursor_DeclStmt &&
+        Str8Match(cx_string(s.arena, clang_getCursorSpelling(children_of(made).v[children_of(made).count - 1])),
+                  Str8Lit("cbelt_tables"));
+    if (is_tables && clang_getCursorKind(count) != CXCursor_MemberRefExpr) {
+        report(l, c, "forged-slice", Str8Lit("MakeTables is for the count in a struct"));
+    } else if (is_tables) {
+        CXCursor field = clang_getCursorReferenced(count);
+        Tables t = { .l = l, .arena = s.arena, .field = clang_getNullCursor(), .made = Str8Lit(" ") };
+        t.count = cx_string(s.arena, clang_getCursorSpelling(field));
+        t.of = Path_Of(l, children_of(count).v[0]);
+        if (clang_getCursorKind(body) == CXCursor_CompoundStmt)
+            clang_visitChildren(body, look_table, &t);
+        else
+            look_table(body, c, &t);
+        String8 left = others_with(s.arena, field, t.count, t.made);
+        if (left.size)
+            report(l, c, "forged-slice",
+                   Str8F(s.arena, "'%.*s' is also the count of %.*s: make them here, too, each in the block itself",
+                         Str8Expand(t.count), Str8Expand(left)));
+    }
+    ScratchRelease(s);
+}
+
 /* PushArrayNoZero, HashSliceMakeNoZero: what was there before is in it. A number
  * may be wrong then; a pointer is one to anywhere */
 internal void check_not_zeroed(Lint *l, CXCursor c, CXType made) {
@@ -327,6 +503,13 @@ internal enum CXChildVisitResult check(CXCursor c, CXCursor parent, CXClientData
     if ((k == CXCursor_CallExpr || k == CXCursor_CStyleCastExpr) && p.file && p.file->opted &&
         !is_unsafe(p.file, p.line))
         look_not_zeroed(l, c, k);
+    if ((k == CXCursor_DoStmt || k == CXCursor_ForStmt) && p.file && p.file->opted && !is_unsafe(p.file, p.line) &&
+        spelled_in_library(l, loc)) {
+        if (k == CXCursor_DoStmt)
+            check_made_alone(l, c);
+        else
+            check_tables(l, c);
+    }
     /* an unsafe function may still have safe lines in it: go on inside */
     if (!p.file || !p.file->opted || is_unsafe(p.file, p.line) || spelled_in_library(l, written))
         return CXChildVisit_Recurse;

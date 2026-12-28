@@ -34,6 +34,22 @@ U32Slice squares(Arena *arena, usize n) {
 }</pre>
 <p>With the bounds flags, <code>s.v[i]</code> past <code>s.count</code> stops the program. So raise the count first, then write: <code>v[n] = x; n++;</code> stops, too. Every slice also has <code>Sub</code>, <code>Copy</code>, <code>Move</code> and <code>Sort</code>.</p>
 
+<h3>Several arrays with one count</h3>
+<p>Arrays that share a count are made together, so that all of them are as long as it says:</p>
+<pre data-from="tables.c">typedef struct {
+    u32 nodes;
+    f32 *x COUNTED(nodes);
+    f32 *y COUNTED(nodes);
+    u8 *is_open COUNTED(nodes);
+} View;
+
+MakeTables(v-&gt;nodes, n) {
+    MakeTable(arena, v-&gt;x);
+    MakeTable(arena, v-&gt;y);
+    MakeTable(arena, v-&gt;is_open);
+}</pre>
+<p>cbelt reports an array that is missing from the block.</p>
+
 <h2>Strings</h2>
 <p>A <code>String8</code> is bytes with a length. It doesn't need a NUL at the end.</p>
 <pre data-from="base.c">String8 greet(Arena *arena, String8 name) {

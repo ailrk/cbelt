@@ -1,0 +1,7 @@
+type View ('r : region)
+View.x : f32 ptr 'r
+View.y : f32 ptr 'r
+View.is_open : u8 ptr 'r
+
+view_make : Arena 'r ptr -> View 'r ptr -> u32 -> unit
+view_make_bad : Arena 'r ptr -> View 'r ptr -> u32 -> unit

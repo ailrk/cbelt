@@ -24,3 +24,14 @@ check_not_zeroed : Lint 'r ptr -> CXCursor -> CXType -> unit
 look_items : CXCursor -> CXClientData -> enum CXVisitorResult
 look_not_zeroed : Lint 'r ptr -> CXCursor -> enum CXCursorKind -> unit
 heap_instead : String8 'a -> char const ptr static
+count_of : Arena 'r ptr -> CXCursor -> String8 'r
+look_sharing : CXCursor -> CXClientData -> enum CXVisitorResult
+others_with : Arena 'r ptr -> CXCursor -> String8 'a -> String8 'b -> String8 'r
+look_made : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
+made_in : CXCursor -> char const ptr -> CXCursor
+check_made_alone : Lint 'r ptr -> CXCursor -> unit
+look_table : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
+look_ends : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
+for_ends : CXCursor -> CXCursor ptr -> CXCursor ptr -> unit
+look_count_set : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
+check_tables : Lint 'r ptr -> CXCursor -> unit

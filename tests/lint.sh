@@ -57,7 +57,7 @@ lit 'c ? "there is" : "there are"' && { echo "Str8Lit: takes what is no literal"
 
 # brands: every one that goes where it shouldn't
 cd ../brand || exit 2
-for file in bad.c numbers.c tags.c ../own/ways.c ../own/arenas.c ../own/kept.c ../own/option.c ../own/heap.c ../own/places.c ../own/links.c ../region/bad.c ../callback/bad.c ../lock/bad.c ../real/bugs.c; do
+for file in bad.c numbers.c tags.c ../lint/tables.c ../own/ways.c ../own/arenas.c ../own/kept.c ../own/option.c ../own/heap.c ../own/places.c ../own/links.c ../region/bad.c ../callback/bad.c ../lock/bad.c ../real/bugs.c; do
     want_brand=$(wanted $file)
     got=$("$cbelt" lint $file -- $args | sed -nE 's/^([^:]+):([0-9]+):.*\[([a-z-]+)\]$/\2 \3/p')
     if ! diff <(sort -n <<<"$want_brand") <(sort -n <<<"$got"); then echo "$file: < wanted, > got"; fail=1; fi

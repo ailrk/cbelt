@@ -217,7 +217,8 @@ void ScratchThreadFree(void); /* before a worker thread exits */
 /* A counted pair in a struct of your own, set together: count elements, zeroed.
  *     struct { u32 chunk_count; ChunkRef *chunks COUNTED(chunk_count); ... } m;
  *     MakeCounted(arena, m.chunks, m.chunk_count, n);
- * and from a slice, which it then shares: */
+ * and from a slice, which it then shares. If other pointers have the same count, use
+ * MakeTables: they would not have as many. */
 #define MakeCounted(a, pointer, count_field, n)                                                                        \
     do {                                                                                                               \
         usize cbelt_count = (n);                                                                                       \
@@ -257,16 +258,63 @@ void ScratchThreadFree(void); /* before a worker thread exits */
         if (cbelt_count < (count_field))                                                                               \
             (count_field) = (__typeof__(count_field))cbelt_count;                                                      \
     } while (0)
+/* Several arrays with one count in common, all made at once and zeroed:
+ *     struct { u32 nodes; Box *box COUNTED(nodes); u8 *changed COUNTED(nodes); } v;
+ *     MakeTables(v.nodes, n) {
+ *         MakeTable(arena, v.box);
+ *         MakeTable(arena, v.changed);
+ *     }
+ * Until the end of the block the count is 0. All that have this count belong in it:
+ * cbelt lint tells which one is missing. */
+#define MakeTables(count_field, n)                                                                                     \
+    for (                                                                                                              \
+        struct {                                                                                                       \
+            usize count;                                                                                               \
+            void *at;                                                                                                  \
+            int is_open;                                                                                               \
+        } cbelt_tables = { (n), &(count_field), ((count_field) = 0, 1) };                                              \
+        cbelt_tables.is_open;                                                                                          \
+        (count_field) = CbeltFits(cbelt_tables.count, (__typeof__(count_field))cbelt_tables.count),                    \
+          cbelt_tables.is_open = 0)
+#define MakeTable(a, pointer)                                                                                          \
+    do {                                                                                                               \
+        __typeof__(pointer) cbelt_table = (__typeof__(pointer))ArenaPushCount(                                         \
+            (a), sizeof(*(pointer)), cbelt_tables.count, _Alignof(__typeof__(*(pointer))));                            \
+        if (!CbeltIsCountOf(pointer, cbelt_tables.at))                                                                 \
+            CbeltDie("this is not the count of that pointer");                                                         \
+        (pointer) = cbelt_table;                                                                                       \
+    } while (0)
+/* the same with a slice there is, in place of a new array. It has at least as many */
+#define SetTable(pointer, slice)                                                                                       \
+    do {                                                                                                               \
+        __typeof__(slice) cbelt_table = (slice);                                                                       \
+        if (cbelt_table.count < cbelt_tables.count)                                                                    \
+            CbeltDie("a table shorter than its count");                                                                \
+        if (!CbeltIsCountOf(pointer, cbelt_tables.at))                                                                 \
+            CbeltDie("this is not the count of that pointer");                                                         \
+        (pointer) = cbelt_table.v;                                                                                     \
+    } while (0)
+/* One of them anew, zeroed, with as many as the count says there are */
+#define RemakeTable(a, pointer, count_field)                                                                           \
+    do {                                                                                                               \
+        __typeof__(pointer) cbelt_table = (__typeof__(pointer))ArenaPushCount((a), sizeof(*(pointer)), (count_field),  \
+                                                                              _Alignof(__typeof__(*(pointer))));       \
+        if (!CbeltIsPair(pointer, count_field))                                                                        \
+            CbeltDie("this is not the count of that pointer");                                                         \
+        (pointer) = cbelt_table;                                                                                       \
+    } while (0)
 /* is count_field the one that COUNTED names for the pointer? The compiler knows,
  * and there is nothing left of the question when it is optimized. An older clang
  * (21) knows it only of arrays at a struct's end: there it isn't asked */
 #if defined(__has_builtin) && defined(CBELT_COUNTS)
 #if __has_builtin(__builtin_counted_by_ref) && (!defined(__clang__) || __clang_major__ >= 23)
-#define CbeltIsPair(pointer, count_field) ((void *)__builtin_counted_by_ref(pointer) == (void *)&(count_field))
+#define CbeltIsCountOf(pointer, at)       ((void *)__builtin_counted_by_ref(pointer) == (at))
+#define CbeltIsPair(pointer, count_field) CbeltIsCountOf(pointer, (void *)&(count_field))
 #define CBELT_KNOWS_PAIRS                 1
 #endif
 #endif
 #ifndef CbeltIsPair
+#define CbeltIsCountOf(pointer, at)       1
 #define CbeltIsPair(pointer, count_field) 1
 #endif
 /* room for one more behind the `count` there are, where they are: they begin the arena */

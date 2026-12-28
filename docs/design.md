@@ -61,6 +61,10 @@ A slice names the field that holds its length:
 - The count is raised before the element is written: `v[count++] = x` works, and
   `v[count] = x; count++` traps.
 
+- `counted_by` belongs to one pointer, and C knows nothing of others with the same count. If
+  one is made anew with more, the check lets the others be read past their end. So lint refuses
+  to make one by itself, and `MakeTables` keeps the count at 0 until all are made.
+
 AddressSanitizer doesn't see an overrun from one object in an arena into the next. Under it,
 cbelt's arenas poison what isn't pushed and leave gaps of 16 bytes.
 `ArenaPushPackedNoZero` leaves none, for arrays that grow in place.

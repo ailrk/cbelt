@@ -176,6 +176,33 @@ With the bounds flags the count has to be raised before the item is written: `v[
 and not `v[n] = x; n++`. A field that is `COUNTED` stands after its count; Clang takes the
 other order only with `-fexperimental-late-parse-attributes`.
 
+**Several arrays with one count.** The bounds check goes by the count alone, so all arrays
+that have it must be as long as it says. `MakeCounted` would change it for the others, and is
+refused. They are made together:
+
+    struct { u32 nodes; Box *box COUNTED(nodes); u8 *changed COUNTED(nodes); } *v;
+
+    MakeTables(v->nodes, n) {
+        MakeTable(arena, v->box);
+        MakeTable(arena, v->changed);
+    }
+
+Until the end of the block the count is 0. Lint wants each of them in the block itself, not
+under an `if`. `RemakeTable(arena, v->changed, v->nodes)` makes one anew, with as many as
+there are. `SetTable(v->box, boxes)`, in the block, takes a slice there is; one that is
+shorter than the count ends the program.
+
+**Text in a buffer of fixed size**, `u8 id[300]; u32 id_len;`:
+
+    s = Str8Prefix(s, sizeof(p->id));                      // what doesn't fit is cut off
+    Str8Put(Str8Of(p->id), 0, s);
+    p->id_len = (u32)s.size;
+
+    String8 id = Str8Prefix(Str8Of(p->id), p->id_len);     // and read again
+
+A `.c` file that is included into another is checked with it, if it includes `<cbelt.h>`
+itself.
+
 A context that may be 0 is `'a ptr option`, in the function that hands it on and in the
 callback.
 

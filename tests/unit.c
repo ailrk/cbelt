@@ -426,6 +426,72 @@ static void heap_past_end(void) {
     g_sink = a.v[g_sink ? 1 : a.count];
 }
 
+/* ---- several arrays with one count ---- */
+
+typedef struct {
+    u32 nodes, others;
+    u32 *box COUNTED(nodes);
+    u8 *changed COUNTED(nodes);
+    u32 *more COUNTED(others);
+} Tables;
+
+static void make_tables(Tables *t, Arena *arena, usize n, b32 stops) {
+    MakeTables(t->nodes, n) {
+        MakeTable(arena, t->box);
+        if (stops)
+            break;
+        MakeTable(arena, t->changed);
+    }
+}
+static void test_tables(void) {
+    Arena *a = ArenaAlloc(MB(1));
+    Tables t = { 0 };
+    make_tables(&t, a, 10, 0);
+    Check(t.nodes == 10 && all_are((u8 *)t.box, 40, 0) && all_are(t.changed, 10, 0));
+    for (u32 i = 0; i < t.nodes; i++)
+        t.box[i] = 7, t.changed[i] = 7;
+    Check(t.box[9] == 7 && t.changed[9] == 7);
+    RemakeTable(a, t.changed, t.nodes);
+    Check(t.nodes == 10 && t.changed[9] == 0 && t.box[9] == 7);
+    make_tables(&t, a, 20, 1); /* left in the middle: then there are none */
+    Check(t.nodes == 0);
+    make_tables(&t, a, 0, 0);
+    Check(t.nodes == 0);
+    U32Slice whole = U32SliceMake(a, 5);
+    whole.v[4] = 9;
+    MakeTables(t.nodes, 5) {
+        SetTable(t.box, whole);
+        MakeTable(a, t.changed);
+    }
+    Check(t.nodes == 5 && t.box[4] == 9);
+    MakeTables(t.others, 3) MakeTable(a, t.more);
+    Check(t.others == 3 && t.more[2] == 0);
+    ArenaRelease(a);
+}
+__attribute__((unused)) static void table_of_another_count(void) {
+    Tables t = { 0 };
+    Arena *a = ArenaAlloc(MB(1));
+    MakeTables(t.others, 3) MakeTable(a, t.box);
+}
+static void tables_past_count(void) {
+    Tables t = { 0 };
+    make_tables(&t, ArenaAlloc(MB(1)), 10, 0);
+    volatile u32 at = 10;
+    g_sink = t.changed[at];
+}
+static void table_too_short(void) {
+    Tables t = { 0 };
+    Arena *a = ArenaAlloc(MB(1));
+    MakeTables(t.nodes, 6) {
+        SetTable(t.box, U32SliceMake(a, 5));
+        MakeTable(a, t.changed);
+    }
+}
+static void too_many_tables(void) {
+    Tables t = { 0 };
+    make_tables(&t, ArenaAlloc(GB(8)), (usize)1 << 32, 0);
+}
+
 /* ---- mistakes real programs had, that show when they run ---- */
 
 /* a compressor compared one byte more than there is. `last` was the check that was missing */
@@ -620,8 +686,12 @@ static Alone const g_alone[] = {
     { "counted_after", counted_after, 0, 1 },
 #ifdef CBELT_KNOWS_PAIRS
     { "count_of_another", count_of_another, 0, 1 },
+    { "table_of_another_count", table_of_another_count, 0, 1 },
 #endif
     { "slice_past_end", slice_past_end, 0, 1 },
+    { "tables_past_count", tables_past_count, 0, 1 },
+    { "too_many_tables", too_many_tables, 0, 0 },
+    { "table_too_short", table_too_short, 0, 0 },
     { "string_past_end", string_past_end, 0, 1 },
 #ifdef ASAN
     { "bare_pointer_into_next", bare_pointer_into_next, 0, 0 },
@@ -655,6 +725,7 @@ int main(int argc, char **argv) {
     test_bytes();
     test_arena();
     test_slice();
+    test_tables();
     test_string();
 #ifndef NO_FORK
     for (u32 i = 0; i < count; i++) {
