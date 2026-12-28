@@ -36,6 +36,7 @@ pretty=$("$cbelt" lint --pretty bad.c -- $args | sed 's/\x1b\[[0-9;]*m//g' | gre
 "$cbelt" lint good.c -- $args || { echo "good.c: something found"; fail=1; }
 "$cbelt" lint not_opted.c -- $args 2>&1 | grep -q 'not looked at' || { echo "not_opted.c: not said"; fail=1; }
 "$cbelt" lint missing.c -- $args >/dev/null 2>&1; [ $? = 2 ] || { echo "missing.c: exit code"; fail=1; }
+"$cbelt" lint missing.c -- $args 2>&1 | grep -qE '0 found|nothing found' && { echo "missing.c: said that nothing was found"; fail=1; }
 "$cbelt" lint good.c -- $args -DCBELT_UNSAFE >/dev/null 2>&1; [ $? = 2 ] || { echo "-DCBELT_UNSAFE: let pass"; fail=1; }
 
 # brands: every one that goes where it shouldn't

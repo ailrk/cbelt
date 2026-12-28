@@ -134,7 +134,7 @@ int main(int argc, char **argv) {
 
     CXIndex index = clang_createIndex(0, 0);
     Lint total = { .all = all };
-    b32 ok = b_true;
+    int unread = 0;
     Arena *arena = ArenaAlloc(GB(4));
     for (int i = files_start; i < files_end; i++) {
         Lint l = { .all = all,
@@ -145,11 +145,17 @@ int main(int argc, char **argv) {
                    .found = total.found,
                    .unsafe_lines = total.unsafe_lines,
                    .unsafe_ranges = total.unsafe_ranges };
-        ok &= lint_file(&l, index, argv[i], args, nargs);
+        if (!lint_file(&l, index, argv[i], args, nargs))
+            unread++;
         total = l;
         ArenaClear(arena);
     }
     clang_disposeIndex(index);
-    Tell_All(&total, style);
-    return !ok ? 2 : total.found ? 1 : 0;
+    /* "nothing found" would be untrue of a file that was not looked at */
+    if (!unread || total.found)
+        Tell_All(&total, style);
+    if (unread)
+        fprintf(stderr, "cbelt: %d of %d files could not be read, and were not looked at\n", unread,
+                files_end - files_start);
+    return unread ? 2 : total.found ? 1 : 0;
 }
