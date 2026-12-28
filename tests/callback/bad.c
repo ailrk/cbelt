@@ -28,7 +28,7 @@ i32 by_n(void const *a, void const *b) {
     return x->n < y->n ? -1 : x->n > y->n;
 }
 
-/* gyt's OS_ParallelRun, as it was before 360bff7: what fn makes on the scratch
+/* A real bug in a parallel run: what fn makes on the scratch
  * of who calls is gone when `scratch` is given up */
 void run(u32 count, Fn *fn, void *ctx) {
     if (count <= 1) {

@@ -1,5 +1,5 @@
-/* lopan 0.9.0 kept a file's text where the project keeps it, which clears that when a
- * source sends its index again: marked as in tests/lint/bad.c */
+/* A view keeps a file's text where the project keeps it, and the project clears that when
+ * it is loaded again. Marked as in tests/lint/bad.c */
 #include <cbelt.h>
 #include <cbelt_lib.h>
 typedef struct { Arena *kept; } Project;
