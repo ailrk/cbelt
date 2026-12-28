@@ -181,3 +181,32 @@ In gyt: 12 calls hand a function on. 10 are right as they are; the 2 in
 
 Not looked at: a function kept in a struct with its context, `{ fn, ctx }`. The
 two agree there on an 'a that only the struct knows. Nor data races.
+
+## Five files of gyt (2026-12-27)
+
+`gyt_gc.c`, `gyt_store.c`, `gyt_pack.c`, `base_lz.c` and `gyt_proto.c` are ported in
+`.cache/gyt`: 3,300 lines. All of gyt's tests pass; add, gc, status, log and a
+clone take as long as before. LZ alone, on 16 MB, is some 7% slower for the checks.
+
+What each asked of cbelt that wasn't there:
+
+| File | |
+|---|---|
+| gc | growing arrays; `void *` that is known |
+| store | a buffer, bytes read and written, arrays as bytes, counted pairs, a typed sort; constants with types; locks; slices of two regions |
+| pack | an array that grows in place |
+| lz | arrays as slices, loads, runs; what isn't zeroed holds no pointers |
+| proto | room that is used again; tags |
+
+Found in gyt on the way, and mended in the copy only:
+
+- `Store_Durable` reads and empties the list of what to flush without its lock.
+  An object noted while it flushes would be forgotten. All who call it do so
+  between threads' work, as far as I can see, so it takes a new caller to matter.
+- `Manifest_Decode` leaves a count of chunks beside a null list of them.
+- A test (`exact insert offset`) fails by itself once in 256 runs: it puts "hello"
+  into random bytes, and a byte after it may be an h.
+
+Found in the port, by gyt's tests and not by cbelt: `Min(n, body_avail(c))` called
+it twice. cbelt's `Min` now evaluates once.
+

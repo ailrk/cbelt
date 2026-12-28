@@ -80,6 +80,27 @@ type, or lint says so. **`option` is only read, not checked.**
   needs only its `type`, with the parameters of what it holds.
 - `FUNCTION.LOCAL : TYPE` is a local variable's. It is hardly needed: see below.
 
+**Constants.** `Obj_Commit : ObjKind commit` gives an enum's constant a type. Each
+constant of an enum that takes a brand has one. So `Store_Put : ... ObjKind 'k ->
+... -> Hash 'k` gives back what it is asked for.
+
+**Tags.** Of some structs only a field of theirs knows what they hold:
+
+    type TreeEntry (?'k : object) ('r : region)
+    TreeEntry.kind : EntryKind 'k
+    TreeEntry.id   : Hash 'k
+
+`?'k` is some brand; who writes `TreeEntry 'r` doesn't give it. After
+`e->kind == Entry_Dir` has been asked, `e->id` is a `Hash tree`: in that branch,
+after `&&`, and after an `if` that leaves otherwise. In the other branch it is
+what the other constants leave. It is forgotten when `e`, its tag or an index in
+it is written to, or `e` is given to a function that could write to it. A struct
+made with `{ Entry_Dir, id }` must have the two agree; set one by one, they are
+not held against each other.
+
+A `'k` that only a result has (`eat_hash : ... -> Hash 'k`) is a claim: it is
+whatever who calls takes it for. That is for reading what text or bytes say.
+
 **What goes where.** A `Hash commit` may be used as a `Hash object`, and as a
 `Hash any`, which is every brand of any kind; not the other way round. Behind a
 pointer only if it is to `const`: something else might be written there.
@@ -104,7 +125,7 @@ pointer only if it is to `const`: something else might be written there.
 | `n * 2` and the rest | a plain number |
 | `n == m`, `n < x` | fine; `n == id` is wrong |
 
-Words with a meaning: `static`, `scratch`, `kind`, `type`, `newtype`, `unsafe`, `where`, `ptr`, `const`,
+Words with a meaning: `locks`, `unlocks`, `locked`, `under`, `static`, `scratch`, `kind`, `type`, `newtype`, `unsafe`, `where`, `ptr`, `const`,
 `option`, `own`, `unit`, `never`, `struct`, `enum`, `region`, `any`.
 
 ## Functions handed on
@@ -163,6 +184,24 @@ write one `if` around both. Unsafe code is followed, too, and nothing is said of
 `never` is the result of a function that doesn't come back (`OS_Die`): what is
 owned there needs no release.
 
+## Locks
+
+    SpinLock    : locks u32 ptr -> unit
+    SpinUnlock  : unlocks u32 ptr -> unit
+    wtable_add  : locked PackState ptr -> Hash ('k : object) -> WEntry ptr static
+    Repo.dur    : HashArray object static under dur_lock
+
+- `locks`: after the call it is held. It must not be held before.
+- `unlocks`: it is held, and given back.
+- `locked`: who calls holds a lock that is in it, or is it.
+- `under`: the field is touched only while the lock beside it is held. A struct
+  that is the function's own variable is nobody else's yet, and free.
+
+A lock is known by how it is written, `r->packs.lock`; `.` and `->` are alike. By
+another name it is another lock. On each way through a function each lock is
+given back, or the signature says otherwise. That two threads take two locks in
+two orders is not seen.
+
 ## Where things live
 
     type Arena (+'r : region)
@@ -194,6 +233,9 @@ A region is a place that ends as a whole. `String8 'r` points into `'r`, and
 - `(+'r : region)`: a type that only makes things there. An arena that lasts
   longer than wanted will do, behind a pointer, too.
 
+A slice may have two regions, `type Strings ('s : region) ('r : region)`: where what
+is in it points, and where the slice is.
+
 A struct may have more than one: `type ReachCtx ('r : region) ('s : region)`,
 for what is in the arena and what points to the caller's variables.
 
@@ -218,6 +260,7 @@ for what is in the arena and what points to the caller's variables.
 | `u32 *p = s.v; p[i]` past `count`, inside the arena | nothing in a normal build |
 | two slices of one array overlapping, data races, leaks onto a long-lived arena | nothing |
 | something `own` not given up, or twice, or used after | `cbelt lint` |
+| a lock not given back, taken twice, or a guarded field without it | `cbelt lint` |
 | scratch used after its release, or kept where it outlives it | `cbelt lint` |
 | two threads writing to one thing without a lock | nothing |
 | an arena used after unsafe code ended it (`ArenaRelease`, `ArenaClear`) | AddressSanitizer |
