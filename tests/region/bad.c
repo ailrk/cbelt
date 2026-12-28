@@ -211,7 +211,7 @@ u32 *on_stack(Item *item) {
     return &here;                         // expect: region
 }
 
-global String8 g_last;
+static String8 g_last;
 //@ to_global : Arena 'r ptr -> unit
 void to_global(Arena *arena) {
     g_last = Str8Lit("lasts");

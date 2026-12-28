@@ -104,7 +104,7 @@ void chains(Chain *chain) {
     ScratchRelease(t);
 }
 
-global Plain g_plain;
+static Plain g_plain;
 //@ later : Arena 'r ptr -> unit
 void later(Arena *arena) {
     Plain plain = { 1 };

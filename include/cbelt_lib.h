@@ -6,12 +6,6 @@
 
 #include "cbelt.h"
 
-#define b_true  1
-#define b_false 0
-
-#define internal static
-#define global   static
-
 /* Each argument is evaluated once, so Min(n, ReadSome(c)) reads once. They are no
  * constants: not for the size of an array */
 #define Min(a, b)              CbeltPick(<, a, b, __COUNTER__)

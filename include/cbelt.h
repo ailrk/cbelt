@@ -24,7 +24,7 @@
  * The signatures are in cbelt.cbelt (docs/rules.md). What is unsafe there
  * can't be called from safe code: the raw pushes, Str8C, Str8Range.
  *
- * Short names that may clash with other libraries (Min, Assert, internal)
+ * Short names that may clash with other libraries (Min, Assert)
  * are in cbelt_lib.h.
  */
 

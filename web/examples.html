@@ -44,7 +44,7 @@ CBELT_SLICE(Slots, u32);
 /* slots: for each hash, 1 + the word's place in words. 0 is an empty slot */
 typedef struct { Arena *arena; WordArray words; Slots slots; } Table;
 
-internal usize find_slot(Table const *t, String8 text) {
+static usize find_slot(Table const *t, String8 text) {
     usize at = Str8Hash(text) % t-&gt;slots.count;
     for (;; at = (at + 1) % t-&gt;slots.count) {
         u32 place = t-&gt;slots.v[at];
@@ -53,13 +53,13 @@ internal usize find_slot(Table const *t, String8 text) {
     }
 }
 
-internal void grow(Table *t) {
+static void grow(Table *t) {
     t-&gt;slots = SlotsMake(t-&gt;arena, Max(t-&gt;slots.count * 2, 64));
     for (u32 i = 0; i &lt; t-&gt;words.count; i++)
         t-&gt;slots.v[find_slot(t, t-&gt;words.v[i].text)] = i + 1;
 }
 
-internal void count_word(Table *t, String8 text) {
+static void count_word(Table *t, String8 text) {
     if (t-&gt;words.count * 2 &gt;= t-&gt;slots.count)
         grow(t);
     usize at = find_slot(t, text);
@@ -70,12 +70,12 @@ internal void count_word(Table *t, String8 text) {
     t-&gt;words.v[t-&gt;slots.v[at] - 1].count++;
 }
 
-internal b32 is_letter(u8 c) {
+static b32 is_letter(u8 c) {
     return (c &gt;= 'a' &amp;&amp; c &lt;= 'z') || (c &gt;= 'A' &amp;&amp; c &lt;= 'Z');
 }
 
 /* takes the next word off the text. It is empty when there are no more */
-internal String8 next_word(String8 *text) {
+static String8 next_word(String8 *text) {
     usize from = 0;
     while (from &lt; text-&gt;size &amp;&amp; !is_letter(text-&gt;str[from]))
         from++;
@@ -87,7 +87,7 @@ internal String8 next_word(String8 *text) {
     return word;
 }
 
-internal int by_count(void const *a, void const *b) {
+static int by_count(void const *a, void const *b) {
     Word const *x = a, *y = b;
     if (x-&gt;count != y-&gt;count)
         return x-&gt;count &gt; y-&gt;count ? -1 : 1;
@@ -95,7 +95,7 @@ internal int by_count(void const *a, void const *b) {
 }
 
 #define CBELT_UNSAFE "fread writes to a bare pointer"
-internal String8 read_input(Arena *arena) {
+static String8 read_input(Arena *arena) {
     ArenaTemp t = ScratchGet(&amp;arena, 1);
     String8List parts = { 0 };
     u8 buf[4096];
@@ -187,21 +187,21 @@ typedef struct {
     char const *error;
 } Parser;
 
-internal Node *parse_sum(Parser *p);
+static Node *parse_sum(Parser *p);
 
 /* the next byte that isn't a space, or 0 at the end */
-internal u8 peek(Parser *p) {
+static u8 peek(Parser *p) {
     p-&gt;text = Str8Trim(p-&gt;text);
     return p-&gt;text.size ? p-&gt;text.str[0] : 0;
 }
 
-internal Node *fail(Parser *p, char const *error) {
+static Node *fail(Parser *p, char const *error) {
     if (!p-&gt;error)
         p-&gt;error = error;
     return 0;
 }
 
-internal Node *parse_number(Parser *p) {
+static Node *parse_number(Parser *p) {
     usize n = 0;
     f64 value = 0;
     for (; n &lt; p-&gt;text.size &amp;&amp; p-&gt;text.str[n] &gt;= '0' &amp;&amp; p-&gt;text.str[n] &lt;= '9'; n++)
@@ -214,7 +214,7 @@ internal Node *parse_number(Parser *p) {
     return node;
 }
 
-internal Node *parse_item(Parser *p) {
+static Node *parse_item(Parser *p) {
     if (peek(p) != '(')
         return parse_number(p);
     p-&gt;text = Str8Skip(p-&gt;text, 1);
@@ -225,7 +225,7 @@ internal Node *parse_item(Parser *p) {
     return inside;
 }
 
-internal Node *binary(Parser *p, u8 op, Node *left, Node *right) {
+static Node *binary(Parser *p, u8 op, Node *left, Node *right) {
     if (!left || !right)
         return 0; /* the error is noted already */
     Node *node = PushStruct(p-&gt;arena, Node);
@@ -235,7 +235,7 @@ internal Node *binary(Parser *p, u8 op, Node *left, Node *right) {
     return node;
 }
 
-internal Node *parse_product(Parser *p) {
+static Node *parse_product(Parser *p) {
     Node *left = parse_item(p);
     for (u8 op = peek(p); op == '*' || op == '/'; op = peek(p)) {
         p-&gt;text = Str8Skip(p-&gt;text, 1);
@@ -244,7 +244,7 @@ internal Node *parse_product(Parser *p) {
     return left;
 }
 
-internal Node *parse_sum(Parser *p) {
+static Node *parse_sum(Parser *p) {
     Node *left = parse_product(p);
     for (u8 op = peek(p); op == '+' || op == '-'; op = peek(p)) {
         p-&gt;text = Str8Skip(p-&gt;text, 1);
@@ -253,7 +253,7 @@ internal Node *parse_sum(Parser *p) {
     return left;
 }
 
-internal f64 eval(Node const *n) {
+static f64 eval(Node const *n) {
     if (!n-&gt;left || !n-&gt;right)
         return n-&gt;value;
     f64 a = eval(n-&gt;left), b = eval(n-&gt;right);
@@ -265,7 +265,7 @@ internal f64 eval(Node const *n) {
     }
 }
 
-internal void calculate(String8 text) {
+static void calculate(String8 text) {
     ArenaTemp t = ScratchGet(0, 0);
     Parser p = { .arena = t.arena, .text = text };
     Node *root = parse_sum(&amp;p);
@@ -443,14 +443,14 @@ typedef struct {
     u32 found;
 } Work;
 
-internal b32 is_prime(u32 n) {
+static b32 is_prime(u32 n) {
     for (u32 d = 2; d * d &lt;= n; d++)
         if (n % d == 0)
-            return b_false;
+            return 0;
     return n &gt; 1;
 }
 
-internal void *worker(void *arg) {
+static void *worker(void *arg) {
     Work *w = arg;
     for (;;) {
         pthread_mutex_lock(&amp;w-&gt;lock);

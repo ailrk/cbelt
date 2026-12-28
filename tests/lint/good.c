@@ -5,7 +5,7 @@ CBELT_SLICE(U64Slice, u64);
 //@ type U64Slice ('r : region)
 
 //@ sum : U64Slice 'r -> u64
-internal u64 sum(U64Slice s) {
+static u64 sum(U64Slice s) {
     u64 t = 0;
     for (usize i = 0; i < s.count; i++)
         t += s.v[i];

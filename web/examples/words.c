@@ -11,7 +11,7 @@ CBELT_SLICE(Slots, u32);
 /* slots: for each hash, 1 + the word's place in words. 0 is an empty slot */
 typedef struct { Arena *arena; WordArray words; Slots slots; } Table;
 
-internal usize find_slot(Table const *t, String8 text) {
+static usize find_slot(Table const *t, String8 text) {
     usize at = Str8Hash(text) % t->slots.count;
     for (;; at = (at + 1) % t->slots.count) {
         u32 place = t->slots.v[at];
@@ -20,13 +20,13 @@ internal usize find_slot(Table const *t, String8 text) {
     }
 }
 
-internal void grow(Table *t) {
+static void grow(Table *t) {
     t->slots = SlotsMake(t->arena, Max(t->slots.count * 2, 64));
     for (u32 i = 0; i < t->words.count; i++)
         t->slots.v[find_slot(t, t->words.v[i].text)] = i + 1;
 }
 
-internal void count_word(Table *t, String8 text) {
+static void count_word(Table *t, String8 text) {
     if (t->words.count * 2 >= t->slots.count)
         grow(t);
     usize at = find_slot(t, text);
@@ -37,12 +37,12 @@ internal void count_word(Table *t, String8 text) {
     t->words.v[t->slots.v[at] - 1].count++;
 }
 
-internal b32 is_letter(u8 c) {
+static b32 is_letter(u8 c) {
     return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z');
 }
 
 /* takes the next word off the text. It is empty when there are no more */
-internal String8 next_word(String8 *text) {
+static String8 next_word(String8 *text) {
     usize from = 0;
     while (from < text->size && !is_letter(text->str[from]))
         from++;
@@ -54,7 +54,7 @@ internal String8 next_word(String8 *text) {
     return word;
 }
 
-internal int by_count(void const *a, void const *b) {
+static int by_count(void const *a, void const *b) {
     Word const *x = a, *y = b;
     if (x->count != y->count)
         return x->count > y->count ? -1 : 1;
@@ -62,7 +62,7 @@ internal int by_count(void const *a, void const *b) {
 }
 
 #define CBELT_UNSAFE "fread writes to a bare pointer"
-internal String8 read_input(Arena *arena) {
+static String8 read_input(Arena *arena) {
     ArenaTemp t = ScratchGet(&arena, 1);
     String8List parts = { 0 };
     u8 buf[4096];

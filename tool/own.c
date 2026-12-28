@@ -22,7 +22,7 @@
 #include "kind.h"
 #include "lint.h"
 #include <cbelt.h>
-#include <cbelt_lib.h>
+#include "names.h"
 #include <string.h>
 
 #define CBELT_UNSAFE "libclang's interface: raw pointers, callbacks with void *"

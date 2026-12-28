@@ -10,14 +10,14 @@ typedef struct {
     u32 found;
 } Work;
 
-internal b32 is_prime(u32 n) {
+static b32 is_prime(u32 n) {
     for (u32 d = 2; d * d <= n; d++)
         if (n % d == 0)
-            return b_false;
+            return 0;
     return n > 1;
 }
 
-internal void *worker(void *arg) {
+static void *worker(void *arg) {
     Work *w = arg;
     for (;;) {
         pthread_mutex_lock(&w->lock);

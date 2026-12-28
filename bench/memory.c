@@ -20,9 +20,9 @@ CBELT_SLICE(IntSlice, u32);
 CBELT_HEAP_ARRAY(Ints, IntSlice, u32);
 CBELT_ARRAY(ArenaInts, IntSlice, u32);
 
-global void *volatile g_sink; /* so that nothing is optimized away */
+static void *volatile g_sink; /* so that nothing is optimized away */
 
-internal f64 now(void) {
+static f64 now(void) {
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
     return (f64)t.tv_sec * 1e9 + (f64)t.tv_nsec;

@@ -56,7 +56,7 @@ Words words(Arena *arena, String8 text) {
 <p><code>CBELT_HEAP_ARRAY</code> makes the same on the heap.</p>
 
 <h2 id="lib">Short names: <code>cbelt_lib.h</code></h2>
-<p>A second header has 16 small macros that most programs need. They have short names that can clash with other libraries, so you include it separately, and only in <code>.c</code> files.</p>
+<p>A second header has 12 small macros that most programs need. They have short names that can clash with other libraries, so you include it separately, and only in <code>.c</code> files.</p>
 <pre data-from="lib.c">#include &lt;cbelt.h&gt;
 #include &lt;cbelt_lib.h&gt;
 
@@ -71,8 +71,6 @@ usize room_for(u32 size) {
 <tr><td><code>ArrayCount(a)</code></td><td>how many items a fixed array has</td></tr>
 <tr><td><code>KB(n)</code>, <code>MB(n)</code>, <code>GB(n)</code></td><td>sizes in bytes</td></tr>
 <tr><td><code>Assert(c)</code></td><td>stops the program if <code>c</code> is false, in every build</td></tr>
-<tr><td><code>internal</code>, <code>global</code></td><td><code>static</code>, for functions and for variables</td></tr>
-<tr><td><code>b_true</code>, <code>b_false</code></td><td>1 and 0, for a <code>b32</code></td></tr>
 <tr><td><code>Unused(x)</code></td><td>silences the warning about an unused parameter</td></tr>
 <tr><td><code>MemZero</code>, <code>MemCopy</code>, <code>MemMatch</code></td><td>zero, copy and compare memory, only in unsafe code</td></tr>
 </tbody></table></div>

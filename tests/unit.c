@@ -15,7 +15,7 @@ typedef struct String8 String8;
 #include <sys/wait.h>
 #include <unistd.h>
 
-global u32 g_run, g_failed;
+static u32 g_run, g_failed;
 #define Check(c)                                                                                                       \
     do {                                                                                                               \
         g_run++;                                                                                                       \
@@ -28,10 +28,10 @@ global u32 g_run, g_failed;
 CBELT_SLICE(U32Slice, u32);
 CBELT_ARRAY(U32Array, U32Slice, u32);
 
-global volatile u64 g_sink;
+static volatile u64 g_sink;
 
 /* fn in a process of its own: did it end badly? */
-internal b32 crashes(void (*fn)(void)) {
+static b32 crashes(void (*fn)(void)) {
     fflush(stdout);
     pid_t pid = fork();
     if (pid == 0) {
@@ -43,40 +43,40 @@ internal b32 crashes(void (*fn)(void)) {
     }
     int status = 0;
     if (pid < 0 || waitpid(pid, &status, 0) != pid)
-        return b_false;
+        return 0;
     return !(WIFEXITED(status) && WEXITSTATUS(status) == 0);
 }
 
 /* read where the compiler can't see the index */
-__attribute__((noinline)) internal u32 slice_at(U32Slice s, usize i) {
+__attribute__((noinline)) static u32 slice_at(U32Slice s, usize i) {
     return s.v[i];
 }
-__attribute__((noinline)) internal u8 str_at(String8 s, usize i) {
+__attribute__((noinline)) static u8 str_at(String8 s, usize i) {
     return s.str[i];
 }
 
-internal void in_range(void) {
+static void in_range(void) {
     Arena *a = ArenaAlloc(MB(1));
     g_sink = slice_at(U32SliceMake(a, 4), 3) + str_at(Str8Lit("abc"), 2);
 }
-internal void slice_past_end(void) {
+static void slice_past_end(void) {
     g_sink = slice_at(U32SliceMake(ArenaAlloc(MB(1)), 4), 7);
 }
-internal void string_past_end(void) {
+static void string_past_end(void) {
     g_sink = str_at(Str8Prefix(Str8Lit("abcdef"), 3), 4);
 }
-internal void count_wraps(void) {
+static void count_wraps(void) {
     g_sink = (u64)PushArrayNoZero(ArenaAlloc(MB(1)), u64, ((usize)1 << 61) + 1);
 }
-internal void size_wraps(void) {
+static void size_wraps(void) {
     Arena *a = ArenaAlloc(MB(1));
     ArenaPushNoZero(a, 64);
     g_sink = (u64)ArenaPushNoZero(a, ~(usize)0 - 32);
 }
-internal void arena_full(void) {
+static void arena_full(void) {
     ArenaPushNoZero(ArenaAlloc(KB(4)), KB(4) + 1);
 }
-internal void scratch_conflicts(void) {
+static void scratch_conflicts(void) {
     Arena *both[2] = { ScratchGet(0, 0).arena, 0 };
     both[1] = ScratchGet(both, 1).arena;
     ScratchGet(both, 2);
@@ -89,20 +89,20 @@ internal void scratch_conflicts(void) {
 #endif
 #endif
 #ifdef ASAN
-internal void bare_pointer_into_next(void) {
+static void bare_pointer_into_next(void) {
     Arena *a = ArenaAlloc(MB(1));
     u32 *p = PushArray(a, u32, 4);
     PushArray(a, u32, 4);
     u32 volatile i = 4;
     g_sink = p[i];
 }
-internal void after_release(void) {
+static void after_release(void) {
     ArenaTemp t = ScratchGet(0, 0);
     u32 *p = PushArray(t.arena, u32, 4);
     ScratchRelease(t);
     g_sink = *(u32 volatile *)p;
 }
-internal void after_big_release(void) {
+static void after_big_release(void) {
     ArenaTemp t = ScratchGet(0, 0);
     u8 *p = PushArray(t.arena, u8, MB(16));
     ScratchRelease(t);
@@ -110,10 +110,10 @@ internal void after_big_release(void) {
 }
 #endif
 
-internal void test_arena(void) {
+static void test_arena(void) {
     Arena *a = ArenaAlloc(MB(64));
     u64 *x = PushArray(a, u64, 100);
-    b32 zero = b_true;
+    b32 zero = 1;
     for (u32 i = 0; i < 100; i++)
         zero &= x[i] == 0;
     Check(zero);
@@ -150,7 +150,7 @@ internal void test_arena(void) {
     ArenaRelease(full);
 }
 
-internal void test_slice(void) {
+static void test_slice(void) {
     Arena *a = ArenaAlloc(MB(1));
     U32Slice s = U32SliceMake(a, 5);
     for (usize i = 0; i < s.count; i++)
@@ -172,7 +172,7 @@ internal void test_slice(void) {
     ArenaRelease(a);
 }
 
-internal void test_string(void) {
+static void test_string(void) {
     Arena *a = ArenaAlloc(MB(1));
     String8 s = Str8Lit("  one two  ");
     Check(Str8Match(Str8Trim(s), Str8Lit("one two")));
@@ -209,17 +209,17 @@ typedef struct {
     u32 *numbers COUNTED(few);
 } Small;
 
-internal int u32_order(void const *a, void const *b) {
+static int u32_order(void const *a, void const *b) {
     u32 x = *(u32 const *)a, y = *(u32 const *)b;
     return x < y ? -1 : x > y;
 }
 
-internal u32 next_number(void) {
+static u32 next_number(void) {
     static u32 n;
     return ++n;
 }
 
-internal void test_once(void) {
+static void test_once(void) {
     u32 fixed[3] = { 0 };
     Check(ArrayCount(fixed) == 3);
     Check(Min(next_number(), 5u) == 1 && next_number() == 2);
@@ -227,7 +227,7 @@ internal void test_once(void) {
     Check(Max(Min(3, 4), Min(1, 2)) == 3 && Min((u64)7, 8u) == 7);
 }
 
-internal void test_bytes(void) {
+static void test_bytes(void) {
     Arena *a = ArenaAlloc(MB(1));
     u8 id[4] = { 0xde, 0xad, 0x00, 0x0f };
     Buf b = BufMake(a, 24);
@@ -252,7 +252,7 @@ internal void test_bytes(void) {
     for (u32 i = 0; i < slice.count; i++)
         slice.v[i] = (i * 37) % 100;
     U32SliceSort(slice, u32_order);
-    b32 sorted = b_true;
+    b32 sorted = 1;
     for (u32 i = 0; i < slice.count; i++)
         sorted &= slice.v[i] == i;
     Check(sorted);
@@ -309,29 +309,29 @@ internal void test_bytes(void) {
     ArenaRelease(a);
 }
 
-internal void put_past_end(void) {
+static void put_past_end(void) {
     Str8Put(Str8MakeNoZero(ArenaAlloc(MB(1)), 4), 2, Str8Lit("abc"));
 }
-internal void moved_past_end(void) {
+static void moved_past_end(void) {
     U32SliceMove(U32SliceMake(ArenaAlloc(MB(1)), 4), 1, 0, 4);
 }
-internal void grown_on_shared(void) {
+static void grown_on_shared(void) {
     Arena *shared = ArenaAlloc(MB(1));
     U32Array a = { 0 };
     U32ArrayPushInPlace(shared, &a);
     ArenaPushNoZero(shared, 8);
     U32ArrayPushInPlace(shared, &a);
 }
-internal void buffer_too_small(void) {
+static void buffer_too_small(void) {
     Buf b = BufMake(ArenaAlloc(MB(1)), 3);
     BufStr(&b, Str8Lit("four"));
 }
-internal void array_of_other_size(void) {
+static void array_of_other_size(void) {
     u8 into[4];
     Str8Into(into, Str8Lit("abc"));
     g_sink = into[0];
 }
-internal void count_too_big(void) {
+static void count_too_big(void) {
     Small small = { 0 };
     MakeCounted(ArenaAlloc(MB(1)), small.numbers, small.few, 256);
 }
@@ -340,12 +340,12 @@ typedef struct {
     u32 n, m;
     u32 *numbers COUNTED(n);
 } Two;
-internal void count_of_another(void) {
+static void count_of_another(void) {
     Two two = { 0 };
     MakeCounted(ArenaAlloc(MB(1)), two.numbers, two.m, 2);
 }
 
-internal void pair_grown_on_shared(void) {
+static void pair_grown_on_shared(void) {
     Arena *shared = ArenaAlloc(MB(1));
     PushStruct(shared, u32);
     Two two = { 0 };
@@ -359,7 +359,7 @@ struct Link {
     u32 n;
 };
 
-internal void heap(void) {
+static void heap(void) {
     Link *first = 0;
     for (u32 i = 0; i < 100; i++) {
         Link *l = HeapNew(Link);
@@ -390,7 +390,7 @@ internal void heap(void) {
     Check(a.count == 1 && a.v[0] == 3);
     HeapsRelease(&a);
 }
-internal void heap_past_end(void) {
+static void heap_past_end(void) {
     Heaps a = { 0 };
     HeapsPush(&a, 1);
     g_sink = a.v[g_sink ? 1 : a.count];
@@ -399,37 +399,37 @@ internal void heap_past_end(void) {
 /* ---- mistakes real programs had, that show when they run ---- */
 
 /* a compressor compared one byte more than there is. `last` was the check that was missing */
-internal usize match_length(String8 s, usize a, usize b, usize last) {
+static usize match_length(String8 s, usize a, usize b, usize last) {
     usize n = 0;
     while (b + n < last && s.str[a + n] == s.str[b + n])
         n++;
     return n;
 }
-internal void match_past_end(void) {
+static void match_past_end(void) {
     String8 s = Str8Prefix(Str8Lit("abcabcabc"), 6);
     g_sink = match_length(s, 0, 3, s.size + 1);
 }
-internal void match_to_the_end(void) {
+static void match_to_the_end(void) {
     String8 s = Str8Prefix(Str8Lit("abcabcabc"), 6);
     g_sink = match_length(s, 0, 3, s.size);
 }
 
 /* room was made for the folders of the project, and written were those above them, too */
-internal void write_paths(u32 room, u32 count) {
+static void write_paths(u32 room, u32 count) {
     U32Slice paths = U32SliceMake(ArenaAlloc(MB(1)), room);
     for (u32 i = 0; i < count; i++)
         paths.v[i] = i;
     g_sink = paths.v[0];
 }
-internal void more_paths_than_room(void) {
+static void more_paths_than_room(void) {
     write_paths(46, 145);
 }
-internal void as_many_paths_as_room(void) {
+static void as_many_paths_as_room(void) {
     write_paths(46, 46);
 }
 
 /* written first, and counted after */
-internal void counted_after(void) {
+static void counted_after(void) {
     struct {
         u32 count;
         u32 *v COUNTED(count);
@@ -443,19 +443,19 @@ internal void counted_after(void) {
 
 /* Whatever was done to an arena before, a zeroed push is zero. All that is pushed is
  * filled with junk, so what is wrongly taken for fresh is seen */
-internal u32 junk_random(u32 *state, u32 n) {
+static u32 junk_random(u32 *state, u32 n) {
     *state = *state * 1664525u + 1013904223u;
     return (*state >> 8) % n;
 }
 
-internal b32 all_are(u8 const *p, usize n, u8 byte) {
+static b32 all_are(u8 const *p, usize n, u8 byte) {
     for (usize i = 0; i < n; i++)
         if (p[i] != byte)
-            return b_false;
-    return b_true;
+            return 0;
+    return 1;
 }
 
-internal void arenas_are_zeroed(void) {
+static void arenas_are_zeroed(void) {
     enum {
         MANY = 6
     };
@@ -504,7 +504,7 @@ internal void arenas_are_zeroed(void) {
 }
 
 /* arenas go from thread to thread, and each is one thread's at a time */
-internal void *arenas_of_a_thread(void *arg) {
+static void *arenas_of_a_thread(void *arg) {
     u32 state = (u32)(usize)arg;
     usize wrong = 0;
     u8 mine = (u8)(usize)arg;
@@ -524,7 +524,7 @@ internal void *arenas_of_a_thread(void *arg) {
     return (void *)wrong;
 }
 
-internal void arenas_in_threads(void) {
+static void arenas_in_threads(void) {
     pthread_t threads[8];
     usize wrong = 0;
     for (usize i = 0; i < ArrayCount(threads); i++)

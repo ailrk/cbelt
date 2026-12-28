@@ -14,7 +14,7 @@ b32 fine(b32 early, u32 n) {
     ArenaTemp t = ScratchGet(0, 0);
     if (early) {
         ScratchRelease(t);
-        return b_false;
+        return 0;
     }
     if (n > 100)
         stop("too many");
@@ -154,8 +154,8 @@ void moved_away(void) {
     ArenaTemp t = ScratchGet(0, 0);
     ArenaTemp u = t;
     use(t.arena);                         // expect: own
-    taken(u, b_true);
-    taken(ScratchGet(0, 0), b_false);
+    taken(u, 1);
+    taken(ScratchGet(0, 0), 0);
 }
 
 typedef struct { ArenaTemp kept; } Holder;

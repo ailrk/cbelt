@@ -16,21 +16,21 @@ typedef struct {
     char const *error;
 } Parser;
 
-internal Node *parse_sum(Parser *p);
+static Node *parse_sum(Parser *p);
 
 /* the next byte that isn't a space, or 0 at the end */
-internal u8 peek(Parser *p) {
+static u8 peek(Parser *p) {
     p->text = Str8Trim(p->text);
     return p->text.size ? p->text.str[0] : 0;
 }
 
-internal Node *fail(Parser *p, char const *error) {
+static Node *fail(Parser *p, char const *error) {
     if (!p->error)
         p->error = error;
     return 0;
 }
 
-internal Node *parse_number(Parser *p) {
+static Node *parse_number(Parser *p) {
     usize n = 0;
     f64 value = 0;
     for (; n < p->text.size && p->text.str[n] >= '0' && p->text.str[n] <= '9'; n++)
@@ -43,7 +43,7 @@ internal Node *parse_number(Parser *p) {
     return node;
 }
 
-internal Node *parse_item(Parser *p) {
+static Node *parse_item(Parser *p) {
     if (peek(p) != '(')
         return parse_number(p);
     p->text = Str8Skip(p->text, 1);
@@ -54,7 +54,7 @@ internal Node *parse_item(Parser *p) {
     return inside;
 }
 
-internal Node *binary(Parser *p, u8 op, Node *left, Node *right) {
+static Node *binary(Parser *p, u8 op, Node *left, Node *right) {
     if (!left || !right)
         return 0; /* the error is noted already */
     Node *node = PushStruct(p->arena, Node);
@@ -64,7 +64,7 @@ internal Node *binary(Parser *p, u8 op, Node *left, Node *right) {
     return node;
 }
 
-internal Node *parse_product(Parser *p) {
+static Node *parse_product(Parser *p) {
     Node *left = parse_item(p);
     for (u8 op = peek(p); op == '*' || op == '/'; op = peek(p)) {
         p->text = Str8Skip(p->text, 1);
@@ -73,7 +73,7 @@ internal Node *parse_product(Parser *p) {
     return left;
 }
 
-internal Node *parse_sum(Parser *p) {
+static Node *parse_sum(Parser *p) {
     Node *left = parse_product(p);
     for (u8 op = peek(p); op == '+' || op == '-'; op = peek(p)) {
         p->text = Str8Skip(p->text, 1);
@@ -82,7 +82,7 @@ internal Node *parse_sum(Parser *p) {
     return left;
 }
 
-internal f64 eval(Node const *n) {
+static f64 eval(Node const *n) {
     if (!n->left || !n->right)
         return n->value;
     f64 a = eval(n->left), b = eval(n->right);
@@ -94,7 +94,7 @@ internal f64 eval(Node const *n) {
     }
 }
 
-internal void calculate(String8 text) {
+static void calculate(String8 text) {
     ArenaTemp t = ScratchGet(0, 0);
     Parser p = { .arena = t.arena, .text = text };
     Node *root = parse_sum(&p);

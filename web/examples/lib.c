@@ -17,11 +17,11 @@ u32 largest(Sizes s) {
     return most;
 }
 
-global u8 const g_vowels[] = { 'a', 'e', 'i', 'o', 'u' };
+static u8 const g_vowels[] = { 'a', 'e', 'i', 'o', 'u' };
 
 b32 is_vowel(u8 c) {
     for (usize i = 0; i < ArrayCount(g_vowels); i++)
         if (g_vowels[i] == c)
-            return b_true;
-    return b_false;
+            return 1;
+    return 0;
 }

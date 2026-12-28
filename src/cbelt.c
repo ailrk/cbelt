@@ -32,7 +32,7 @@
 
 /* ---- ending ---- */
 
-global CbeltDieHook *g_die_hook;
+static CbeltDieHook *g_die_hook;
 
 void CbeltSetDieHook(CbeltDieHook *hook) {
     g_die_hook = hook;
@@ -59,7 +59,7 @@ _Noreturn void CbeltDie(char const *msg) {
 
 _Static_assert(sizeof(Arena) <= ARENA_HEADER, "an arena's header fits before its memory");
 
-global _Thread_local Arena *g_scratch[SCRATCH_COUNT];
+static _Thread_local Arena *g_scratch[SCRATCH_COUNT];
 
 /* Up to this much room an arena is one block from malloc: the system is slow to ask */
 #define ARENA_SMALL KB(64)
@@ -69,19 +69,19 @@ global _Thread_local Arena *g_scratch[SCRATCH_COUNT];
 #define SPARE_COUNT  8
 #define SPARE_MAPPED MB(16)  /* at least, so that one fits another's use */
 #define SPARE_USED   KB(256) /* what one may keep of the system's memory */
-global Arena *g_spare[SPARE_COUNT];
+static Arena *g_spare[SPARE_COUNT];
 
-internal b32 spare_put(Arena *arena) {
+static b32 spare_put(Arena *arena) {
     for (u32 i = 0; i < SPARE_COUNT; i++) {
         Arena *none = 0;
         if (!__atomic_load_n(&g_spare[i], __ATOMIC_RELAXED) &&
             __atomic_compare_exchange_n(&g_spare[i], &none, arena, 0, __ATOMIC_RELEASE, __ATOMIC_RELAXED))
-            return b_true;
+            return 1;
     }
-    return b_false;
+    return 0;
 }
 
-internal Arena *spare_take(usize total) {
+static Arena *spare_take(usize total) {
     for (u32 i = 0; i < SPARE_COUNT; i++) {
         if (!__atomic_load_n(&g_spare[i], __ATOMIC_RELAXED))
             continue;
@@ -95,7 +95,7 @@ internal Arena *spare_take(usize total) {
 }
 
 /* whole pages above `keep` go back to the system, and read as zero again */
-internal void arena_give_back(Arena *arena, usize keep) {
+static void arena_give_back(Arena *arena, usize keep) {
     /* offsets from the block's start, which is page aligned; 64K: no page is bigger */
     usize from = AlignUpPow2(ARENA_HEADER + keep, (usize)KB(64));
     usize to = Min(AlignUpPow2(ARENA_HEADER + arena->peak, (usize)KB(64)), arena->mapped);
@@ -164,7 +164,7 @@ void ArenaRelease(Arena *arena) {
     munmap(arena, arena->mapped);
 }
 
-internal void *arena_push(Arena *arena, usize size, usize align, usize gap) {
+static void *arena_push(Arena *arena, usize size, usize align, usize gap) {
     Assert(IsPow2(align) && align <= 4096);
     if (ARENA_GAP && gap)
         align = Max(align, (usize)8); /* ASan's grain */
@@ -249,7 +249,7 @@ ArenaTemp ScratchGet(Arena **conflict, u32 count) {
     for (u32 i = 0; i < SCRATCH_COUNT; i++) {
         if (!g_scratch[i])
             g_scratch[i] = ArenaAlloc(SCRATCH_RESERVE);
-        b32 blocked = b_false;
+        b32 blocked = 0;
         for (u32 j = 0; j < count; j++)
             blocked |= conflict[j] == g_scratch[i];
         if (!blocked)
@@ -292,7 +292,7 @@ void *CbeltHeapGrow(void *v, usize elem, usize *cap) {
 
 /* ---- strings ---- */
 
-internal b32 is_space(u8 c) {
+static b32 is_space(u8 c) {
     return c == ' ' || c == '\t' || c == '\r' || c == '\n';
 }
 
@@ -435,7 +435,7 @@ void Str8ListPush(Arena *arena, String8List *list, String8 str) {
     list->total_size += str.size;
 }
 
-internal String8 str8_fv(Arena *arena, char const *fmt, va_list args) {
+static String8 str8_fv(Arena *arena, char const *fmt, va_list args) {
     if (!fmt)
         return Str8(0, 0);
     va_list copy;
@@ -468,7 +468,7 @@ void Str8ListPushF(Arena *arena, String8List *list, char const *fmt, ...) {
 String8 Str8ListJoin(Arena *arena, String8List *list, String8 sep) {
     /* from the nodes themselves: a list changed by hand may have its total wrong */
     usize total = 0;
-    b32 over = b_false;
+    b32 over = 0;
     for (String8Node *n = list->first; n; n = n->next) {
         over |= __builtin_add_overflow(total, n->string.size, &total);
         if (n->next)
@@ -581,7 +581,7 @@ void CbeltCopyInto(void *array, usize size, String8 s) {
     MemCopy(array, s.str, size);
 }
 
-internal void need(String8 s, usize at, usize n) {
+static void need(String8 s, usize at, usize n) {
     if (at > s.size || n > s.size - at)
         CbeltDie("bytes written past the end");
 }
@@ -629,7 +629,7 @@ Buf BufMake(Arena *arena, usize cap) {
 }
 
 /* where the next n bytes go */
-internal u8 *buf_take(Buf *b, usize n) {
+static u8 *buf_take(Buf *b, usize n) {
     if (Unlikely(n > b->cap - b->at))
         CbeltDie("a buffer too small for what is written");
     u8 *p = b->v + b->at;
