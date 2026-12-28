@@ -38,4 +38,4 @@ look_constant : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
 check_enum : Lint 'r ptr -> NamedType ptr -> unit
 look_name : CXCursor -> CXClientData -> enum CXVisitorResult
 has_field : CXCursor -> String8 'a -> b32
-Kind_ParamAt : SigNode ptr option -> u32 -> SigParam ptr option
+Kind_ParamAt : SigNode ptr option -> u32 -> SigParam static ptr static option
