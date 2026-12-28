@@ -34,10 +34,12 @@ want_apart=$(printf 'apart.c:11 no-signature\napart.cbelt:6 signature\napart.cbe
 
 # brands: every one that goes where it shouldn't
 cd ../brand || exit 2
-want_brand=$(wanted bad.c)
-got=$("$cbelt" lint bad.c -- $args | sed -nE 's/^([a-z.]+):([0-9]+):.*\[([a-z-]+)\]$/\2 \3/p')
-if ! diff <(sort -n <<<"$want_brand") <(sort -n <<<"$got"); then echo "brand/bad.c: < wanted, > got"; fail=1; fi
-want=$want$'\n'$want_brand
+for file in bad.c numbers.c; do
+    want_brand=$(wanted $file)
+    got=$("$cbelt" lint $file -- $args | sed -nE 's/^([a-z.]+):([0-9]+):.*\[([a-z-]+)\]$/\2 \3/p')
+    if ! diff <(sort -n <<<"$want_brand") <(sort -n <<<"$got"); then echo "brand/$file: < wanted, > got"; fail=1; fi
+    want=$want$'\n'$want_brand
+done
 
 [ $fail = 0 ] && echo "lint: $(wc -l <<<"$want") mistakes found, nothing else"
 exit $fail

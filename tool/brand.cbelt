@@ -1,19 +1,12 @@
 // brands through function bodies
 infer : Checker ptr -> CXCursor -> Ty ptr
 walk : Checker ptr -> CXCursor -> unit
-new_brand : Checker ptr -> BrandKind -> String8 'a -> Brand ptr
 new_type : Checker ptr -> TyKind -> Ty ptr
 pointer_to : Checker ptr -> Ty ptr -> b32 -> Ty ptr
 binding_of : Checker ptr -> Bindings ptr -> String8 'a -> Binding ptr
 named_type : Checker ptr -> String8 'a -> Bindings ptr -> Ty ptr
 type_from_c : Checker ptr -> CXType -> Bindings ptr -> Ty ptr
 type_from_sig : Checker ptr -> SigType 'r ptr -> Bindings ptr -> Ty ptr
-known : Brand ptr -> Brand ptr
-known_type : Ty ptr -> Ty ptr
-is_any : Brand ptr -> b32
-brand_goes : Brand ptr -> Brand ptr -> b32 -> b32
-type_goes : Ty ptr -> Ty ptr -> b32 -> b32
-type_shown : Arena 'r ptr -> Ty ptr -> String8 'r
 is_looked_at : Checker ptr -> CXCursor -> b32
 goes : Checker ptr -> Ty ptr -> Ty ptr -> CXCursor -> String8 'a -> unit
 written_local : Checker ptr -> String8 'a -> CXType -> Ty ptr option
@@ -26,9 +19,18 @@ init_list : Checker ptr -> CXCursor -> Ty ptr -> unit
 argument_said : Checker ptr -> String8 'a -> u32 -> String8 'r
 infer_call : Checker ptr -> CXCursor -> Ty ptr
 infer_operator : Checker ptr -> CXCursor -> Ty ptr
-either : Checker ptr -> Ty ptr -> Ty ptr -> Ty ptr
 walk_child : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
 infer_unary : Checker ptr -> CXCursor -> CXCursor -> Ty ptr
 check_function_body : Checker ptr -> CXCursor -> unit
 look_top : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
 Brand_Check : Lint ptr -> unit
+type_of_name : Checker ptr -> String8 'a -> Bindings ptr -> Ty ptr
+is_c_number : Checker ptr -> String8 'a -> b32
+bound_before : Checker ptr -> Bound ptr -> Brand ptr -> String8 'a -> Bound ptr
+brand_from_arg : Checker ptr -> SigType 'r ptr -> Bindings ptr -> Brand ptr
+local_type : Checker ptr -> CXType -> Ty ptr
+keep_bounds : Checker ptr -> Bindings ptr -> Ty ptr -> CXCursor -> String8 'a -> unit
+as_number : Checker ptr -> Ty ptr -> Ty ptr
+compare : Checker ptr -> Ty ptr -> Ty ptr -> CXCursor -> unit
+arithmetic : Checker ptr -> NumberOpKind -> Ty ptr -> Ty ptr -> CXCursor -> Ty ptr
+either : Checker ptr -> CXCursor -> Ty ptr -> Ty ptr -> Ty ptr

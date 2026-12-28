@@ -5,14 +5,15 @@
  *
  *   NAME : TYPE [where ...]            a function's signature
  *   unsafe NAME : TYPE [where ...]     the same, but safe code can't call it
- *   kind NAME = NAME (| NAME)*         a closed set of brands
+ *   kind NAME = NAME (| NAME)*         a closed set of brands; a kind among them is a group
  *   type NAME ('a : KIND)*             what a C type takes
+ *   newtype NAME ('a : KIND)* = NAME   a number with a meaning, a NAME in C
  *   OWNER.NAME : TYPE                  a struct's field, or a function's local variable
  *
  *   TYPE    type (-> type)*            the last is the result; `...` may be the last parameter
  *   type    head suffix*
  *   head    NAME | struct NAME | enum NAME | 'a | unit | ( TYPE )
- *   suffix  ptr | const | option | 'a | NAME       (the last two: arguments, as in Hash commit)
+ *   suffix  ptr | const | option | 'a | ('a : KIND) | NAME     (the last three: arguments, as in Hash commit)
  */
 
 #include <cbelt.h>
@@ -31,6 +32,7 @@ typedef struct SigType SigType;
 struct SigType {
     SigTypeKind kind;
     String8 name;
+    String8 bound; /* SigType_Arg: ('k : object), a brand under object */
     SigType *inner;
     SigType *params; /* linked by next */
     SigType *next;
@@ -56,7 +58,7 @@ typedef struct {
     SigKind kind;
     String8 owner; /* Sig_Field */
     String8 name;
-    SigType *type;    /* Sig_Val, Sig_Field */
+    SigType *type;    /* Sig_Val, Sig_Field; Sig_Type of a newtype: what it is in C */
     SigParam *params; /* Sig_Type, Sig_Kind */
     b32 unsafe;
     String8 where; /* as written, not looked at yet */

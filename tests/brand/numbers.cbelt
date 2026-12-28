@@ -1,0 +1,20 @@
+kind thing = node | string
+newtype Ix ('t : thing) = u32
+newtype Ms = u64
+newtype Ns = u64
+
+Node.parent : Ix node
+Node.next : Ix node
+Edge.src : Ix node
+Edge.src_id : Ix string
+Edge.at_ms : Ms
+
+find_node : String8 'a -> Ix node
+find_id : String8 'a -> Ix string
+node_of : Ix string -> Ix node
+is_open : Ix node -> b32
+first_of : Ix 't -> Ix 't
+split : Ix node -> Ix node ptr -> Ix node ptr -> unit
+now_ms : unit -> Ms
+sleep_ns : Ns -> unit
+plain : u32 -> u32

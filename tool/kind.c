@@ -36,6 +36,49 @@ b32 Kind_IsRegion(SigParam *p) {
     return Str8Match(p->of, Str8Lit("region"));
 }
 
+b32 Kind_IsNumber(SigNode *type) {
+    return type && type->sig.kind == Sig_Type && type->sig.type;
+}
+
+#define KIND_MAX_DEPTH 16 /* kinds in kinds; a ring of them ends here, and is told by check_kind */
+
+internal b32 holds(Lint *l, String8 kind, String8 brand, u32 depth) {
+    SigNode *k = depth < KIND_MAX_DEPTH ? find_named(l, Sig_Kind, Str8Lit(""), kind) : 0;
+    for (SigParam *p = k ? k->sig.params : 0; p; p = p->next)
+        if (Str8Match(p->name, brand) || holds(l, p->name, brand, depth + 1))
+            return b_true;
+    return b_false;
+}
+
+b32 Kind_Holds(Lint *l, String8 kind, String8 brand) {
+    return holds(l, kind, brand, 0);
+}
+
+internal u32 brand_count(Lint *l, String8 kind, u32 depth) {
+    SigNode *k = depth < KIND_MAX_DEPTH ? find_named(l, Sig_Kind, Str8Lit(""), kind) : 0;
+    u32 count = 0;
+    for (SigParam *p = k ? k->sig.params : 0; p; p = p->next)
+        count += brand_count(l, p->name, depth + 1);
+    return k ? count : 1;
+}
+
+String8 Kind_GroupOf(Lint *l, String8 a, String8 b) {
+    String8 best = { 0 };
+    u32 best_count = 0;
+    for (SigNode *n = l->sigs; n; n = n->next) {
+        if (n->sig.kind != Sig_Kind || n->sig.error.size)
+            continue;
+        b32 has_a = Str8Match(n->sig.name, a) || Kind_Holds(l, n->sig.name, a);
+        b32 has_b = Str8Match(n->sig.name, b) || Kind_Holds(l, n->sig.name, b);
+        u32 count = brand_count(l, n->sig.name, 0);
+        if (has_a && has_b && (!best.size || count < best_count)) {
+            best = n->sig.name;
+            best_count = count;
+        }
+    }
+    return best;
+}
+
 internal String8 without_struct(String8 name) {
     return Str8HasPrefix(name, Str8Lit("struct ")) ? Str8Skip(name, 7) : name;
 }
@@ -95,23 +138,17 @@ internal void use_var(Lint *l, SigNode *n, VarKind **vars, String8 name, String8
     *vars = v;
 }
 
-internal b32 has_brand(SigNode *kind, String8 brand) {
-    for (SigParam *p = kind->sig.params; p; p = p->next)
-        if (Str8Match(p->name, brand))
-            return b_true;
-    return b_false;
+internal b32 is_brand_of(Lint *l, String8 brand, String8 kind) {
+    return Str8Match(brand, Str8Lit("any")) || Str8Match(brand, kind) || Kind_Holds(l, kind, brand);
 }
 
-internal void check_arg(Lint *l, SigNode *n, VarKind **vars, SigParam *param, String8 arg) {
-    if (Str8HasPrefix(arg, Str8Lit("'"))) {
-        use_var(l, n, vars, arg, param->of);
-        return;
-    }
-    if (Str8Match(arg, Str8Lit("any")))
-        return;
-    SigNode *kind = find_named(l, Sig_Kind, Str8Lit(""), param->of);
-    if (!kind || !has_brand(kind, arg))
-        complain(l, n, Str8F(l->arena, "'%.*s' is no %.*s", Str8Expand(arg), Str8Expand(param->of)));
+internal void check_arg(Lint *l, SigNode *n, VarKind **vars, SigParam *param, SigType *arg) {
+    b32 is_var = Str8HasPrefix(arg->name, Str8Lit("'"));
+    if (is_var)
+        use_var(l, n, vars, arg->name, param->of);
+    String8 brand = is_var ? arg->bound : arg->name;
+    if (brand.size && !is_brand_of(l, brand, param->of))
+        complain(l, n, Str8F(l->arena, "'%.*s' is no %.*s", Str8Expand(brand), Str8Expand(param->of)));
 }
 
 internal void check_type(Lint *l, SigNode *n, VarKind **vars, SigType *t) {
@@ -157,7 +194,7 @@ internal void check_type(Lint *l, SigNode *n, VarKind **vars, SigType *t) {
         SigParam *param = params;
         for (u32 i = 0; i < at; i++)
             param = param->next;
-        check_arg(l, n, vars, param, arg->name);
+        check_arg(l, n, vars, param, arg);
     }
 }
 
@@ -174,11 +211,22 @@ internal void check_type_decl(Lint *l, SigNode *n) {
     for (SigParam *p = n->sig.params; p; p = p->next)
         if (!Kind_IsRegion(p) && !find_named(l, Sig_Kind, Str8Lit(""), p->of))
             complain(l, n, Str8F(l->arena, "there is no kind '%.*s'", Str8Expand(p->of)));
-    if (find_c_type(l, n->sig.name))
+    String8 in_c = Kind_IsNumber(n) ? n->sig.type->name : n->sig.name;
+    if (find_c_type(l, in_c))
         n->bound = b_true;
     else if (!n->absent)
-        complain(l, n, Str8F(l->arena, "there is no C type '%.*s'", Str8Expand(n->sig.name)));
+        complain(l, n, Str8F(l->arena, "there is no C type '%.*s'", Str8Expand(in_c)));
     SigNode *other = Kind_FindType(l, n->sig.name);
+    if (other && other != n && !Str8Match(other->text, n->text))
+        complain(l, n,
+                 Str8F(l->arena, "'%.*s' is declared otherwise at %.*s:%u", Str8Expand(n->sig.name),
+                       Str8Expand(other->file), other->line));
+}
+
+internal void check_kind(Lint *l, SigNode *n) {
+    if (Kind_Holds(l, n->sig.name, n->sig.name))
+        complain(l, n, Str8F(l->arena, "'%.*s' is in itself", Str8Expand(n->sig.name)));
+    SigNode *other = find_named(l, Sig_Kind, Str8Lit(""), n->sig.name);
     if (other && other != n && !Str8Match(other->text, n->text))
         complain(l, n,
                  Str8F(l->arena, "'%.*s' is declared otherwise at %.*s:%u", Str8Expand(n->sig.name),
@@ -299,6 +347,8 @@ void Kind_Check(Lint *l) {
         VarKind *vars = 0;
         if (n->sig.kind == Sig_Type)
             check_type_decl(l, n);
+        else if (n->sig.kind == Sig_Kind)
+            check_kind(l, n);
         else if (n->sig.kind == Sig_Val || n->sig.kind == Sig_Field)
             check_type(l, n, &vars, n->sig.type);
         if (n->sig.kind == Sig_Field)

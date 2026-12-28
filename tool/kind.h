@@ -15,6 +15,12 @@ void Kind_CheckUnused(Lint *l);
 SigNode *Kind_FindType(Lint *l, String8 name);
 SigNode *Kind_FindField(Lint *l, String8 owner, String8 name);
 b32 Kind_IsRegion(SigParam *p);
+/* a number with a meaning: `newtype` */
+b32 Kind_IsNumber(SigNode *type);
+/* is brand one of the kind's, itself or in a group of it? */
+b32 Kind_Holds(Lint *l, String8 kind, String8 brand);
+/* the smallest group both are in; empty if there is none */
+String8 Kind_GroupOf(Lint *l, String8 a, String8 b);
 /* the name a type has in annotations: Commit, for Commit, struct Commit and a
  * typedef of them that has no `type` of its own */
 String8 Kind_NameOf(Lint *l, CXType c);

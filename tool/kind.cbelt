@@ -9,8 +9,7 @@ complain : Lint ptr -> SigNode ptr -> String8 'a -> unit
 params_said : Arena 'r ptr -> SigParam 'r ptr -> String8 'r
 count_params : SigParam 'r ptr -> u32
 use_var : Lint ptr -> SigNode ptr -> VarKind ptr ptr -> String8 'a -> String8 'b -> unit
-has_brand : SigNode ptr -> String8 'a -> b32
-check_arg : Lint ptr -> SigNode ptr -> VarKind ptr ptr -> SigParam 'r ptr -> String8 'a -> unit
+check_arg : Lint ptr -> SigNode ptr -> VarKind ptr ptr -> SigParam 'r ptr -> SigType 'r ptr -> unit
 check_type : Lint ptr -> SigNode ptr -> VarKind ptr ptr -> SigType 'r ptr -> unit
 find_c_type : Lint ptr -> String8 'a -> NamedType ptr option
 check_type_decl : Lint ptr -> SigNode ptr -> unit
@@ -21,3 +20,10 @@ look_field : CXCursor -> CXClientData -> enum CXVisitorResult
 check_struct : Lint ptr -> NamedType ptr -> unit
 Kind_Check : Lint ptr -> unit
 Kind_CheckUnused : Lint ptr -> unit
+Kind_IsNumber : SigNode ptr option -> b32
+holds : Lint ptr -> String8 'a -> String8 'b -> u32 -> b32
+Kind_Holds : Lint ptr -> String8 'a -> String8 'b -> b32
+brand_count : Lint ptr -> String8 'a -> u32 -> u32
+Kind_GroupOf : Lint ptr -> String8 'a -> String8 'b -> String8 'r
+is_brand_of : Lint ptr -> String8 'a -> String8 'b -> b32
+check_kind : Lint ptr -> SigNode ptr -> unit

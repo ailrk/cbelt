@@ -59,26 +59,53 @@ type, or lint says so. **Brands are checked; regions are only counted, and
 ## Kinds, types and fields
 
     kind object = commit | tree | manifest | chunk | node
-    type Hash ('k : object)
+    kind hash = object | content
+    kind thing = node | string
+
+    type Hash ('k : hash)
     type String8 ('r : region)
+    newtype Ix ('t : thing) = u32
+
     Commit.tree : Hash tree
     Commit.message : String8 'r
+    Edge.src : Ix node
 
-- `kind` names a closed set of brands. `region` is a kind of its own, built in.
+- `kind` names a closed set of brands. A kind in another is a group: `Hash object`
+  is an object, and nothing more is said of which. `region` is a kind of its own,
+  built in.
 - `type` says what a C type takes. A signature that uses the type gives it just
   as many arguments, each of its kind.
+- `newtype` gives a number a meaning. In the C it stays a `u32`.
 - `STRUCT.FIELD : TYPE` is a field's type; the `'r` in it is the struct's. Every
   field with a brand in it has one. What `CBELT_SLICE` and `CBELT_ARRAY` make
   needs only its `type`, with the parameters of what it holds.
-- `FUNCTION.LOCAL : TYPE` is a local variable's. It is worked out from what is
-  first put in the variable, so only one that mixes brands needs it.
-- `any` is a brand of every kind: a `Hash commit` may be used as a `Hash any`,
-  and not the other way round. Behind a pointer only if it is to `const`:
-  something else might be written there.
+- `FUNCTION.LOCAL : TYPE` is a local variable's. It is hardly needed: see below.
 
-In a function, its own `'k` is some brand, and nothing is known of which.
+**What goes where.** A `Hash commit` may be used as a `Hash object`, and as a
+`Hash any`, which is every brand of any kind; not the other way round. Behind a
+pointer only if it is to `const`: something else might be written there.
 
-Words with a meaning: `kind`, `type`, `unsafe`, `where`, `ptr`, `const`,
+- `'k` in a signature is one brand all through it: `same : Hash 'k -> Hash 'k -> b32`
+  takes two commits, not a commit and a tree. `Hash ('k : object)` keeps it to a
+  group. In the function itself, its own `'k` is some brand under that group.
+- A local has one brand in all of its function: the smallest that holds all that
+  is put in it, wherever that is. One that gets a commit and a tree is an object.
+- In unsafe code nothing is asked, and nothing learned.
+
+**Numbers** (`n`, `m`: `Ix node`):
+
+| | |
+|---|---|
+| `n` where a `u32` is wanted | fine: it forgets what it means |
+| a `u32` where an `Ix node` is wanted | wrong |
+| a constant, or a local only made of constants (`i = 0; i++`) | may be any number |
+| `n + 1`, `n - 1`, `n + x` | an `Ix node` |
+| `n - m` | a plain number |
+| `n + m`, `n - id` | wrong |
+| `n * 2` and the rest | a plain number |
+| `n == m`, `n < x` | fine; `n == id` is wrong |
+
+Words with a meaning: `kind`, `type`, `newtype`, `unsafe`, `where`, `ptr`, `const`,
 `option`, `unit`, `struct`, `enum`, `region`, `any`.
 
 ## What safe code does not do

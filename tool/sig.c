@@ -105,6 +105,25 @@ internal SigType *make(Parser *p, SigTypeKind kind, String8 name, SigType *inner
 
 internal SigType *parse_arrows(Parser *p);
 
+/* a token of the kind, or an error; its text, and on to the next */
+internal String8 take(Parser *p, TokKind kind, String8 wanted) {
+    if (p->kind != kind)
+        fail(p, wanted);
+    String8 text = p->tok;
+    advance(p);
+    return text;
+}
+
+/* Hash ('k : object) */
+internal SigType *parse_bounded(Parser *p, SigType *of) {
+    advance(p);
+    SigType *t = make(p, SigType_Arg, take(p, Tok_Var, Str8Lit("a parameter, as 'k")), of);
+    take(p, Tok_Colon, Str8Lit("':' and its kind"));
+    t->bound = take(p, Tok_Ident, Str8Lit("a kind"));
+    take(p, Tok_Close, Str8Lit("')'"));
+    return t;
+}
+
 internal SigType *parse_type(Parser *p) {
     SigType *t = make(p, SigType_Name, p->tok, 0);
     if (p->kind == Tok_Open) {
@@ -126,7 +145,11 @@ internal SigType *parse_type(Parser *p) {
     if (p->error.size)
         return t;
     advance(p);
-    while ((p->kind == Tok_Ident || p->kind == Tok_Var) && !tok_is(p, Str8Lit("where"))) {
+    while ((p->kind == Tok_Ident || p->kind == Tok_Var || p->kind == Tok_Open) && !tok_is(p, Str8Lit("where"))) {
+        if (p->kind == Tok_Open) {
+            t = parse_bounded(p, t);
+            continue;
+        }
         SigTypeKind kind = tok_is(p, Str8Lit("ptr"))      ? SigType_Ptr
                            : tok_is(p, Str8Lit("const"))  ? SigType_Const
                            : tok_is(p, Str8Lit("option")) ? SigType_Option
@@ -177,15 +200,6 @@ internal SigType *parse_arrows(Parser *p) {
     return fn;
 }
 
-/* a token of the kind, or an error; its text, and on to the next */
-internal String8 take(Parser *p, TokKind kind, String8 wanted) {
-    if (p->kind != kind)
-        fail(p, wanted);
-    String8 text = p->tok;
-    advance(p);
-    return text;
-}
-
 internal SigParam *add_param(Parser *p, SigParam *last, String8 name, String8 of) {
     SigParam *param = PushStruct(p->arena, SigParam);
     param->name = name;
@@ -209,8 +223,6 @@ internal SigParam *parse_params(Parser *p) {
         if (!first)
             first = last;
     }
-    if (p->kind != Tok_End)
-        fail(p, Str8Lit("('k : KIND) or the end"));
     return first;
 }
 
@@ -226,6 +238,16 @@ internal SigParam *parse_brands(Parser *p) {
     if (p->kind != Tok_End)
         fail(p, Str8Lit("'|' or the end"));
     return first;
+}
+
+internal void parse_type_decl(Parser *p, Sig *sig, b32 is_newtype) {
+    sig->params = parse_params(p);
+    if (is_newtype) {
+        take(p, Tok_Equals, Str8Lit("'=' and the C type"));
+        sig->type = make(p, SigType_Name, take(p, Tok_Ident, Str8Lit("the C type")), 0);
+    }
+    if (p->kind != Tok_End)
+        fail(p, Str8Lit("('k : KIND) or the end"));
 }
 
 /* : TYPE where ... */
@@ -247,7 +269,7 @@ Sig Sig_Parse(Arena *arena, String8 text) {
     Parser parser = { .arena = arena, .rest = text };
     Parser *p = &parser;
     advance(p);
-    /* a function may be called type, kind or unsafe: then a ':' follows */
+    /* a function may be called type, newtype, kind or unsafe: then a ':' follows */
     String8 after = Str8Trim(p->rest);
     b32 is_name = Str8HasPrefix(after, Str8Lit(":")) || Str8HasPrefix(after, Str8Lit("."));
     if (!is_name && tok_is(p, Str8Lit("type")))
@@ -256,6 +278,9 @@ Sig Sig_Parse(Arena *arena, String8 text) {
         sig.kind = Sig_Kind;
     else if (!is_name && tok_is(p, Str8Lit("unsafe")))
         sig.unsafe = b_true;
+    b32 is_newtype = !is_name && tok_is(p, Str8Lit("newtype"));
+    if (is_newtype)
+        sig.kind = Sig_Type;
     if (sig.kind != Sig_Val || sig.unsafe)
         advance(p);
     sig.name = take(p, Tok_Ident, Str8Lit("a name"));
@@ -266,7 +291,7 @@ Sig Sig_Parse(Arena *arena, String8 text) {
         sig.name = take(p, Tok_Ident, Str8Lit("a field's name"));
     }
     if (sig.kind == Sig_Type)
-        sig.params = parse_params(p);
+        parse_type_decl(p, &sig, is_newtype);
     else if (sig.kind == Sig_Kind)
         sig.params = parse_brands(p);
     else

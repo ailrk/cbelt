@@ -38,8 +38,9 @@ Hash flows(Hash c, Hash t, Hash some, b32 yes) {
     read_commit(some);                    // expect: brand
     Hash *p = &t;
     read_commit(*p);                      // expect: brand
-    Hash const both[2] = { c, t };        // expect: brand
-    Unused(both);
+    Hash const both[2] = { c, t };
+    kind_of(both[0]);
+    read_commit(both[0]);                 // expect: brand
     kind_of(yes ? c : t);
     read_commit(yes ? c : t);             // expect: brand
     read_commit(yes ? c : x);
@@ -58,17 +59,18 @@ Hash flows(Hash c, Hash t, Hash some, b32 yes) {
 }
 
 //@ arrays : Arena 'r ptr -> Hash commit -> Hash tree -> unit
-//@ arrays.mixed : HashArray any
+//@ arrays.only_commits : HashArray commit
 void arrays(Arena *arena, Hash c, Hash t) {
     HashArray a = { 0 };
     HashArrayPush(arena, &a, c);
-    HashArrayPush(arena, &a, t);          // expect: brand
+    HashArrayPush(arena, &a, t);
     HashSlice s = HashSliceSub(HashArrayView(a), 0, 1);
+    kind_of(s.v[0]);
     read_tree(s.v[0]);                    // expect: brand
-    HashArray mixed = { 0 };
-    HashArrayPush(arena, &mixed, c);
-    HashArrayPush(arena, &mixed, t);
-    read_tree(mixed.v[0]);                // expect: brand
+    HashArray only_commits = { 0 };
+    HashArrayPush(arena, &only_commits, c);
+    HashArrayPush(arena, &only_commits, t); // expect: brand
+    read_commit(only_commits.v[0]);
 }
 
 //@ generic : Hash 'k -> Link 'k ptr -> Hash 'j -> Hash 'k
@@ -78,6 +80,67 @@ Hash generic(Hash a, Link *l, Hash other) {
             return n->id;
     read_commit(a);                       // expect: brand
     return other;                         // expect: brand
+}
+
+//@ is_object : Hash object -> b32
+b32 is_object(Hash h);
+//@ stored : Hash ('k : object) -> Hash 'k
+Hash stored(Hash h);
+//@ make_content : unit -> Hash content
+Hash make_content(void);
+
+//@ groups : Arena 'r ptr -> Hash commit -> Hash tree -> Hash content -> Hash object -> unit
+void groups(Arena *arena, Hash c, Hash t, Hash text, Hash some) {
+    is_object(c);
+    is_object(some);
+    is_object(text);                      // expect: brand
+    kind_of(text);
+    read_commit(some);                    // expect: brand
+    read_commit(stored(c));
+    read_commit(stored(t));               // expect: brand
+    stored(text);                         // expect: brand
+    HashArray objects = { 0 };
+    HashArrayPush(arena, &objects, c);
+    HashArrayPush(arena, &objects, t);
+    is_object(objects.v[0]);
+    HashArray all = { 0 };
+    HashArrayPush(arena, &all, c);
+    HashArrayPush(arena, &all, text);
+    is_object(all.v[0]);                  // expect: brand
+}
+
+//@ bounded : Hash ('k : object) -> Hash 'j -> Hash 'k
+Hash bounded(Hash h, Hash other) {
+    is_object(h);
+    is_object(other);                     // expect: brand
+    read_commit(h);                       // expect: brand
+    return stored(h);
+}
+
+/* the order of the lines is no matter */
+//@ order_a : Hash commit -> Hash tree -> b32 -> unit
+void order_a(Hash c, Hash t, b32 yes) {
+    Hash x = c;
+    if (yes)
+        x = t;
+    is_object(x);
+    read_commit(x);                       // expect: brand
+}
+//@ order_b : Hash commit -> Hash tree -> b32 -> unit
+void order_b(Hash c, Hash t, b32 yes) {
+    Hash x = t;
+    if (yes)
+        x = c;
+    is_object(x);
+    read_commit(x);                       // expect: brand
+}
+//@ order_loop : Hash commit -> Hash tree -> u32 -> unit
+void order_loop(Hash c, Hash t, u32 n) {
+    Hash x = c;
+    for (u32 i = 0; i < n; i++) {
+        read_commit(x);                   // expect: brand
+        x = t;
+    }
 }
 
 typedef struct { Hash left_out; Hash id; u32 n; } Loose; // expect: kind
@@ -105,8 +168,10 @@ void region_brand(String8 s);
 //@ two_kinds : Hash 'a -> String8 'a -> unit
 void two_kinds(Hash h, String8 s);
 // next line, expect: kind
-//@ type Nothing ('k : object)
+//@ type Nothing ('k : hash)
 // next line, expect: kind
 //@ type Loose ('k : objects)
 // next line, expect: signature
 //@ kind empty =
+// next line, expect: kind
+//@ kind ring = ring | other

@@ -1,0 +1,423 @@
+/* solve.h: first all numbers, since they say what brands meet; then brands. */
+#include "solve.h"
+#include "kind.h"
+#include <cbelt.h>
+#include <cbelt_short.h>
+
+#define CBELT_UNSAFE "libclang's interface: raw pointers, callbacks with void *"
+
+struct BrandRule {
+    BrandRule *next;
+    Brand *from, *to;
+    Relation relation;
+    Flow *flow;
+};
+
+struct NumberRule {
+    NumberRule *next;
+    Number *from, *to;
+    Relation relation;
+    Flow *flow;
+    b32 linked; /* its brands are said */
+};
+
+struct NumberOp {
+    NumberOp *next;
+    NumberOpKind op;
+    Number *a, *b, *result;
+    Flow *flow;
+};
+
+/* ---- making ---- */
+
+Brand *Solve_NewBrand(Solver *s, BrandKind kind, String8 name) {
+    Brand *b = PushStruct(s->l->arena, Brand);
+    b->kind = kind;
+    b->name = name;
+    return b;
+}
+
+Ty *Solve_NewNamed(Solver *s, String8 name) {
+    Ty *t = PushStruct(s->l->arena, Ty);
+    t->kind = Ty_Named;
+    t->name = name;
+    SigNode *type = Kind_FindType(s->l, name);
+    BrandList **last = &t->brands;
+    for (SigParam *p = type ? type->sig.params : 0; p; p = p->next) {
+        BrandList *b = PushStruct(s->l->arena, BrandList);
+        if (!Kind_IsRegion(p))
+            b->brand = Solve_NewBrand(s, Brand_Open, p->name);
+        *last = b;
+        last = &b->next;
+    }
+    return t;
+}
+
+Ty *Solve_NewNumber(Solver *s, NumberState state, Ty *is) {
+    Ty *t = PushStruct(s->l->arena, Ty);
+    t->kind = Ty_Number;
+    t->number = PushStruct(s->l->arena, Number);
+    t->number->state = state;
+    t->number->is = is;
+    return t;
+}
+
+Ty *Solve_OpenNumber(Solver *s) {
+    Ty *t = Solve_NewNumber(s, Number_Unknown, 0);
+    t->number->open = b_true;
+    return t;
+}
+
+Ty *Solve_Known(Ty *t) {
+    while (t->kind == Ty_Open && t->inner)
+        t = t->inner;
+    return t;
+}
+
+/* ---- what is said ---- */
+
+internal Flow *new_flow(Solver *s, Ty *from, Ty *to, CXCursor at, String8 what) {
+    Flow *f = PushStruct(s->l->arena, Flow);
+    f->from = from;
+    f->to = to;
+    f->at = at;
+    f->what = what;
+    SLLQueuePush(s->flows, s->last_flow, f);
+    return f;
+}
+
+internal void add_brands(Solver *s, Ty *from, Ty *to, Relation relation, Flow *flow) {
+    BrandList *b = to->brands;
+    for (BrandList *a = from->brands; a && b; a = a->next, b = b->next) {
+        if (!a->brand || !b->brand)
+            continue;
+        BrandRule *r = PushStruct(s->l->arena, BrandRule);
+        r->from = a->brand;
+        r->to = b->brand;
+        r->relation = relation;
+        r->flow = flow;
+        SLLQueuePush(s->brand_rules, s->last_brand_rule, r);
+    }
+}
+
+internal void add_types(Solver *s, Ty *from, Ty *to, Relation relation, Flow *flow) {
+    from = Solve_Known(from);
+    to = Solve_Known(to);
+    if (from == to || from->kind == Ty_Plain || to->kind == Ty_Plain)
+        return;
+    if (to->kind == Ty_Open) {
+        to->inner = from;
+        return;
+    }
+    if (from->kind == Ty_Open) {
+        from->inner = to;
+        return;
+    }
+    if (from->kind != to->kind)
+        return; /* C has said it already */
+    if (from->kind == Ty_Ptr) {
+        /* what can be written to from the other side must be the very same */
+        add_types(s, from->inner, to->inner, to->read_only ? Relation_Goes : Relation_Same, flow);
+    } else if (from->kind == Ty_Number) {
+        NumberRule *r = PushStruct(s->l->arena, NumberRule);
+        r->from = from->number;
+        r->to = to->number;
+        r->relation = relation;
+        r->flow = flow;
+        SLLQueuePush(s->number_rules, s->last_number_rule, r);
+    } else if (relation != Relation_Compared && Str8Match(from->name, to->name)) {
+        add_brands(s, from, to, relation, flow);
+    }
+}
+
+void Solve_Say(Solver *s, Ty *from, Ty *to, Relation relation, CXCursor at, String8 what) {
+    add_types(s, from, to, relation, new_flow(s, from, to, at, what));
+}
+
+Ty *Solve_Operator(Solver *s, NumberOpKind op, Ty *a, Ty *b, CXCursor at) {
+    Ty *result = Solve_OpenNumber(s);
+    NumberOp *o = PushStruct(s->l->arena, NumberOp);
+    o->op = op;
+    o->a = a->number;
+    o->b = b->number;
+    o->result = result->number;
+    o->flow = new_flow(s, a, b, at, Str8Lit(""));
+    o->next = s->number_ops;
+    s->number_ops = o;
+    return result;
+}
+
+/* ---- numbers ---- */
+
+internal Number *number_of(Number *n) {
+    while (n->same)
+        n = n->same;
+    return n;
+}
+
+internal b32 same_newtype(Number *a, Number *b) {
+    return a->state == Number_New && b->state == Number_New && Str8Match(a->is->name, b->is->name);
+}
+
+/* true if n is now less known than it was */
+internal b32 raise_number(Solver *s, Number *n, Number *by) {
+    if (!n->open || by->state == Number_Unknown || n->state == Number_Plain || same_newtype(n, by))
+        return b_false;
+    if (n->state == Number_Unknown && by->state == Number_New) {
+        n->is = Solve_NewNamed(s, by->is->name); /* its brands follow from all that goes in */
+        n->state = Number_New;
+        return b_true;
+    }
+    n->state = Number_Plain;
+    return b_true;
+}
+
+internal b32 step_op(Solver *s, NumberOp *o, b32 last) {
+    Number *a = number_of(o->a);
+    Number *b = number_of(o->b);
+    Number *result = number_of(o->result);
+    b32 is_new = a->state == Number_New || b->state == Number_New;
+    b32 unknown = a->state == Number_Unknown || b->state == Number_Unknown;
+    if (a->state == Number_Unknown && b->state == Number_Unknown)
+        return b_false;
+    /* i + 1, where i may yet turn out to have a meaning: wait */
+    if (unknown && !is_new && !last)
+        return b_false;
+    b32 keeps = (o->op == NumberOp_Add && a->state != b->state) ||
+                (o->op == NumberOp_Sub && a->state == Number_New && b->state != Number_New);
+    Number plain = { .state = Number_Plain };
+    Number *by = keeps && is_new ? (a->state == Number_New ? a : b) : &plain;
+    b32 changed = raise_number(s, result, by);
+    if (changed && result->state == Number_New)
+        add_brands(s, by->is, result->is, Relation_Same, o->flow);
+    return changed;
+}
+
+internal b32 step_numbers(Solver *s, b32 last) {
+    b32 changed = b_false;
+    for (NumberRule *r = s->number_rules; r; r = r->next) {
+        Number *from = number_of(r->from);
+        Number *to = number_of(r->to);
+        if (r->relation == Relation_Goes)
+            changed |= raise_number(s, to, from);
+    }
+    for (NumberOp *o = s->number_ops; o; o = o->next)
+        changed |= step_op(s, o, last);
+    return changed;
+}
+
+/* nothing goes in but constants: it is what it is used as */
+internal b32 numbers_from_use(Solver *s) {
+    for (NumberRule *r = s->number_rules; r; r = r->next) {
+        Number *from = number_of(r->from);
+        Number *to = number_of(r->to);
+        if (r->relation == Relation_Same)
+            continue;
+        if (from->state == Number_Unknown && to->state == Number_New && raise_number(s, from, to))
+            return b_true;
+        b32 both_ways = r->relation == Relation_Compared;
+        if (both_ways && to->state == Number_Unknown && from->state == Number_New && raise_number(s, to, from))
+            return b_true;
+    }
+    return b_false;
+}
+
+internal void join_numbers(Solver *s) {
+    for (NumberRule *r = s->number_rules; r; r = r->next) {
+        Number *from = number_of(r->from);
+        Number *to = number_of(r->to);
+        if (r->relation != Relation_Same || from == to)
+            continue;
+        if (from->open)
+            from->same = to;
+        else if (to->open)
+            to->same = from;
+        else if (from->state != to->state || (from->state == Number_New && !same_newtype(from, to)))
+            r->flow->failed = b_true;
+        else if (from->state == Number_New)
+            add_brands(s, from->is, to->is, Relation_Same, r->flow);
+    }
+}
+
+internal void check_numbers(Solver *s) {
+    for (NumberRule *r = s->number_rules; r; r = r->next) {
+        Number *from = number_of(r->from);
+        Number *to = number_of(r->to);
+        if (r->relation == Relation_Same || from == to)
+            continue;
+        if (same_newtype(from, to))
+            add_brands(s, from->is, to->is, r->relation, r->flow);
+        else if (r->relation == Relation_Goes)
+            r->flow->failed |= to->state == Number_New && from->state != Number_Unknown;
+        else
+            r->flow->failed |= to->state == Number_New && from->state == Number_New;
+    }
+    for (NumberOp *o = s->number_ops; o; o = o->next) {
+        Number *a = number_of(o->a);
+        Number *b = number_of(o->b);
+        if (a->state != Number_New || b->state != Number_New || o->op == NumberOp_Other)
+            continue;
+        if (o->op == NumberOp_Sub && same_newtype(a, b)) {
+            add_brands(s, a->is, b->is, Relation_Compared, o->flow);
+            o->flow->wrong = Str8Lit("subtracts");
+            continue;
+        }
+        o->flow->failed = b_true;
+        o->flow->wrong = o->op == NumberOp_Add ? Str8Lit("adds") : Str8Lit("subtracts");
+    }
+}
+
+/* ---- brands ---- */
+
+internal Brand *brand_of(Brand *b) {
+    while (b->same)
+        b = b->same;
+    return b;
+}
+
+/* a named or fixed one; 0: not known */
+internal Brand *known_brand(Brand *b) {
+    b = brand_of(b);
+    return b->kind == Brand_Open ? b->low : b;
+}
+
+internal b32 is_any(Brand *b) {
+    return b->kind == Brand_Named && Str8Match(b->name, Str8Lit("any"));
+}
+
+internal b32 same_brand(Brand *a, Brand *b) {
+    return a->kind == b->kind && Str8Match(a->name, b->name);
+}
+
+/* may a be used as b? */
+internal b32 is_under(Solver *s, Brand *a, Brand *b) {
+    if (same_brand(a, b) || is_any(b))
+        return b_true;
+    if (b->kind != Brand_Named || is_any(a))
+        return b_false;
+    String8 name = a->kind == Brand_Fixed ? a->bound : a->name;
+    if (a->kind == Brand_Fixed && Str8Match(name, b->name))
+        return b_true;
+    return name.size && Kind_Holds(s->l, b->name, name);
+}
+
+/* the smallest that both can be used as */
+internal Brand *join_of(Solver *s, Brand *a, Brand *b) {
+    if (is_under(s, a, b))
+        return b;
+    if (is_under(s, b, a))
+        return a;
+    String8 name_a = a->kind == Brand_Fixed ? a->bound : a->name;
+    String8 name_b = b->kind == Brand_Fixed ? b->bound : b->name;
+    String8 group = name_a.size && name_b.size ? Kind_GroupOf(s->l, name_a, name_b) : (String8){ 0 };
+    return Solve_NewBrand(s, Brand_Named, group.size ? group : Str8Lit("any"));
+}
+
+internal b32 raise_brand(Solver *s, Brand *b, Brand *by) {
+    if (b->kind != Brand_Open || !by)
+        return b_false;
+    if (b->strict && b->low && !is_under(s, b->low, by))
+        return b_false;
+    Brand *low = b->low ? join_of(s, b->low, by) : by;
+    if (b->low && same_brand(low, b->low))
+        return b_false;
+    b->low = low;
+    return b_true;
+}
+
+internal void join_brands(BrandRule *rules) {
+    for (BrandRule *r = rules; r; r = r->next) {
+        Brand *from = brand_of(r->from);
+        Brand *to = brand_of(r->to);
+        if (r->relation != Relation_Same || from == to)
+            continue;
+        b32 strict = from->strict && to->strict;
+        if (from->kind == Brand_Open)
+            from->same = to;
+        else if (to->kind == Brand_Open)
+            to->same = from;
+        else
+            r->flow->failed |= !same_brand(from, to);
+        brand_of(from)->strict = strict; /* a local's array is as wide as the local */
+    }
+}
+
+internal b32 brands_from_use(Solver *s) {
+    for (BrandRule *r = s->brand_rules; r; r = r->next) {
+        Brand *from = brand_of(r->from);
+        if (r->relation == Relation_Goes && from->kind == Brand_Open && !from->low &&
+            raise_brand(s, from, known_brand(r->to)))
+            return b_true;
+    }
+    return b_false;
+}
+
+internal void solve_brands(Solver *s) {
+    join_brands(s->brand_rules);
+    b32 changed = b_true;
+    while (changed) {
+        changed = b_false;
+        for (BrandRule *r = s->brand_rules; r; r = r->next)
+            if (r->relation == Relation_Goes)
+                changed |= raise_brand(s, brand_of(r->to), known_brand(r->from));
+        if (!changed)
+            changed = brands_from_use(s);
+    }
+    for (BrandRule *r = s->brand_rules; r; r = r->next) {
+        Brand *from = known_brand(r->from);
+        Brand *to = known_brand(r->to);
+        if (!from || !to || r->relation == Relation_Same)
+            continue;
+        b32 fits = is_under(s, from, to) || (r->relation == Relation_Compared && is_under(s, to, from));
+        r->flow->failed |= !fits;
+    }
+}
+
+/* ---- telling ---- */
+
+internal String8 type_shown(Arena *arena, Ty *t) {
+    t = Solve_Known(t);
+    if (t->kind == Ty_Ptr)
+        return Str8Cat2(arena, type_shown(arena, t->inner), t->read_only ? Str8Lit(" const ptr") : Str8Lit(" ptr"));
+    if (t->kind == Ty_Number) {
+        Number *n = number_of(t->number);
+        return n->state == Number_New ? type_shown(arena, n->is) : Str8Lit("a plain number");
+    }
+    String8 text = t->name;
+    for (BrandList *b = t->brands; b; b = b->next) {
+        if (!b->brand)
+            continue;
+        Brand *is = known_brand(b->brand);
+        text = Str8Cat3(arena, text, Str8Lit(" "), is ? is->name : Str8Lit("_"));
+    }
+    return text;
+}
+
+internal void tell(Solver *s, Flow *f) {
+    Arena *arena = s->l->arena;
+    String8 have = type_shown(arena, f->from);
+    String8 want = type_shown(arena, f->to);
+    String8 text =
+        f->wrong.size ? Str8F(arena, "%.*s %.*s and %.*s", Str8Expand(f->wrong), Str8Expand(have), Str8Expand(want))
+        : f->what.size
+            ? Str8F(arena, "%.*s wants %.*s, and this is %.*s", Str8Expand(f->what), Str8Expand(want), Str8Expand(have))
+            : Str8F(arena, "compares %.*s with %.*s", Str8Expand(have), Str8Expand(want));
+    report(s->l, f->at, "brand", text);
+}
+
+void Solve_All(Solver *s) {
+    join_numbers(s);
+    b32 changed = b_true;
+    while (changed) {
+        changed = step_numbers(s, b_false);
+        if (!changed)
+            changed = numbers_from_use(s);
+        if (!changed)
+            changed = step_numbers(s, b_true);
+    }
+    check_numbers(s);
+    solve_brands(s);
+    for (Flow *f = s->flows; f; f = f->next)
+        if (f->failed)
+            tell(s, f);
+}

@@ -307,6 +307,9 @@ internal b32 same_as_parameter(CXType named, CXType c) {
 internal b32 names_type(Lint *l, String8 name, CXType c) {
     if (Str8Match(name, Str8Lit("unit")))
         return c.kind == CXType_Void;
+    for (SigNode *n = l->sigs; n; n = n->next)
+        if (n->sig.kind == Sig_Type && n->sig.type && Str8Match(n->sig.name, name))
+            name = n->sig.type->name; /* a newtype: in C it is what it is made of */
     ArenaTemp t = ScratchGet(&l->arena, 1);
     b32 same = Str8Match(cx_string(t.arena, clang_getTypeSpelling(clang_getUnqualifiedType(c))), name);
     ScratchRelease(t);

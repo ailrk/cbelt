@@ -20,3 +20,5 @@ add_param : Parser 'r ptr -> SigParam 'r ptr option -> String8 'r -> String8 'r 
 parse_params : Parser 'r ptr -> SigParam 'r ptr option
 parse_brands : Parser 'r ptr -> SigParam 'r ptr
 parse_typing : Parser 'r ptr -> Sig 'r ptr -> unit
+parse_bounded : Parser 'r ptr -> SigType 'r ptr -> SigType 'r ptr
+parse_type_decl : Parser 'r ptr -> Sig 'r ptr -> b32 -> unit

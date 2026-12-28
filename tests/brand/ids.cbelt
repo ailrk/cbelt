@@ -1,8 +1,9 @@
 kind object = commit | tree | chunk
-type Hash ('k : object)
-type HashSlice ('k : object)
-type HashArray ('k : object)
-type Link ('k : object)
+kind hash = object | content
+type Hash ('k : hash)
+type HashSlice ('k : hash)
+type HashArray ('k : hash)
+type Link ('k : hash)
 
 Commit.tree : Hash tree
 Commit.parents : HashSlice commit

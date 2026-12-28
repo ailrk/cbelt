@@ -1,55 +1,16 @@
 /*
- * The types of expressions, as far as brands go (brand.h).
- *
- * A type is a pointer, a named type with its brands, or plain: something
- * without brands, which C itself checks. A brand is named (commit), fixed
- * (the 'k of the function being checked: some brand, we don't know which) or
- * open (not known yet: the first use says).
+ * The types of expressions, as far as brands and newtypes go (brand.h).
+ * What goes where is said to the solver (solve.h), which decides at the end.
  *
  * Regions are not followed yet, only counted (kind.c).
  */
 #include "brand.h"
 #include "kind.h"
+#include "solve.h"
 #include <cbelt.h>
 #include <cbelt_short.h>
 
 #define CBELT_UNSAFE "libclang's interface: raw pointers, callbacks with void *"
-
-typedef enum {
-    Brand_Named,
-    Brand_Fixed,
-    Brand_Open,
-} BrandKind;
-
-typedef struct Brand Brand;
-struct Brand {
-    BrandKind kind;
-    String8 name;
-    Brand *is; /* Brand_Open: what it turned out to be, or 0 */
-};
-
-/* a named type's brands, in the order of its parameters; 0 for a region */
-typedef struct BrandList BrandList;
-struct BrandList {
-    BrandList *next;
-    Brand *brand;
-};
-
-typedef enum {
-    Ty_Plain,
-    Ty_Named,
-    Ty_Ptr,
-    Ty_Open, /* the 'a of `'a ptr` */
-} TyKind;
-
-typedef struct Ty Ty;
-struct Ty {
-    TyKind kind;
-    String8 name; /* Ty_Named */
-    BrandList *brands;
-    Ty *inner;     /* Ty_Ptr; Ty_Open: what it turned out to be, or 0 */
-    b32 read_only; /* Ty_Ptr: to const */
-};
 
 /* what each 'a stands for in one use of a signature */
 typedef struct Binding Binding;
@@ -60,8 +21,17 @@ struct Binding {
     Ty *type;
 };
 
+/* 'k : object, in a call: what 'k turns out to be is an object */
+typedef struct Bound Bound;
+struct Bound {
+    Bound *next;
+    Brand *brand;
+    String8 group;
+};
+
 typedef struct {
     Binding *first;
+    Bound *bounds;
     b32 fixed; /* a new 'a is fixed (in the function itself), not open (in a call of it) */
 } Bindings;
 
@@ -74,6 +44,7 @@ struct Variable {
 
 typedef struct {
     Lint *l;
+    Solver solver; /* of the whole unit: a global's brand is one for all functions */
     Variable *variables;
     String8 function;
     SigNode *sig; /* the function's own */
@@ -87,13 +58,6 @@ internal Ty *infer(Checker *ck, CXCursor c);
 internal void walk(Checker *ck, CXCursor c);
 
 /* ---- making types ---- */
-
-internal Brand *new_brand(Checker *ck, BrandKind kind, String8 name) {
-    Brand *b = PushStruct(ck->l->arena, Brand);
-    b->kind = kind;
-    b->name = name;
-    return b;
-}
 
 internal Ty *new_type(Checker *ck, TyKind kind) {
     Ty *t = PushStruct(ck->l->arena, Ty);
@@ -116,7 +80,8 @@ internal Binding *binding_of(Checker *ck, Bindings *in, String8 name) {
             return b;
     Binding *b = PushStruct(ck->l->arena, Binding);
     b->name = name;
-    b->brand = new_brand(ck, in->fixed ? Brand_Fixed : Brand_Open, name);
+    b->brand = Solve_NewBrand(&ck->solver, in->fixed ? Brand_Fixed : Brand_Open, name);
+    b->brand->strict = !in->fixed;
     b->type = in->fixed ? &g_plain : new_type(ck, Ty_Open);
     b->next = in->first;
     in->first = b;
@@ -126,18 +91,18 @@ internal Binding *binding_of(Checker *ck, Bindings *in, String8 name) {
 /* a named type, its brands by the names of its parameters: what CBELT_SLICE
  * makes of Hash shares its 'k */
 internal Ty *named_type(Checker *ck, String8 name, Bindings *shared) {
-    Ty *t = new_type(ck, Ty_Named);
-    t->name = name;
-    SigNode *type = Kind_FindType(ck->l, name);
-    BrandList **last = &t->brands;
-    for (SigParam *p = type ? type->sig.params : 0; p; p = p->next) {
-        BrandList *b = PushStruct(ck->l->arena, BrandList);
-        if (!Kind_IsRegion(p))
-            b->brand = shared ? binding_of(ck, shared, p->name)->brand : new_brand(ck, Brand_Open, p->name);
-        *last = b;
-        last = &b->next;
-    }
+    Ty *t = Solve_NewNamed(&ck->solver, name);
+    for (BrandList *b = t->brands; shared && b; b = b->next)
+        if (b->brand)
+            b->brand = binding_of(ck, shared, b->brand->name)->brand;
     return t;
+}
+
+/* a named type, or the number a newtype is */
+internal Ty *type_of_name(Checker *ck, String8 name, Bindings *shared) {
+    Ty *t = named_type(ck, name, shared);
+    b32 is_number = Kind_IsNumber(Kind_FindType(ck->l, name));
+    return is_number ? Solve_NewNumber(&ck->solver, Number_New, t) : t;
 }
 
 internal Ty *type_from_c(Checker *ck, CXType c, Bindings *shared) {
@@ -152,8 +117,43 @@ internal Ty *type_from_c(Checker *ck, CXType c, Bindings *shared) {
     }
     String8 name = Kind_NameOf(ck->l, c);
     if (plain.kind == CXType_Record || Kind_FindType(ck->l, name))
-        return named_type(ck, name, shared);
+        return type_of_name(ck, name, shared);
+    if (is_int(plain))
+        return Solve_NewNumber(&ck->solver, Number_Plain, 0);
     return &g_plain;
+}
+
+/* u32 and the like, but for a newtype */
+internal b32 is_c_number(Checker *ck, String8 name) {
+    if (Kind_FindType(ck->l, name))
+        return b_false;
+    for (NamedType *t = ck->l->types; t; t = t->next)
+        if (Str8Match(t->name, name))
+            return is_int(clang_getCanonicalType(t->type));
+    return b_false;
+}
+
+internal Bound *bound_before(Checker *ck, Bound *rest, Brand *brand, String8 group) {
+    Bound *b = PushStruct(ck->l->arena, Bound);
+    b->next = rest;
+    b->brand = brand;
+    b->group = group;
+    return b;
+}
+
+internal Brand *brand_from_arg(Checker *ck, SigType *arg, Bindings *in) {
+    if (!Str8HasPrefix(arg->name, Str8Lit("'")))
+        return Solve_NewBrand(&ck->solver, Brand_Named, arg->name);
+    Brand *brand = binding_of(ck, in, arg->name)->brand;
+    if (!arg->bound.size)
+        return brand;
+    if (brand->kind == Brand_Fixed) {
+        brand->bound = arg->bound;
+        return brand;
+    }
+    /* in a call: a brand of its own, that must be under the bound */
+    in->bounds = bound_before(ck, in->bounds, brand, arg->bound);
+    return brand;
 }
 
 internal Ty *type_from_sig(Checker *ck, SigType *t, Bindings *in) {
@@ -178,99 +178,23 @@ internal Ty *type_from_sig(Checker *ck, SigType *t, Bindings *in) {
     String8 name = head->name;
     if (Str8HasPrefix(name, Str8Lit("struct ")))
         name = Str8Skip(name, 7);
-    Ty *type = named_type(ck, name, 0);
+    Ty *whole = type_of_name(ck, name, 0);
+    Ty *type = whole->kind == Ty_Number ? whole->number->is : whole;
+    if (is_c_number(ck, name))
+        return Solve_NewNumber(&ck->solver, Number_Plain, 0);
     /* the last argument is outermost */
     for (SigType *arg = t; arg->kind == SigType_Arg; arg = arg->inner) {
         count--;
         BrandList *b = type->brands;
         for (u32 i = 0; i < count && b; i++)
             b = b->next;
-        if (!b || !b->brand)
-            continue;
-        b32 is_var = Str8HasPrefix(arg->name, Str8Lit("'"));
-        b->brand = is_var ? binding_of(ck, in, arg->name)->brand : new_brand(ck, Brand_Named, arg->name);
+        if (b && b->brand)
+            b->brand = brand_from_arg(ck, arg, in);
     }
-    return type;
+    return whole;
 }
 
-/* ---- one type going where another is wanted ---- */
-
-internal Brand *known(Brand *b) {
-    while (b->kind == Brand_Open && b->is)
-        b = b->is;
-    return b;
-}
-
-internal Ty *known_type(Ty *t) {
-    while (t->kind == Ty_Open && t->inner)
-        t = t->inner;
-    return t;
-}
-
-internal b32 is_any(Brand *b) {
-    return b->kind == Brand_Named && Str8Match(b->name, Str8Lit("any"));
-}
-
-/* copied: it is not written to from the other side, so it may forget its brand */
-internal b32 brand_goes(Brand *from, Brand *to, b32 copied) {
-    from = known(from);
-    to = known(to);
-    if (from == to || (copied && is_any(to)))
-        return b_true;
-    if (to->kind == Brand_Open) {
-        to->is = from;
-        return b_true;
-    }
-    if (from->kind == Brand_Open) {
-        from->is = to;
-        return b_true;
-    }
-    return from->kind == to->kind && Str8Match(from->name, to->name);
-}
-
-internal b32 type_goes(Ty *from, Ty *to, b32 copied) {
-    from = known_type(from);
-    to = known_type(to);
-    if (from == to || from->kind == Ty_Plain || to->kind == Ty_Plain)
-        return b_true;
-    if (to->kind == Ty_Open) {
-        to->inner = from;
-        return b_true;
-    }
-    if (from->kind == Ty_Open) {
-        from->inner = to;
-        return b_true;
-    }
-    if (from->kind != to->kind)
-        return b_true; /* C has said it already */
-    if (from->kind == Ty_Ptr)
-        return type_goes(from->inner, to->inner, to->read_only);
-    if (!Str8Match(from->name, to->name))
-        return b_true;
-    b32 ok = b_true;
-    BrandList *b = to->brands;
-    for (BrandList *a = from->brands; a && b; a = a->next, b = b->next)
-        if (a->brand && b->brand)
-            ok &= brand_goes(a->brand, b->brand, copied);
-    return ok;
-}
-
-/* ---- saying ---- */
-
-internal String8 type_shown(Arena *arena, Ty *t) {
-    t = known_type(t);
-    if (t->kind == Ty_Ptr)
-        return Str8Cat2(arena, type_shown(arena, t->inner), t->read_only ? Str8Lit(" const ptr") : Str8Lit(" ptr"));
-    String8 s = t->name;
-    for (BrandList *b = t->brands; b; b = b->next) {
-        if (!b->brand)
-            continue;
-        Brand *is = known(b->brand);
-        String8 name = is->kind == Brand_Open ? Str8Lit("_") : is->name;
-        s = Str8Cat3(arena, s, Str8Lit(" "), name);
-    }
-    return s;
-}
+/* ---- saying what goes where ---- */
 
 internal b32 is_looked_at(Checker *ck, CXCursor c) {
     Place p = place_of(ck->l, clang_getCursorLocation(c));
@@ -280,14 +204,8 @@ internal b32 is_looked_at(Checker *ck, CXCursor c) {
 /* `from`, at c, goes where `to` is wanted; what: who wants it. In unsafe
  * code nothing is said, and nothing learned */
 internal void goes(Checker *ck, Ty *from, Ty *to, CXCursor c, String8 what) {
-    if (!is_looked_at(ck, c))
-        return;
-    Arena *arena = ck->l->arena;
-    String8 have = type_shown(arena, from);
-    String8 want = type_shown(arena, to);
-    if (!type_goes(from, to, b_true))
-        report(ck->l, c, "brand",
-               Str8F(arena, "%.*s wants %.*s, and this is %.*s", Str8Expand(what), Str8Expand(want), Str8Expand(have)));
+    if (is_looked_at(ck, c))
+        Solve_Say(&ck->solver, from, to, Relation_Goes, c, what);
 }
 
 /* ---- names ---- */
@@ -306,6 +224,22 @@ internal Ty *written_local(Checker *ck, String8 name, CXType c) {
     return type;
 }
 
+/* a local's number is what is put in it: u32 at = Idx_Find(...) */
+internal Ty *local_type(Checker *ck, CXType c) {
+    Ty *t = type_from_c(ck, c, 0);
+    CXType element = clang_getArrayElementType(clang_getCanonicalType(c));
+    b32 is_array = element.kind != CXType_Invalid;
+    b32 is_ptr = t->kind == Ty_Ptr;
+    if (t->kind == Ty_Number && t->number->state == Number_Plain)
+        return Solve_OpenNumber(&ck->solver);
+    if (is_ptr || is_array) {
+        Ty *in = t->kind == Ty_Ptr ? t->inner : t;
+        if (in->kind == Ty_Number && in->number->state == Number_Plain)
+            return pointer_to(ck, Solve_OpenNumber(&ck->solver), t->read_only);
+    }
+    return t;
+}
+
 internal Ty *variable_type(Checker *ck, CXCursor decl) {
     decl = clang_getCanonicalCursor(decl);
     for (Variable *v = ck->variables; v; v = v->next)
@@ -317,7 +251,7 @@ internal Ty *variable_type(Checker *ck, CXCursor decl) {
         type = written_local(ck, cx_string(ck->l->arena, clang_getCursorSpelling(decl)), c);
     Variable *v = PushStruct(ck->l->arena, Variable);
     v->decl = decl;
-    v->type = type ? type : type_from_c(ck, c, 0);
+    v->type = type ? type : local_type(ck, c);
     v->next = ck->variables;
     ck->variables = v;
     return v->type;
@@ -325,9 +259,9 @@ internal Ty *variable_type(Checker *ck, CXCursor decl) {
 
 /* a field of `base`: as written, the struct's 'a being base's brands */
 internal Ty *field_type(Checker *ck, Ty *base, CXCursor field) {
-    base = known_type(base);
+    base = Solve_Known(base);
     if (base->kind == Ty_Ptr)
-        base = known_type(base->inner);
+        base = Solve_Known(base->inner);
     CXCursor record = clang_getCursorSemanticParent(field);
     String8 owner = base->kind == Ty_Named ? base->name : Kind_NameOf(ck->l, clang_getCursorType(record));
 
@@ -392,7 +326,7 @@ internal enum CXChildVisitResult look_init_part(CXCursor c, CXCursor parent, CXC
 
 internal void init_list(Checker *ck, CXCursor c, Ty *target) {
     CXType type = clang_getCanonicalType(clang_getCursorType(c));
-    InitWalk w = { .ck = ck, .target = known_type(target) };
+    InitWalk w = { .ck = ck, .target = Solve_Known(target) };
     if (type.kind == CXType_Record) {
         w.owner = w.target->kind == Ty_Named ? w.target->name : Kind_NameOf(ck->l, clang_getCursorType(c));
         clang_Type_visitFields(type, take_field, &w);
@@ -414,6 +348,28 @@ internal String8 argument_said(Checker *ck, String8 function, u32 number) {
     return Str8F(ck->l->arena, "argument %u of '%.*s'", number, Str8Expand(function));
 }
 
+/* Hash ('k : object): what 'k is here goes where an object is wanted, too */
+internal void keep_bounds(Checker *ck, Bindings *in, Ty *want, CXCursor at, String8 what) {
+    for (Bound *b = in->bounds; b; b = b->next) {
+        Ty *named = want;
+        while (named->kind == Ty_Ptr)
+            named = Solve_Known(named->inner);
+        if (named->kind == Ty_Number)
+            named = named->number->is;
+        BrandList *have_brand = PushStruct(ck->l->arena, BrandList);
+        BrandList *want_brand = PushStruct(ck->l->arena, BrandList);
+        have_brand->brand = b->brand;
+        want_brand->brand = Solve_NewBrand(&ck->solver, Brand_Named, b->group);
+        Ty *have = new_type(ck, Ty_Named);
+        Ty *bound = new_type(ck, Ty_Named);
+        have->name = named->name;
+        have->brands = have_brand;
+        bound->name = named->name;
+        bound->brands = want_brand;
+        goes(ck, have, bound, at, what);
+    }
+}
+
 internal Ty *infer_call(Checker *ck, CXCursor c) {
     CXCursor fn = clang_getCursorReferenced(c);
     int count = clang_Cursor_getNumArguments(c);
@@ -428,7 +384,10 @@ internal Ty *infer_call(Checker *ck, CXCursor c) {
             CXCursor arg = clang_Cursor_getArgument(c, (unsigned)i);
             Ty *have = infer(ck, arg);
             if (param) {
-                goes(ck, have, type_from_sig(ck, param, &in), arg, argument_said(ck, name, (u32)i + 1));
+                in.bounds = 0;
+                Ty *want = type_from_sig(ck, param, &in);
+                goes(ck, have, want, arg, argument_said(ck, name, (u32)i + 1));
+                keep_bounds(ck, &in, want, arg, argument_said(ck, name, (u32)i + 1));
                 param = param->next;
             }
         }
@@ -448,48 +407,69 @@ internal Ty *infer_call(Checker *ck, CXCursor c) {
     return type_from_c(ck, clang_getCursorType(c), made ? &in : 0);
 }
 
+internal Ty *as_number(Checker *ck, Ty *t) {
+    t = Solve_Known(t);
+    return t->kind == Ty_Number ? t : Solve_NewNumber(&ck->solver, Number_Plain, 0);
+}
+
+internal void compare(Checker *ck, Ty *a, Ty *b, CXCursor at) {
+    if (is_looked_at(ck, at))
+        Solve_Say(&ck->solver, a, b, Relation_Compared, at, Str8Lit(""));
+}
+
+/* the result of a number's + and -, and what is wrong with it is told at `at` */
+internal Ty *arithmetic(Checker *ck, NumberOpKind op, Ty *a, Ty *b, CXCursor at) {
+    if (!is_looked_at(ck, at))
+        return Solve_OpenNumber(&ck->solver);
+    return Solve_Operator(&ck->solver, op, as_number(ck, a), as_number(ck, b), at);
+}
+
 internal Ty *infer_operator(Checker *ck, CXCursor c) {
     Children in = children_of(c);
     if (in.count != 2)
         return &g_plain;
     Ty *left = infer(ck, in.v[0]);
     Ty *right = infer(ck, in.v[1]);
-    switch (clang_getCursorBinaryOperatorKind(c)) {
-    case CXBinaryOperator_Assign:
+    b32 on_pointer = is_pointer(clang_getCursorType(c));
+    b32 on_number = is_int(clang_getCanonicalType(clang_getCursorType(c)));
+    enum CXBinaryOperatorKind op = clang_getCursorBinaryOperatorKind(c);
+    b32 is_add = op == CXBinaryOperator_Add || op == CXBinaryOperator_AddAssign;
+    b32 is_sub = op == CXBinaryOperator_Sub || op == CXBinaryOperator_SubAssign;
+    if (op == CXBinaryOperator_Assign) {
         goes(ck, right, left, in.v[1], Str8Lit("the place it is put in"));
         return left;
-    case CXBinaryOperator_Comma:
-        return right;
-    case CXBinaryOperator_Add:
-    case CXBinaryOperator_Sub:
-    case CXBinaryOperator_AddAssign:
-    case CXBinaryOperator_SubAssign:
-        return is_pointer(clang_getCursorType(c)) ? (left->kind == Ty_Plain ? right : left) : &g_plain;
-    default:
-        return &g_plain;
     }
+    if (op == CXBinaryOperator_Comma)
+        return right;
+    if (on_pointer)
+        return left->kind == Ty_Ptr ? left : right;
+    if (op >= CXBinaryOperator_LT && op <= CXBinaryOperator_NE) {
+        compare(ck, left, right, in.v[1]);
+        return Solve_NewNumber(&ck->solver, Number_Plain, 0);
+    }
+    if (!on_number)
+        return &g_plain;
+    NumberOpKind kind = is_add ? NumberOp_Add : is_sub ? NumberOp_Sub : NumberOp_Other;
+    Ty *result = arithmetic(ck, kind, left, right, in.v[1]);
+    if (clang_getCursorKind(c) == CXCursor_CompoundAssignOperator) {
+        goes(ck, result, left, in.v[1], Str8Lit("the place it is put in"));
+        return left;
+    }
+    return result;
 }
 
-/* c ? a : b, where a and b differ: some brand, no longer known which */
-internal Ty *either(Checker *ck, Ty *a, Ty *b) {
-    a = known_type(a);
-    b = known_type(b);
-    if (a->kind != Ty_Named || b->kind != Ty_Named || !Str8Match(a->name, b->name)) {
-        type_goes(a, b, b_false);
+/* c ? a : b: something that either goes into */
+internal Ty *either(Checker *ck, CXCursor at, Ty *a, Ty *b) {
+    a = Solve_Known(a);
+    b = Solve_Known(b);
+    if (a->kind == Ty_Plain || a->kind != b->kind)
         return a->kind == Ty_Plain ? b : a;
-    }
-    Ty *t = new_type(ck, Ty_Named);
-    t->name = a->name;
-    BrandList **last = &t->brands;
-    BrandList *y = b->brands;
-    for (BrandList *x = a->brands; x && y; x = x->next, y = y->next) {
-        BrandList *one = PushStruct(ck->l->arena, BrandList);
-        if (x->brand && y->brand)
-            one->brand =
-                brand_goes(x->brand, y->brand, b_false) ? x->brand : new_brand(ck, Brand_Named, Str8Lit("any"));
-        *last = one;
-        last = &one->next;
-    }
+    b32 same_name = a->kind == Ty_Named && Str8Match(a->name, b->name);
+    if (a->kind != Ty_Number && !same_name)
+        return a;
+    Ty *t = a->kind == Ty_Number ? Solve_OpenNumber(&ck->solver) : Solve_NewNamed(&ck->solver, a->name);
+    goes(ck, a, t, at, Str8Lit("this"));
+    goes(ck, b, t, at, Str8Lit("this"));
     return t;
 }
 
@@ -500,7 +480,7 @@ internal enum CXChildVisitResult walk_child(CXCursor c, CXCursor parent, CXClien
 }
 
 internal Ty *infer_unary(Checker *ck, CXCursor c, CXCursor of) {
-    Ty *t = known_type(infer(ck, of));
+    Ty *t = Solve_Known(infer(ck, of));
     switch (clang_getCursorUnaryOperatorKind(c)) {
     case CXUnaryOperator_AddrOf:
         return pointer_to(ck, t, b_false);
@@ -512,6 +492,9 @@ internal Ty *infer_unary(Checker *ck, CXCursor c, CXCursor of) {
     case CXUnaryOperator_PreDec:
     case CXUnaryOperator_Extension:
         return t;
+    case CXUnaryOperator_Minus:
+    case CXUnaryOperator_Not:
+        return t->kind == Ty_Number ? arithmetic(ck, NumberOp_Other, t, t, of) : t;
     default:
         return &g_plain;
     }
@@ -523,9 +506,13 @@ internal Ty *infer(Checker *ck, CXCursor c) {
     Children in = children_of(c);
     if (k == CXCursor_CallExpr)
         return infer_call(ck, c);
+    if (k == CXCursor_IntegerLiteral || k == CXCursor_CharacterLiteral)
+        return Solve_OpenNumber(&ck->solver); /* a constant may be any number */
     if (k == CXCursor_DeclRefExpr) {
         CXCursor to = clang_getCursorReferenced(c);
         enum CXCursorKind what = clang_getCursorKind(to);
+        if (what == CXCursor_EnumConstantDecl)
+            return Solve_OpenNumber(&ck->solver);
         return what == CXCursor_VarDecl || what == CXCursor_ParmDecl ? variable_type(ck, to) : &g_plain;
     }
     if (k == CXCursor_MemberRefExpr && in.count)
@@ -535,8 +522,8 @@ internal Ty *infer(Checker *ck, CXCursor c) {
         return t->kind == Ty_Plain ? type_from_c(ck, type, 0) : t;
     }
     if (k == CXCursor_ArraySubscriptExpr && in.count == 2) {
-        Ty *base = known_type(infer(ck, in.v[0]));
-        Ty *index = known_type(infer(ck, in.v[1]));
+        Ty *base = Solve_Known(infer(ck, in.v[0]));
+        Ty *index = Solve_Known(infer(ck, in.v[1]));
         Ty *array = base->kind == Ty_Ptr ? base : index;
         return array->kind == Ty_Ptr ? array->inner : &g_plain;
     }
@@ -548,7 +535,13 @@ internal Ty *infer(Checker *ck, CXCursor c) {
         walk(ck, in.v[0]);
         Ty *yes = infer(ck, in.v[1]);
         Ty *no = infer(ck, in.v[2]);
-        return either(ck, yes, no);
+        return either(ck, c, yes, no);
+    }
+    if (k == CXCursor_CStyleCastExpr && in.count && in.count <= ArrayCount(in.v)) {
+        /* (u64)n is still what n is, and a cast to a pointer says nothing of it */
+        Ty *t = Solve_Known(infer(ck, in.v[in.count - 1]));
+        b32 is_number = t->kind == Ty_Number && is_int(clang_getCanonicalType(type));
+        return is_number ? t : type_from_c(ck, type, 0);
     }
     if (k == CXCursor_InitListExpr) {
         Ty *t = type_from_c(ck, type, 0);
@@ -623,6 +616,7 @@ internal enum CXChildVisitResult look_top(CXCursor c, CXCursor parent, CXClientD
 }
 
 void Brand_Check(Lint *l) {
-    Checker ck = { .l = l, .result = &g_plain };
+    Checker ck = { .l = l, .solver = { .l = l }, .result = &g_plain };
     clang_visitChildren(clang_getTranslationUnitCursor(l->tu), look_top, &ck);
+    Solve_All(&ck.solver);
 }
