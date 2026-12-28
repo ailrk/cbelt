@@ -38,7 +38,7 @@
         # the web site: put together only if what it says is true
         web = pkgs.runCommand "${name}-web" { nativeBuildInputs = [ pkgs.python3 pkgs.clang ]; } ''
           cp -r ${./web} web
-          python3 web/check.py ${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/bin/cbelt ${./include} clang
+          python3 web/check.py ${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/bin/cbelt ${./include} clang ${./src/cbelt.c}
           mkdir $out
           cp web/*.html web/*.css $out/
         '';

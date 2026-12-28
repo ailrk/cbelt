@@ -13,6 +13,7 @@ body { margin: 0; background: var(--bg); color: var(--text); font: 17px/1.6 syst
 main { max-width: 46rem; margin: 0 auto; padding: 3rem 1.25rem 5rem; }
 h1 { font-size: 2rem; line-height: 1.2; margin: 0 0 .5rem; text-wrap: balance; }
 h2 { font-size: 1.25rem; margin: 2.75rem 0 .5rem; }
+h3 { font-size: 1.05rem; margin: 1.75rem 0 .5rem; }
 p { margin: .75rem 0; }
 .lead { font-size: 1.15rem; color: var(--soft); }
 a { color: var(--region); }

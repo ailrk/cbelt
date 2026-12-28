@@ -1,0 +1,19 @@
+type Node ('r : region)
+Node.left : Node 'r ptr 'r option
+Node.right : Node 'r ptr 'r option
+type Parser ('t : region) ('r : region)
+Parser.arena : Arena 'r ptr 'r
+Parser.text : String8 't
+Parser.error : char const ptr static option
+
+peek : Parser 't 'r ptr -> u8
+fail : Parser 't 'r ptr -> char const ptr static -> Node 'r ptr 'r option
+parse_number : Parser 't 'r ptr -> Node 'r ptr 'r option
+parse_item : Parser 't 'r ptr -> Node 'r ptr 'r option
+binary : Parser 't 'r ptr -> u8 -> Node 'r ptr 'r option -> Node 'r ptr 'r option -> Node 'r ptr 'r option
+parse_product : Parser 't 'r ptr -> Node 'r ptr 'r option
+parse_sum : Parser 't 'r ptr -> Node 'r ptr 'r option
+eval : Node 'r const ptr -> f64
+calculate : String8 't -> unit
+
+printf : char const ptr -> ... -> int

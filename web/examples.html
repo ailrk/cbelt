@@ -1,0 +1,510 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Examples · cbelt</title>
+<meta name="description" content="Complete programs, with explanations.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<nav><a href="index.html">cbelt</a> <a href="start.html">Start</a> <a href="library.html">Library</a> <a href="examples.html" aria-current="page">Examples</a> <a href="types.html">Types</a> <a href="memory.html">Memory</a> <a href="regions.html">Regions</a> <a href="locks.html">Locks</a> <a href="ideas.html">Ideas</a> <a href="limits.html">Limits</a></nav>
+<h1>Examples</h1>
+<p class="lead">Complete programs, with explanations.</p>
+<p>Four complete programs. Each is checked by cbelt without errors.</p>
+<ul>
+<li><a href="#words">Counting words</a>: strings, arrays and a hash table in an arena</li>
+<li><a href="#calc">A calculator</a>: a parser and a tree in scratch memory</li>
+<li><a href="#sketch">Undo</a>: a list and growing arrays on the heap</li>
+<li><a href="#primes">Counting primes</a>: threads and a lock</li>
+</ul>
+
+<h2 id="words">Counting words</h2>
+<p>It reads a text, counts its words in a hash table, and prints the five most common ones.</p>
+<h3>What to look at</h3>
+<ul>
+<li><strong>One arena holds everything.</strong> The input, the array of words and the hash table are in the arena that <code>main</code> makes, and one <code>ArenaRelease</code> frees them all.</li>
+<li><strong>Words aren't copied.</strong> A <code>String8</code> is a pointer and a length, so <code>next_word</code> returns a piece of the input. Its signature says so: <code>String8 'r ptr -&gt; String8 'r</code>.</li>
+<li><strong><code>by_count</code> has typed parameters.</strong> They are <code>void const *</code> in C. The signature says <code>Word</code>, so the function needs no unsafe cast, and cbelt checks that only <code>Word</code>s are sorted with it.</li>
+<li><strong>One function is unsafe.</strong> <code>fread</code> takes a bare pointer, so <code>read_input</code> is marked, with the reason.</li>
+</ul>
+<h3>The code</h3>
+<p><code>words.c</code></p>
+<pre data-whole="words.c">/* Counts the words of its input and prints the most common ones. */
+#include &lt;cbelt.h&gt;
+#include &lt;cbelt_lib.h&gt;
+#include &lt;stdio.h&gt;
+
+typedef struct { String8 text; u32 count; } Word;
+CBELT_SLICE(WordSlice, Word);
+CBELT_ARRAY(WordArray, WordSlice, Word);
+CBELT_SLICE(Slots, u32);
+
+/* slots: for each hash, 1 + the word's place in words. 0 is an empty slot */
+typedef struct { Arena *arena; WordArray words; Slots slots; } Table;
+
+internal usize find_slot(Table const *t, String8 text) {
+    usize at = Str8Hash(text) % t-&gt;slots.count;
+    for (;; at = (at + 1) % t-&gt;slots.count) {
+        u32 place = t-&gt;slots.v[at];
+        if (!place || Str8Match(t-&gt;words.v[place - 1].text, text))
+            return at;
+    }
+}
+
+internal void grow(Table *t) {
+    t-&gt;slots = SlotsMake(t-&gt;arena, Max(t-&gt;slots.count * 2, 64));
+    for (u32 i = 0; i &lt; t-&gt;words.count; i++)
+        t-&gt;slots.v[find_slot(t, t-&gt;words.v[i].text)] = i + 1;
+}
+
+internal void count_word(Table *t, String8 text) {
+    if (t-&gt;words.count * 2 &gt;= t-&gt;slots.count)
+        grow(t);
+    usize at = find_slot(t, text);
+    if (!t-&gt;slots.v[at]) {
+        WordArrayPush(t-&gt;arena, &amp;t-&gt;words, (Word){ .text = text });
+        t-&gt;slots.v[at] = (u32)t-&gt;words.count;
+    }
+    t-&gt;words.v[t-&gt;slots.v[at] - 1].count++;
+}
+
+internal b32 is_letter(u8 c) {
+    return (c &gt;= 'a' &amp;&amp; c &lt;= 'z') || (c &gt;= 'A' &amp;&amp; c &lt;= 'Z');
+}
+
+/* takes the next word off the text. It is empty when there are no more */
+internal String8 next_word(String8 *text) {
+    usize from = 0;
+    while (from &lt; text-&gt;size &amp;&amp; !is_letter(text-&gt;str[from]))
+        from++;
+    usize to = from;
+    for (; to &lt; text-&gt;size &amp;&amp; is_letter(text-&gt;str[to]); to++)
+        text-&gt;str[to] |= 0x20; /* lower case */
+    String8 word = Str8Substr(*text, from, to);
+    *text = Str8Skip(*text, to);
+    return word;
+}
+
+internal int by_count(void const *a, void const *b) {
+    Word const *x = a, *y = b;
+    if (x-&gt;count != y-&gt;count)
+        return x-&gt;count &gt; y-&gt;count ? -1 : 1;
+    return Str8Cmp(x-&gt;text, y-&gt;text);
+}
+
+#define CBELT_UNSAFE "fread writes to a bare pointer"
+internal String8 read_input(Arena *arena) {
+    ArenaTemp t = ScratchGet(&amp;arena, 1);
+    String8List parts = { 0 };
+    u8 buf[4096];
+    usize n;
+    while ((n = fread(buf, 1, sizeof(buf), stdin)) &gt; 0)
+        Str8ListPush(t.arena, &amp;parts, Str8Copy(t.arena, Str8(buf, n)));
+    String8 all = Str8ListJoin(arena, &amp;parts, Str8Lit(""));
+    ScratchRelease(t);
+    return all;
+}
+#undef CBELT_UNSAFE
+
+int main(void) {
+    Arena *arena = ArenaAlloc(GB(1));
+    Table table = { .arena = arena };
+    String8 text = read_input(arena);
+    for (String8 word = next_word(&amp;text); word.size; word = next_word(&amp;text))
+        count_word(&amp;table, word);
+
+    WordSlice words = WordArrayView(table.words);
+    WordSliceSort(words, by_count);
+    WordSlice top = WordSliceSub(words, 0, 5);
+    for (usize i = 0; i &lt; top.count; i++)
+        printf("%4u %.*s\n", top.v[i].count, Str8Expand(top.v[i].text));
+    ArenaRelease(arena);
+    return 0;
+}</pre>
+<p><code>words.cbelt</code></p>
+<pre data-whole="words.cbelt">type Word ('r : region)
+type WordSlice ('r : region)
+type WordArray ('r : region)
+type Slots ('r : region)
+type Table ('r : region)
+Word.text : String8 'r
+Table.arena : Arena 'r ptr 'r
+Table.words : WordArray 'r
+Table.slots : Slots 'r
+
+find_slot : Table 'r const ptr -&gt; String8 'a -&gt; usize
+grow : Table 'r ptr -&gt; unit
+count_word : Table 'r ptr -&gt; String8 'r -&gt; unit
+is_letter : u8 -&gt; b32
+next_word : String8 'r ptr -&gt; String8 'r
+by_count : Word 'a const ptr -&gt; Word 'b const ptr -&gt; int
+read_input : Arena 'r ptr -&gt; String8 'r
+
+printf : char const ptr -&gt; ... -&gt; int</pre>
+<p>Input:</p>
+<pre data-whole="words.in">The cat saw the dog. The dog saw the cat,
+and the bird saw them both. A bird!</pre>
+<p>Output:</p>
+<pre data-whole="words.out">   5 the
+   3 saw
+   2 bird
+   2 cat
+   2 dog</pre>
+<h3>If you change it</h3>
+<div class="wide"><table>
+<thead><tr><th>Mistake</th><th>cbelt says</th></tr></thead>
+<tbody>
+<tr><td><code>count_word</code> stores a word that was copied to scratch</td><td>argument 3 of 'WordArrayPush' wants what lives in 'r, and this is in the scope of line 34, which is given up before</td></tr>
+</tbody></table></div>
+
+<h2 id="calc">A calculator</h2>
+<p>It parses arithmetic into a tree and evaluates the tree.</p>
+<h3>What to look at</h3>
+<ul>
+<li><strong>Scratch holds the tree.</strong> <code>calculate</code> releases it at the end, so no node is freed by hand, not even after a syntax error.</li>
+<li><strong><code>option</code> marks what may be missing.</strong> Every parse function can fail and return 0, so its result is an <code>option</code>. <code>calculate</code> tests <code>root</code> before it calls <code>eval</code>, whose parameter isn't one.</li>
+<li><strong>Two regions.</strong> <code>Parser 't 'r</code> keeps the text and the tree apart: the text is in <code>'t</code>, the nodes are in <code>'r</code>.</li>
+</ul>
+<h3>The code</h3>
+<p><code>calc.c</code></p>
+<pre data-whole="calc.c">/* Reads arithmetic into a tree and evaluates it. */
+#include &lt;cbelt.h&gt;
+#include &lt;cbelt_lib.h&gt;
+#include &lt;stdio.h&gt;
+
+typedef struct Node Node;
+struct Node {
+    u8 op; /* '+', '-', '*', '/', or 0 for a number */
+    f64 value;
+    Node *left, *right;
+};
+
+typedef struct {
+    Arena *arena;
+    String8 text; /* what is not read yet */
+    char const *error;
+} Parser;
+
+internal Node *parse_sum(Parser *p);
+
+/* the next byte that isn't a space, or 0 at the end */
+internal u8 peek(Parser *p) {
+    p-&gt;text = Str8Trim(p-&gt;text);
+    return p-&gt;text.size ? p-&gt;text.str[0] : 0;
+}
+
+internal Node *fail(Parser *p, char const *error) {
+    if (!p-&gt;error)
+        p-&gt;error = error;
+    return 0;
+}
+
+internal Node *parse_number(Parser *p) {
+    usize n = 0;
+    f64 value = 0;
+    for (; n &lt; p-&gt;text.size &amp;&amp; p-&gt;text.str[n] &gt;= '0' &amp;&amp; p-&gt;text.str[n] &lt;= '9'; n++)
+        value = value * 10 + (p-&gt;text.str[n] - '0');
+    if (!n)
+        return fail(p, "a number is missing");
+    p-&gt;text = Str8Skip(p-&gt;text, n);
+    Node *node = PushStruct(p-&gt;arena, Node);
+    node-&gt;value = value;
+    return node;
+}
+
+internal Node *parse_item(Parser *p) {
+    if (peek(p) != '(')
+        return parse_number(p);
+    p-&gt;text = Str8Skip(p-&gt;text, 1);
+    Node *inside = parse_sum(p);
+    if (peek(p) != ')')
+        return fail(p, "a ')' is missing");
+    p-&gt;text = Str8Skip(p-&gt;text, 1);
+    return inside;
+}
+
+internal Node *binary(Parser *p, u8 op, Node *left, Node *right) {
+    if (!left || !right)
+        return 0; /* the error is noted already */
+    Node *node = PushStruct(p-&gt;arena, Node);
+    node-&gt;op = op;
+    node-&gt;left = left;
+    node-&gt;right = right;
+    return node;
+}
+
+internal Node *parse_product(Parser *p) {
+    Node *left = parse_item(p);
+    for (u8 op = peek(p); op == '*' || op == '/'; op = peek(p)) {
+        p-&gt;text = Str8Skip(p-&gt;text, 1);
+        left = binary(p, op, left, parse_item(p));
+    }
+    return left;
+}
+
+internal Node *parse_sum(Parser *p) {
+    Node *left = parse_product(p);
+    for (u8 op = peek(p); op == '+' || op == '-'; op = peek(p)) {
+        p-&gt;text = Str8Skip(p-&gt;text, 1);
+        left = binary(p, op, left, parse_product(p));
+    }
+    return left;
+}
+
+internal f64 eval(Node const *n) {
+    if (!n-&gt;left || !n-&gt;right)
+        return n-&gt;value;
+    f64 a = eval(n-&gt;left), b = eval(n-&gt;right);
+    switch (n-&gt;op) {
+    case '+': return a + b;
+    case '-': return a - b;
+    case '*': return a * b;
+    default: return a / b;
+    }
+}
+
+internal void calculate(String8 text) {
+    ArenaTemp t = ScratchGet(0, 0);
+    Parser p = { .arena = t.arena, .text = text };
+    Node *root = parse_sum(&amp;p);
+    if (root &amp;&amp; peek(&amp;p))
+        root = fail(&amp;p, "something is left over");
+    if (root)
+        printf("%.*s = %g\n", Str8Expand(text), eval(root));
+    else
+        printf("%.*s: %s\n", Str8Expand(text), p.error ? p.error : "?");
+    ScratchRelease(t);
+}
+
+int main(void) {
+    calculate(Str8Lit("1 + 2 * 3"));
+    calculate(Str8Lit("(1 + 2) * 3 / 4"));
+    calculate(Str8Lit("(1 + 2"));
+    calculate(Str8Lit("1 + * 2"));
+    return 0;
+}</pre>
+<p><code>calc.cbelt</code></p>
+<pre data-whole="calc.cbelt">type Node ('r : region)
+Node.left : Node 'r ptr 'r option
+Node.right : Node 'r ptr 'r option
+type Parser ('t : region) ('r : region)
+Parser.arena : Arena 'r ptr 'r
+Parser.text : String8 't
+Parser.error : char const ptr static option
+
+peek : Parser 't 'r ptr -&gt; u8
+fail : Parser 't 'r ptr -&gt; char const ptr static -&gt; Node 'r ptr 'r option
+parse_number : Parser 't 'r ptr -&gt; Node 'r ptr 'r option
+parse_item : Parser 't 'r ptr -&gt; Node 'r ptr 'r option
+binary : Parser 't 'r ptr -&gt; u8 -&gt; Node 'r ptr 'r option -&gt; Node 'r ptr 'r option -&gt; Node 'r ptr 'r option
+parse_product : Parser 't 'r ptr -&gt; Node 'r ptr 'r option
+parse_sum : Parser 't 'r ptr -&gt; Node 'r ptr 'r option
+eval : Node 'r const ptr -&gt; f64
+calculate : String8 't -&gt; unit
+
+printf : char const ptr -&gt; ... -&gt; int</pre>
+<p>Output:</p>
+<pre data-whole="calc.out">1 + 2 * 3 = 7
+(1 + 2) * 3 / 4 = 2.25
+(1 + 2: a ')' is missing
+1 + * 2: a number is missing</pre>
+<h3>If you change it</h3>
+<div class="wide"><table>
+<thead><tr><th>Mistake</th><th>cbelt says</th></tr></thead>
+<tbody>
+<tr><td><code>eval</code> doesn't test <code>left</code> and <code>right</code></td><td>'n-&gt;left' may be 0, and argument 1 of 'eval' must not be</td></tr>
+<tr><td><code>calculate</code> doesn't release its scratch</td><td>the block ends, and 't' (line 98) is not given up</td></tr>
+</tbody></table></div>
+
+<h2 id="sketch">Undo</h2>
+<p>A drawing is a list of strokes, and each stroke has an array of points. Undo removes the last stroke.</p>
+<h3>What to look at</h3>
+<ul>
+<li><strong>Strokes are on the heap,</strong> because each one is freed on its own.</li>
+<li><strong>Each thing has one owner.</strong> The sketch owns the last stroke, and a stroke owns the one before it and its points. That is what <code>own</code> says in <code>sketch.cbelt</code>.</li>
+<li><strong><code>undo</code> moves the list first.</strong> After <code>s-&gt;last = stroke-&gt;before</code> the stroke is on its own and can be freed.</li>
+<li><strong><code>draw_to</code> says <code>clears</code>.</strong> Adding a point can move the array, so old pointers to points are dead after the call.</li>
+</ul>
+<h3>The code</h3>
+<p><code>sketch.c</code></p>
+<pre data-whole="sketch.c">/* The strokes of a drawing. Each has points that grow, and the last can be undone. */
+#include &lt;cbelt.h&gt;
+#include &lt;stdio.h&gt;
+
+typedef struct { i32 x, y; } Point;
+CBELT_SLICE(PointSlice, Point);
+CBELT_HEAP_ARRAY(Points, PointSlice, Point);
+
+typedef struct Stroke Stroke;
+struct Stroke {
+    Stroke *before;
+    Points points;
+};
+typedef struct { Stroke *last; } Sketch;
+
+static void begin_stroke(Sketch *s) {
+    Stroke *stroke = HeapNew(Stroke);
+    stroke-&gt;before = s-&gt;last;
+    s-&gt;last = stroke;
+}
+
+static void draw_to(Sketch *s, i32 x, i32 y) {
+    if (s-&gt;last)
+        PointsPush(&amp;s-&gt;last-&gt;points, (Point){ x, y });
+}
+
+static b32 undo(Sketch *s) {
+    Stroke *stroke = s-&gt;last;
+    if (!stroke)
+        return 0;
+    s-&gt;last = stroke-&gt;before;
+    PointsRelease(&amp;stroke-&gt;points);
+    HeapFree(stroke);
+    return 1;
+}
+
+static void print(Sketch const *s) {
+    u32 strokes = 0;
+    usize points = 0;
+    for (Stroke const *at = s-&gt;last; at; at = at-&gt;before) {
+        strokes++;
+        points += at-&gt;points.count;
+    }
+    printf("%u strokes, %zu points\n", strokes, (size_t)points);
+}
+
+int main(void) {
+    Sketch s = { 0 };
+    begin_stroke(&amp;s);
+    for (i32 i = 0; i &lt; 100; i++)
+        draw_to(&amp;s, i, i);
+    begin_stroke(&amp;s);
+    draw_to(&amp;s, 5, 0);
+    print(&amp;s);
+    undo(&amp;s);
+    print(&amp;s);
+    while (undo(&amp;s)) {
+    }
+    print(&amp;s);
+    return 0;
+}</pre>
+<p><code>sketch.cbelt</code></p>
+<pre data-whole="sketch.cbelt">type PointSlice ('r : region)
+type Points ('r : region)
+Points.v : own Point ptr 'r option
+heap type Stroke ('r : region)
+Stroke.before : own Stroke 'r ptr 'r option
+Stroke.points : own Points 'r
+type Sketch ('r : region)
+Sketch.last : own Stroke 'r ptr 'r option
+
+begin_stroke : Sketch 'r ptr -&gt; unit
+draw_to : clears Sketch 'r ptr -&gt; i32 -&gt; i32 -&gt; unit
+undo : clears Sketch 'r ptr -&gt; b32
+print : Sketch 'r const ptr -&gt; unit
+
+printf : char const ptr -&gt; ... -&gt; int</pre>
+<p>Output:</p>
+<pre data-whole="sketch.out">2 strokes, 101 points
+1 strokes, 100 points
+0 strokes, 0 points</pre>
+<h3>If you change it</h3>
+<div class="wide"><table>
+<thead><tr><th>Mistake</th><th>cbelt says</th></tr></thead>
+<tbody>
+<tr><td><code>undo</code> doesn't release the points</td><td>'stroke-&gt;points.v' may still own something, which is lost with 'stroke'</td></tr>
+<tr><td><code>undo</code> doesn't free the stroke</td><td>returns, and 'stroke' (line 28) is not given up</td></tr>
+<tr><td><code>undo</code> forgets <code>s-&gt;last = stroke-&gt;before</code></td><td>'stroke-&gt;before' may still own something, which is lost with 'stroke'</td></tr>
+<tr><td><code>main</code> doesn't undo the remaining strokes</td><td>nothing: see <a href="limits.html">limits</a></td></tr>
+</tbody></table></div>
+
+<h2 id="primes">Counting primes</h2>
+<p>Four threads count the primes below 200,000. Each one takes the next thousand numbers until there are none left.</p>
+<h3>What to look at</h3>
+<ul>
+<li><strong><code>under lock</code> guards two fields.</strong> <code>next</code> and <code>found</code> can only be touched while the lock is held. <code>end</code> never changes, so it needs no lock.</li>
+<li><strong>The pthread functions get signatures, too.</strong> <code>pthread_mutex_lock</code> is declared with <code>locks</code> and <code>pthread_mutex_unlock</code> with <code>unlocks</code>. This works for any library.</li>
+<li><strong><code>pthread_create</code> is typed.</strong> The thread function and its argument must both be about the same <code>'a</code>. Here it is <code>Work</code>.</li>
+<li><strong><code>main</code> reads <code>w.found</code> without the lock.</strong> cbelt allows that because <code>w</code> is a local variable of <code>main</code>. It doesn't know about the threads. Here it is right, since they have all been joined.</li>
+</ul>
+<h3>The code</h3>
+<p><code>primes.c</code></p>
+<pre data-whole="primes.c">/* Counts primes with several threads. Each takes the next range of numbers. */
+#include &lt;cbelt.h&gt;
+#include &lt;cbelt_lib.h&gt;
+#include &lt;pthread.h&gt;
+#include &lt;stdio.h&gt;
+
+typedef struct {
+    pthread_mutex_t lock;
+    u32 next, end;
+    u32 found;
+} Work;
+
+internal b32 is_prime(u32 n) {
+    for (u32 d = 2; d * d &lt;= n; d++)
+        if (n % d == 0)
+            return b_false;
+    return n &gt; 1;
+}
+
+internal void *worker(void *arg) {
+    Work *w = arg;
+    for (;;) {
+        pthread_mutex_lock(&amp;w-&gt;lock);
+        u32 from = w-&gt;next;
+        w-&gt;next = Min(from + 1000, w-&gt;end);
+        u32 to = w-&gt;next;
+        pthread_mutex_unlock(&amp;w-&gt;lock);
+        if (from == to)
+            return 0;
+
+        u32 found = 0;
+        for (u32 n = from; n &lt; to; n++)
+            found += is_prime(n) != 0;
+
+        pthread_mutex_lock(&amp;w-&gt;lock);
+        w-&gt;found += found;
+        pthread_mutex_unlock(&amp;w-&gt;lock);
+    }
+}
+
+int main(void) {
+    Work w = { .end = 200000 };
+    pthread_mutex_init(&amp;w.lock, 0);
+    pthread_t threads[4];
+    for (u32 i = 0; i &lt; ArrayCount(threads); i++)
+        pthread_create(&amp;threads[i], 0, worker, &amp;w);
+    for (u32 i = 0; i &lt; ArrayCount(threads); i++)
+        pthread_join(threads[i], 0);
+    printf("%u primes below %u\n", w.found, w.end);
+    return 0;
+}</pre>
+<p><code>primes.cbelt</code></p>
+<pre data-whole="primes.cbelt">Work.next : u32 under lock
+Work.found : u32 under lock
+
+is_prime : u32 -&gt; b32
+worker : Work ptr -&gt; unit ptr static option
+
+pthread_mutex_init : pthread_mutex_t ptr -&gt; pthread_mutexattr_t const ptr option -&gt; int
+pthread_mutex_lock : locks pthread_mutex_t ptr -&gt; int
+pthread_mutex_unlock : unlocks pthread_mutex_t ptr -&gt; int
+pthread_create : pthread_t ptr -&gt; pthread_attr_t const ptr option -&gt; ('a ptr -&gt; unit ptr static option) -&gt; 'a ptr -&gt; int
+pthread_join : pthread_t -&gt; unit ptr ptr option -&gt; int
+printf : char const ptr -&gt; ... -&gt; int</pre>
+<p>Output:</p>
+<pre data-whole="primes.out">17984 primes below 200000</pre>
+<h3>If you change it</h3>
+<div class="wide"><table>
+<thead><tr><th>Mistake</th><th>cbelt says</th></tr></thead>
+<tbody>
+<tr><td><code>found</code> is added to without the lock</td><td>'Work.found' is under the lock 'w.lock', which is not held here</td></tr>
+<tr><td>The worker returns before it unlocks</td><td>returns, and the lock 'w.lock' (line 23) is still held</td></tr>
+<tr><td><code>pthread_create</code> gets <code>&amp;w.found</code> instead of <code>&amp;w</code></td><td>argument 4 of 'pthread_create' wants Work ptr, and this is a plain number ptr</td></tr>
+</tbody></table></div>
+</main>
+</body>
+</html>

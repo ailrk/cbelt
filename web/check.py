@@ -1,16 +1,20 @@
-"""Is what the site says true? usage: check.py CBELT INCLUDE [CLANG]
+"""Is what the site says true? usage: check.py CBELT INCLUDE [CLANG [CBELT.C]]
 
 - cbelt finds each mistake marked in examples/ (`// expect: RULE`), and nothing else
 - clang -Wall -Wextra finds none of them, as the site says
 - <pre data-from="a.c a.cbelt">: each line stands in one of these files, but for the
   comment after it. In a line marked as wrong that comment is cbelt's message
+- <pre data-whole="a.c">: it is all of the file
+- a program in examples/ with an a.out prints just that, given a.in, and runs clean with
+  the sanitizers
 - every link between the pages leads somewhere
 - library.html has every macro of cbelt_lib.h
 """
-import collections, html, html.parser, pathlib, re, subprocess, sys
+import collections, html.parser, pathlib, re, subprocess, sys, tempfile
 
 cbelt, include = str(pathlib.Path(sys.argv[1]).resolve()), sys.argv[2]
 clang = sys.argv[3] if len(sys.argv) > 3 else "clang"
+library_c = sys.argv[4] if len(sys.argv) > 4 else str(pathlib.Path(include).resolve().parent / "src/cbelt.c")
 here = pathlib.Path(__file__).resolve().parent
 flags = ["-std=c11", "-I" + str(pathlib.Path(include).resolve())]
 problems, said = [], {}
@@ -34,6 +38,21 @@ for file in sorted((here / "examples").glob("*.c")):
         problems.append(f"{file.name}: clang says\n{run.stderr}")
 
 
+for wanted in sorted((here / "examples").glob("*.out")):
+    file, given = wanted.with_suffix(".c"), wanted.with_suffix(".in")
+    with tempfile.TemporaryDirectory() as made:
+        program = made + "/program"
+        run = subprocess.run([clang, *flags, "-Wno-unused-command-line-argument", "-g", "-fsanitize=address,undefined",
+                              "-fno-sanitize-recover", "-pthread", str(file), library_c, "-o", program],
+                             capture_output=True, text=True)
+        if run.returncode:
+            problems.append(f"{file.name}: doesn't compile\n{run.stderr}")
+            continue
+        run = subprocess.run([program], input=given.read_text() if given.exists() else "", capture_output=True, text=True)
+        if run.returncode or run.stdout != wanted.read_text():
+            problems.append(f"{file.name}: printed\n{run.stdout}{run.stderr}")
+
+
 class Page(html.parser.HTMLParser):
     def __init__(self, path):
         super().__init__()
@@ -49,7 +68,7 @@ class Page(html.parser.HTMLParser):
         if tag not in ("meta", "link", "br", "rect"):
             self.open.append(tag)
         if tag == "pre":
-            self.blocks.append([attrs.get("data-from", "").split(), ""])
+            self.blocks.append([attrs.get("data-from", "").split(), "", attrs.get("data-whole")])
         self.bad = attrs.get("class") == "bad"
 
     def handle_startendtag(self, tag, attrs):
@@ -75,7 +94,9 @@ for name, page in pages.items():
         to = to or name
         if not (here / to).exists() or (at and at not in pages[to].ids):
             problems.append(f"{name}: a link to nowhere: {link}")
-    for files, text in page.blocks:
+    for files, text, whole in page.blocks:
+        if whole and text.strip("\n") != (here / "examples" / whole).read_text().strip("\n"):
+            problems.append(f"{name}: this isn't {whole} as it is in examples/")
         if not files:
             continue
         there = {bare(line) for f in files for line in (here / "examples" / f).read_text().splitlines()}

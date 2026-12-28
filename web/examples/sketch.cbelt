@@ -1,0 +1,15 @@
+type PointSlice ('r : region)
+type Points ('r : region)
+Points.v : own Point ptr 'r option
+heap type Stroke ('r : region)
+Stroke.before : own Stroke 'r ptr 'r option
+Stroke.points : own Points 'r
+type Sketch ('r : region)
+Sketch.last : own Stroke 'r ptr 'r option
+
+begin_stroke : Sketch 'r ptr -> unit
+draw_to : clears Sketch 'r ptr -> i32 -> i32 -> unit
+undo : clears Sketch 'r ptr -> b32
+print : Sketch 'r const ptr -> unit
+
+printf : char const ptr -> ... -> int
