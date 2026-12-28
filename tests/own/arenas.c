@@ -200,3 +200,43 @@ void looked_at_twice(App *a, Remote *other) {
     look(text_of(r));
     a->remote = 0;                        // expect: own
 }
+
+//@ type Item ('r : region)
+//@ Item.name : String8 'r
+typedef struct { String8 name; } Item;
+//@ type Shown ('r : region)
+//@ Shown.ix : own Index 'r ptr 'r option
+//@ Shown.arena : own Arena 'r ptr 'r option
+//@ Shown.items : Item 'r ptr 'r
+typedef struct { Index *ix; Arena *arena; Item *items; } Shown;
+//@ show : clears Shown 'r ptr -> own Index 'r ptr 'r -> unit
+void show(Shown *v, Index *ix) {
+    Index *old = v->ix;
+    Item *was = v->items;
+    Arena *next = ArenaAlloc(MB(1));
+    Item *items = PushStruct(next, Item);
+    items->name = Str8Lit("x");
+    v->ix = 0;
+    if (old)
+        idx_release(old);
+    if (v->arena)
+        ArenaRelease(v->arena);
+    look(was->name);                      // expect: region
+    v->arena = next;
+    v->ix = ix;
+    v->items = items;
+    look(v->items->name);
+    look(Str8F(next, "x"));
+}
+//@ show_again : clears Shown 'r ptr -> unit
+void show_again(Shown *v) {
+    Arena *next = ArenaAlloc(MB(1));
+    Item *items = PushStruct(next, Item);
+    if (v->arena)
+        ArenaRelease(v->arena);
+    v->arena = next;
+    v->items = items;
+    ArenaRelease(v->arena);
+    v->arena = 0;
+    look(items->name);                    // expect: region
+}

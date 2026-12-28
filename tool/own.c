@@ -37,6 +37,7 @@ typedef struct {
     String8 name;
     OriginSet *origins;
     b32 is_arena; /* a pointer to one */
+    b32 has_own;  /* to a struct with fields that are own */
 } View;
 
 enum {
@@ -62,6 +63,7 @@ typedef struct {
     b32 is_option;     /* there may be nothing in it */
     u8 before;         /* Own_AsBefore: what that is */
     OriginSet *scopes; /* that end when it is given up */
+    OriginSet *put;    /* a field: scopes of what was put in it */
 } Owner;
 
 /* where something owned may be: a variable, or a field in it */
@@ -322,6 +324,16 @@ internal OriginSet *origins_of(Walk *w, CXCursor decl) {
     return set;
 }
 
+internal CXCursor strip_casts(CXCursor c) {
+    for (c = strip(c); clang_getCursorKind(c) == CXCursor_CStyleCastExpr;) {
+        Children in = children_of(c);
+        if (!in.count || in.count > ArrayCount(in.v))
+            return c;
+        c = strip(in.v[in.count - 1]);
+    }
+    return c;
+}
+
 /* Is what is in the variable new, so that its fields own nothing yet? A struct of
  * the function's own is, and one it has just made room for */
 internal b32 is_new(Walk *w, CXCursor decl) {
@@ -330,12 +342,7 @@ internal b32 is_new(Walk *w, CXCursor decl) {
     CXCursor init = clang_Cursor_getVarDeclInitializer(decl);
     if (clang_Cursor_isNull(init))
         return !is_pointer(clang_getCursorType(decl));
-    for (init = strip(init); clang_getCursorKind(init) == CXCursor_CStyleCastExpr;) {
-        Children in = children_of(init);
-        if (!in.count || in.count > ArrayCount(in.v))
-            return b_false;
-        init = strip(in.v[in.count - 1]);
-    }
+    init = strip_casts(init);
     enum CXCursorKind k = clang_getCursorKind(init);
     return k == CXCursor_InitListExpr || k == CXCursor_CompoundLiteralExpr ||
            (k == CXCursor_CallExpr &&
@@ -401,16 +408,19 @@ internal b32 owners_in(Walk *w, CXCursor decl) {
 
 /* all that is at the place is the same: then it is told of as one */
 internal b32 is_uniform(Walk *w, Spot s) {
-    u8 all = 0;
+    u8 all = 0, any = 0;
     for (u32 i = 0; i < w->owner_count; i++) {
         if (!is_at(&w->owners[i], s))
             continue;
         u8 is = own_now(w, &w->owners[i]);
+        any |= is;
+        if (w->owners[i].is_option && w->owners[i].path.size > s.path.size)
+            continue; /* there may be nothing in it: that says nothing of the rest */
         if (all && is != all)
             return b_false;
         all = is;
     }
-    return b_true;
+    return !(any & Own_Gone) || !all || (all & Own_Gone);
 }
 
 /* ---- what points where ---- */
@@ -430,23 +440,43 @@ internal void revive(Walk *w, CXCursor decl) {
         w->now.view[v - w->views] = View_Good;
 }
 
-internal b32 dies(OriginSet *origins, OriginSet *gone) {
+/* Something of somebody else's struct is given up, one of the things in its 'r. The
+ * struct outlasts that (has_own), and so does what is in memory of its own made
+ * here: that is not what is given up, though it may point into 'r, too */
+internal b32 outlasts_field(View *view, OriginSet *gone) {
+    if (view->has_own)
+        return b_true;
+    for (OriginSet *o = view->origins; o; o = o->next)
+        if (o->origin->kind == Origin_Scope && o->origin->fresh && !Region_Has(gone, o->origin))
+            return b_true;
+    return b_false;
+}
+
+/* is_said: the function has a signature. Without, where its parameters point is not
+ * known, nor what of it ends */
+internal b32 dies(View *view, OriginSet *gone, b32 kept, b32 is_said) {
+    OriginSet *origins = view->origins;
+    if (!is_said && view->has_own)
+        return b_false; /* what it points to, and what was put in it, are not told apart */
+    b32 outlasts = !is_said || outlasts_field(view, gone);
     for (OriginSet *g = gone; g; g = g->next) {
-        b32 ends = g->origin->kind == Origin_Scope || g->origin->kind == Origin_Param;
+        b32 ends = g->origin->kind == Origin_Scope || (g->origin->kind == Origin_Param && !outlasts);
         for (OriginSet *o = origins; ends && o; o = o->next)
-            if (Region_DiesWith(o->origin, g->origin))
+            if (Region_DiesWith(o->origin, g->origin, kept))
                 return b_true;
     }
     return b_false;
 }
 
 /* a scope ends: all that points into it is dead until something new is put there */
-internal void end_scopes(Walk *w, CXCursor decl, OriginSet *scopes, b32 is_cleared) {
+/* kept: also what was given to something there. Not so if only a field of a struct is
+ * given up: what is in the others is as it was */
+internal void end_scopes(Walk *w, CXCursor decl, OriginSet *scopes, b32 kept, b32 is_cleared) {
     for (u32 i = 0; i < w->view_count; i++) {
         b32 is_itself = clang_equalCursors(w->views[i].decl, clang_getCanonicalCursor(decl));
         /* what is cleared is still an arena */
         is_itself |= is_cleared && w->views[i].is_arena;
-        if (!is_itself && dies(w->views[i].origins, scopes))
+        if (!is_itself && dies(&w->views[i], scopes, kept, w->sig != 0))
             w->now.view[i] = View_Dead;
     }
 }
@@ -525,6 +555,9 @@ internal void look_at_order(Walk *w, CXCursor c, CXCursor decl, OriginSet *ends,
                                    Str8Expand(o->name), Str8Expand(name)));
     }
 }
+
+internal b32 holds_any(Walk *w, Spot s);
+internal Spot loan_of(Walk *w, CXCursor decl);
 
 /* ---- giving and taking ---- */
 
@@ -631,13 +664,22 @@ internal b32 give(Walk *w, CXCursor c, Spot s, String8 to, b32 moves) {
 /* to a call, which ends it */
 internal void give_to_call(Walk *w, CXCursor c, Spot s, String8 to) {
     owners_at(w, s);
-    OriginSet *ends = origins_of(w, s.decl);
+    Spot loan = s.path.size || holds_any(w, s) ? s : loan_of(w, s.decl);
+    if (is_spot(loan)) /* p->arena = arena; and then arena is released */
+        s = loan;
+    owners_at(w, s);
+    /* a field, in a function without a signature: only what was put there is known */
+    OriginSet *ends = s.path.size && !w->sig ? 0 : origins_of(w, s.decl);
     if (count_at(w, s)) {
         look_at_order(w, c, s.decl, ends, s.name);
         look_at_callers(w, c, ends, s.name);
     }
-    if (give(w, c, s, to, b_false))
-        end_scopes(w, s.decl, ends, b_false);
+    if (!give(w, c, s, to, b_false))
+        return;
+    end_scopes(w, s.decl, ends, !s.path.size, b_false);
+    for (u32 i = 0; i < w->owner_count; i++)
+        if (is_at(&w->owners[i], s))
+            end_scopes(w, s.decl, w->owners[i].put, b_true, b_false);
 }
 
 /* what comes to be at a place, field by field */
@@ -806,6 +848,15 @@ internal void look_at_written_over(Walk *w, CXCursor c, Spot s) {
     }
 }
 
+/* the scopes of what goes there: they end when that is given up */
+internal void note_put(Walk *w, CXCursor value, Owner *o) {
+    Spot from = spot_of(w, value);
+    OriginSet *scopes = is_spot(from) && !from.path.size ? origins_of(w, from.decl) : 0;
+    for (OriginSet *s = scopes; s; s = s->next)
+        if (s->origin->kind == Origin_Scope)
+            Region_Add(w->l->arena, &o->put, s->origin);
+}
+
 internal void settle(Walk *w, CXCursor c, Spot to, Taken t) {
     if (!to.path.size || !holds_any(w, to) || !take_out(w, to))
         look_at_written_over(w, c, to);
@@ -821,6 +872,15 @@ internal void settle(Walk *w, CXCursor c, Spot to, Taken t) {
         if (!t.by_field && t.whole == Own_Held && o->is_option && rest.size)
             is = Own_Held | Own_Never;
         set_now(w, o, is);
+        if (o->path.size && (is & Own_Held))
+            note_put(w, c, o);
+    }
+    /* the variable it was in looks at it now */
+    Spot from = spot_of(w, c);
+    if (to.path.size && is_spot(from) && !from.path.size && count_at(w, to) == 1) {
+        Loan *loan = PushStruct(w->l->arena, Loan);
+        *loan = (Loan){ .next = w->loans, .decl = from.decl, .of = to };
+        w->loans = loan;
     }
 }
 
@@ -892,6 +952,13 @@ internal void refine(Walk *w, CXCursor condition, b32 is_true) {
     }
 }
 
+internal b32 is_all_option(Walk *w, Spot s) {
+    for (u32 i = 0; i < w->owner_count; i++)
+        if (is_at(&w->owners[i], s) && !w->owners[i].is_option)
+            return b_false;
+    return b_true;
+}
+
 /* the way ends here for all that is declared deeper than `depth` */
 internal void leave(Walk *w, CXSourceLocation at, u32 depth, char const *how) {
     Arena *arena = w->l->arena;
@@ -902,6 +969,9 @@ internal void leave(Walk *w, CXSourceLocation at, u32 depth, char const *how) {
         u8 is = own_now(w, o);
         Spot whole = { .decl = o->decl, .name = cx_string(arena, clang_getCursorSpelling(o->decl)) };
         b32 as_one = is_uniform(w, whole);
+        if (as_one && o->is_option && o->path.size && (is & Own_Held) && count_at(w, whole) > 1 &&
+            !(is_all_option(w, whole)))
+            is = Own_Never; /* told of with the rest */
         if (is & Own_Held) {
             Place from = place_of(w->l, clang_getCursorLocation(o->decl));
             say_at(w, at,
@@ -917,14 +987,20 @@ internal void leave(Walk *w, CXSourceLocation at, u32 depth, char const *how) {
 
 /* the function ends: a struct that is somebody else's has all it had */
 internal void leave_lent(Walk *w, CXSourceLocation at) {
+    CXCursor told = clang_getNullCursor();
     for (u32 i = 0; i < w->owner_count; i++) {
         Owner *o = &w->owners[i];
         u8 is = o->is_lent ? own_now(w, o) : 0;
         b32 is_missing = (is & Own_Never) && !o->is_option;
-        if (!(is & Own_Gone) && !is_missing)
+        if ((!(is & Own_Gone) && !is_missing) || clang_equalCursors(told, o->decl))
             continue;
+        Spot whole = { .decl = o->decl, .name = cx_string(w->l->arena, clang_getCursorSpelling(o->decl)) };
+        b32 as_one = is_uniform(w, whole) && count_at(w, whole) > 1;
+        if (as_one)
+            told = o->decl;
         say_at(w, at,
-               Str8F(w->l->arena, "returns, and '%.*s' %s: nothing was put back%s", Str8Expand(o->name),
+               Str8F(w->l->arena, "returns, and '%.*s' %s: nothing was put back%s",
+                     Str8Expand(as_one ? whole.name : o->name),
                      is & Own_Held ? "may have been given up" : "was given up",
                      o->is_option ? " (0, if there is to be nothing)" : ""));
     }
@@ -1118,10 +1194,25 @@ internal void clear(Walk *w, CXCursor arg, String8 function) {
     }
     look_at_order(w, arg, s.decl, ends, s.name);
     look_at_callers(w, arg, ends, s.name);
-    end_scopes(w, s.decl, ends, b_true);
+    end_scopes(w, s.decl, ends, b_true, b_true);
+}
+
+/* memset(t, 0, sizeof(*t)): nothing is in it */
+internal b32 zeroes(Walk *w, CXCursor c) {
+    String8 name = cx_string(w->l->arena, clang_getCursorSpelling(c));
+    if (!Str8Match(name, Str8Lit("__builtin_memset")) || clang_Cursor_getNumArguments(c) != 3 ||
+        !is_zero(clang_Cursor_getArgument(c, 1)))
+        return b_false;
+    Spot s = spot_of(w, strip_casts(clang_Cursor_getArgument(c, 0)));
+    if (!is_spot(s) || !owners_at(w, s))
+        return b_false;
+    settle(w, c, s, (Taken){ .whole = Own_Never });
+    return b_true;
 }
 
 internal void call(Walk *w, CXCursor c) {
+    if (zeroes(w, c))
+        return;
     Arena *arena = w->l->arena;
     SigNode *sig = called(w, c);
     CursorList parts = parts_of(w, c);
@@ -1244,6 +1335,12 @@ internal void expression(Walk *w, CXCursor c) {
         b32 is_field = target.path.size && Kind_IsOwn(target.field);
         if (!clang_Cursor_isNull(to))
             note_loan(w, to, parts.v[1]);
+        b32 is_behind = clang_getCursorKind(strip(parts.v[0])) == CXCursor_UnaryOperator && is_spot(target);
+        if (is_behind && owners_at(w, target)) { /* *t = (T){ 0 } */
+            Taken t = take_value(w, parts.v[1], b_true, target.name);
+            settle(w, parts.v[1], target, t);
+            return;
+        }
         if ((is_field || !clang_Cursor_isNull(to)) && put(w, parts.v[1], target)) {
             if (!is_field)
                 revive(w, to);
@@ -1598,6 +1695,9 @@ internal void take_views(Walk *w, Arena *arena) {
         view->name = cx_string(w->l->arena, clang_getCursorSpelling(v->decl));
         view->origins = origins;
         CXType type = clang_getCursorType(v->decl);
+        OwnFields fields = { 0 };
+        own_fields(w, Kind_NameBehind(w->l, type), (String8){ 0 }, &fields);
+        view->has_own = fields.count != 0;
         view->is_arena = is_pointer(type) && Str8Match(Kind_NameBehind(w->l, type), Str8Lit("Arena"));
     }
 }

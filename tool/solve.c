@@ -459,7 +459,8 @@ internal b32 raise_region(Solver *s, RegionRule *r) {
     for (OriginSet *o = Region_Origins(s->l->arena, r->from); o; o = o->next) {
         if (!to->is)
             changed |= Region_Add(s->l->arena, &to->set, o->origin);
-        else if (o->origin != to->is && o->origin->kind != Origin_Static && Region_Outlives(o->origin, to->is))
+        else if (o->origin != to->is && o->origin->kind != Origin_Static && Region_Outlives(o->origin, to->is) &&
+                 !Region_Has(o->origin->within, to->is)) /* what it owns ends when it says so */
             changed |= Region_Add(s->l->arena, &to->is->holds, o->origin);
     }
     return changed;

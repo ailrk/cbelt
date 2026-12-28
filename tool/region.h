@@ -57,8 +57,9 @@ OriginSet *Region_Origins(Arena *arena, Region *r);
 b32 Region_Has(OriginSet *set, Origin *origin);
 /* true if it wasn't in */
 b32 Region_Add(Arena *arena, OriginSet **set, Origin *origin);
-/* what lives in one is gone when the other is: itself, or what it points into */
-b32 Region_DiesWith(Origin *origin, Origin *gone);
+/* What lives in one is gone when the other is: itself, or what it points into. kept:
+ * or what it was given to */
+b32 Region_DiesWith(Origin *origin, Origin *gone, b32 kept);
 String8 Region_Said(Arena *arena, Origin *origin);
 /* what lives in `origin` is owned by something in `by` from now on */
 void Region_Keep(Arena *arena, Origin *origin, Origin *by);

@@ -46,28 +46,28 @@ OriginSet *Region_Origins(Arena *arena, Region *r) {
 }
 
 /* above: those on the way here. An arena and what owns it hold each other */
-internal b32 dies_with(Origin *origin, Origin *gone, OriginSet *above) {
+internal b32 dies_with(Origin *origin, Origin *gone, b32 kept, OriginSet *above) {
     if (origin == gone)
         return b_true;
     if (Region_Has(above, origin))
         return b_false;
     OriginSet here = { .next = above, .origin = origin };
     for (OriginSet *s = origin->holds; s; s = s->next)
-        if (dies_with(s->origin, gone, &here))
+        if (dies_with(s->origin, gone, kept, &here))
+            return b_true;
+    for (OriginSet *s = kept ? origin->within : 0; s; s = s->next)
+        if (dies_with(s->origin, gone, kept, &here))
             return b_true;
     return b_false;
 }
 
-b32 Region_DiesWith(Origin *origin, Origin *gone) {
-    return dies_with(origin, gone, 0);
+b32 Region_DiesWith(Origin *origin, Origin *gone, b32 kept) {
+    return dies_with(origin, gone, kept, 0);
 }
 
 void Region_Keep(Arena *arena, Origin *origin, Origin *by) {
-    if (origin == by)
-        return;
-    Region_Add(arena, &origin->within, by);
-    if (by->kind != Origin_Static)
-        Region_Add(arena, &origin->holds, by);
+    if (origin != by)
+        Region_Add(arena, &origin->within, by);
 }
 
 String8 Region_Said(Arena *arena, Origin *origin) {
