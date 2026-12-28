@@ -69,14 +69,14 @@ _Noreturn void CbeltDie(char const *msg);
  * Under AddressSanitizer, memory not pushed is poisoned and there is a gap
  * after each push, so running from one object into the next is caught. */
 
-typedef struct {
+typedef struct Arena {
     u8 *base;
     usize pos;
     usize cap;
     usize peak; /* the most it held since memory was last given back */
 } Arena;
 
-typedef struct {
+typedef struct ArenaTemp {
     Arena *arena;
     usize pos;
 } ArenaTemp;
@@ -255,7 +255,7 @@ void CbeltSort(void *v, usize count, usize size, CbeltOrder *order);
 
 /* ---- strings ---- */
 
-typedef struct {
+typedef struct String8 {
     usize size;
     u8 *str COUNTED(size);
 } String8;
@@ -266,7 +266,7 @@ struct String8Node {
     String8 string;
 };
 
-typedef struct {
+typedef struct String8List {
     String8Node *first;
     String8Node *last;
     usize node_count;
@@ -360,7 +360,7 @@ b32 Str8IsHex(String8 s); /* lowercase, not empty */
  *     BufU64(&b, size);
  *     String8 line = BufDone(&b);     // what was written
  * More than there is room for ends the program. */
-typedef struct {
+typedef struct Buf {
     usize cap;
     u8 *v COUNTED(cap);
     usize at;
@@ -381,7 +381,7 @@ String8 BufDone(Buf *b);
  * What was there before is written over, but stays memory: an old view of it
  * shows something new, and nothing worse. `most` is the biggest n there will be;
  * it is reserved, and only what is used is backed. */
-typedef struct {
+typedef struct Room {
     Arena *arena;
 } Room;
 

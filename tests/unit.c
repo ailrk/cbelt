@@ -1,6 +1,10 @@
 #include "cbelt.h"
 #include "cbelt_short.h"
 
+/* a header may name them without cbelt.h */
+typedef struct Arena Arena;
+typedef struct String8 String8;
+
 #define CBELT_UNSAFE "tests: break the rules on purpose, to see them caught"
 
 #include <stdio.h>
