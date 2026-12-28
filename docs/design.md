@@ -70,7 +70,7 @@ with `-fsanitize=bounds -fsanitize-trap=bounds`. Tried with clang 23.1.4 and gcc
 
 ASan by itself does not see an overrun from one arena object into the next, so
 under ASan cbelt's arenas poison what is not pushed and leave gaps of 16 bytes.
-`ArenaPushPacked` leaves none, for arrays that grow in place.
+`ArenaPushPackedNoZero` leaves none, for arrays that grow in place.
 
 ## Memory
 
@@ -265,7 +265,7 @@ What cbelt's base found, by the gaps it leaves between things under AddressSanit
   view copies them. In lopan's tests the old bytes were still there each time.
 
 Neither is mended in lopan. What growing in place costs: some ten places push one
-thing after another and take them for an array; each had to say so (`ArenaPushPacked`).
+thing after another and take them for an array; each had to say so (`ArenaPushPackedNoZero`).
 
 The checker, on all 47 files as they are: nothing wrong with its scratch arenas, and
 that is so. Each of the 110 releases taken out, then written twice: all noticed.

@@ -49,3 +49,4 @@ check_by : Lint 'r ptr -> SigNode ptr -> VarKind ptr ptr -> unit
 Kind_IsOwn : SigNode ptr -> b32
 Kind_HeadOf : SigType 'r ptr -> String8 'r
 Kind_IsPtr : SigType 'r ptr -> b32
+Kind_IsHeapPush : String8 'a -> int -> b32

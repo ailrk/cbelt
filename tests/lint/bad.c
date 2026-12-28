@@ -100,7 +100,7 @@ void calls(Arena *arena) {
     unsigned_fn(1);            /* said above, once */
     puts("x");                 // expect: no-signature
     other_raw(0);              /* said in other.h */
-    ArenaPush(arena, 4);       // expect: unsafe-call
+    ArenaPushNoZero(arena, 4);       // expect: unsafe-call
     twice(1);
     u32 *p = m;                // expect: pointer-cast
     p = (u32 *)m;              // expect: pointer-cast

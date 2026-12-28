@@ -955,8 +955,8 @@ internal b32 is_array_of(Checker *ck, String8 function, CXType c) {
     String8 array = Kind_NameOf(ck->l, c);
     String8 does = Str8Skip(function, array.size);
     return array.size && Str8HasPrefix(function, array) &&
-           (Str8Match(does, Str8Lit("Push")) || Str8Match(does, Str8Lit("Append")) ||
-            Str8Match(does, Str8Lit("Release")) || Str8Match(does, Str8Lit("Grow")) || Str8Match(does, Str8Lit("Cut")));
+           (Str8Match(does, Str8Lit("Push")) || Str8Match(does, Str8Lit("PushInPlace")) ||
+            Str8Match(does, Str8Lit("Release")) || Str8Match(does, Str8Lit("Cut")));
 }
 
 /* of the types in fn the one with the most places: what CBELT_SLICE and the like made */
@@ -1056,7 +1056,7 @@ internal Ty *infer_call(Checker *ck, CXCursor c) {
             note_arenas(ck, have, arg);
         }
     }
-    if (made && Str8Match(Str8Suffix(name, 6), Str8Lit("Append"))) {
+    if (made && Kind_IsHeapPush(name, count)) {
         /* it is in new memory now, and that is the array's */
         Ty *from = pointer_to(ck, &g_plain, b_false);
         Ty *to = pointer_to(ck, &g_plain, b_false);

@@ -181,21 +181,21 @@ internal void *arena_push(Arena *arena, usize size, usize align, usize gap) {
     return mem;
 }
 
-void *ArenaPushAligned(Arena *arena, usize size, usize align) {
+void *ArenaPushAlignedNoZero(Arena *arena, usize size, usize align) {
     return arena_push(arena, size, align, ARENA_GAP);
 }
 
-void *ArenaPush(Arena *arena, usize size) {
+void *ArenaPushNoZero(Arena *arena, usize size) {
     return arena_push(arena, size, 8, ARENA_GAP);
 }
 
-void *ArenaPushZero(Arena *arena, usize size) {
-    void *mem = ArenaPush(arena, size);
+void *ArenaPush(Arena *arena, usize size) {
+    void *mem = ArenaPushNoZero(arena, size);
     CbeltZeroUsed(arena, mem, size);
     return mem;
 }
 
-void *ArenaPushPacked(Arena *arena, usize size, usize align) {
+void *ArenaPushPackedNoZero(Arena *arena, usize size, usize align) {
     return arena_push(arena, size, align, 0);
 }
 
@@ -203,7 +203,7 @@ void *CbeltPushSlow(Arena *arena, usize elem, usize count, usize align) {
     usize size;
     if (Unlikely(__builtin_mul_overflow(elem, count, &size)))
         CbeltDie("an array too big for any arena");
-    return ArenaPushAligned(arena, size, Max(align, (usize)8));
+    return ArenaPushAlignedNoZero(arena, size, Max(align, (usize)8));
 }
 
 /* mem was just pushed: what of it was written to before is zeroed */
@@ -436,7 +436,7 @@ internal String8 str8_fv(Arena *arena, char const *fmt, va_list args) {
     int need = vsnprintf(probe, sizeof(probe), fmt, copy);
     va_end(copy);
     Assert(need >= 0);
-    u8 *buf = (u8 *)ArenaPushAligned(arena, (usize)need + 1, 1);
+    u8 *buf = (u8 *)ArenaPushAlignedNoZero(arena, (usize)need + 1, 1);
     vsnprintf((char *)buf, (usize)need + 1, fmt, args);
     return Str8(buf, (usize)need);
 }
@@ -468,7 +468,7 @@ String8 Str8ListJoin(Arena *arena, String8List *list, String8 sep) {
     }
     if (over || total + 1 == 0)
         CbeltDie("a string too big to join");
-    u8 *buf = (u8 *)ArenaPushAligned(arena, total + 1, 1);
+    u8 *buf = (u8 *)ArenaPushAlignedNoZero(arena, total + 1, 1);
     u8 *cur = buf;
     for (String8Node *n = list->first; n; n = n->next) {
         if (n->string.size)
@@ -492,7 +492,7 @@ String8 Str8Cat3(Arena *arena, String8 a, String8 b, String8 c) {
     if (__builtin_add_overflow(a.size, b.size, &total) || __builtin_add_overflow(total, c.size, &total) ||
         total + 1 == 0)
         CbeltDie("a string too big to build");
-    u8 *buf = (u8 *)ArenaPushAligned(arena, total + 1, 1);
+    u8 *buf = (u8 *)ArenaPushAlignedNoZero(arena, total + 1, 1);
     if (a.size)
         MemCopy(buf, a.str, a.size);
     if (b.size)
@@ -569,7 +569,11 @@ b32 Str8IsHex(String8 s) {
 /* ---- bytes ---- */
 
 String8 Str8Make(Arena *arena, usize size) {
-    return Str8(ArenaPushAligned(arena, size, 1), size);
+    return Str8(ArenaPushCount(arena, 1, size, 1), size);
+}
+
+String8 Str8MakeNoZero(Arena *arena, usize size) {
+    return Str8(ArenaPushAlignedNoZero(arena, size, 1), size);
 }
 
 void CbeltCopyInto(void *array, usize size, String8 s) {
@@ -620,7 +624,7 @@ void *CbeltGrow(Arena *only, void *v, usize count, usize size) {
     if (v ? v != only->base : ArenaPos(only) != 0)
         CbeltDie("an array that grows in place shares its arena");
     ArenaPopTo(only, count * size); /* what was cut off is written over */
-    u8 *next = ArenaPushPacked(only, size, 1);
+    u8 *next = ArenaPushPackedNoZero(only, size, 1);
     MemZero(next, size);
     return only->base;
 }
@@ -643,7 +647,7 @@ Buf BufOn(String8 room) {
 }
 
 Buf BufMake(Arena *arena, usize cap) {
-    return (Buf){ .cap = cap, .v = (u8 *)ArenaPushAligned(arena, cap, 1) };
+    return (Buf){ .cap = cap, .v = (u8 *)ArenaPushAlignedNoZero(arena, cap, 1) };
 }
 
 /* where the next n bytes go */
@@ -704,10 +708,10 @@ String8 RoomFor(Room *room, usize most, usize n) {
     if (n > room->arena->cap)
         CbeltDie("more than the room can ever hold");
     ArenaClear(room->arena);
-    return Str8(ArenaPushPacked(room->arena, n, 1), n);
+    return Str8(ArenaPushPackedNoZero(room->arena, n, 1), n);
 }
 
-void RoomFree(Room *room) {
+void RoomRelease(Room *room) {
     if (room->arena)
         ArenaRelease(room->arena);
     room->arena = 0;

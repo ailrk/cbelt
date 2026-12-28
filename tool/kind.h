@@ -22,6 +22,9 @@ String8 Kind_HeadOf(SigType *t);
 b32 Kind_IsPtr(SigType *t);
 SigNode *Kind_FindField(Lint *l, String8 owner, String8 name);
 b32 Kind_IsRegion(SigParam *p);
+/* IntsPush(&a, x), of CBELT_HEAP_ARRAY: a moves. With an arena, IntsPush(arena, &a, x),
+ * the old place stays */
+b32 Kind_IsHeapPush(String8 name, int args);
 /* the place-th of those that are given */
 SigParam *Kind_ParamAt(SigNode *type, u32 place);
 /* When something of this type ends, does what lies in its `param` end, too? Only if a

@@ -1594,7 +1594,7 @@ internal b32 zeroes(Walk *w, CXCursor c) {
     return b_true;
 }
 
-/* what CBELT_HEAP_ARRAY makes: IntsAppend(&a, x) moves what was in a, and IntsRelease(&a)
+/* what CBELT_HEAP_ARRAY makes: IntsPush(&a, x) moves what was in a, and IntsRelease(&a)
  * frees it. a.v owns it */
 internal b32 heap_array(Walk *w, CXCursor c) {
     CXCursor fn = clang_getCursorReferenced(c);
@@ -1602,7 +1602,7 @@ internal b32 heap_array(Walk *w, CXCursor c) {
         clang_Cursor_getNumArguments(c) < 1)
         return b_false;
     String8 name = cx_string(w->l->arena, clang_getCursorSpelling(fn));
-    b32 adds = Str8Match(Str8Suffix(name, 6), Str8Lit("Append"));
+    b32 adds = Kind_IsHeapPush(name, clang_Cursor_getNumArguments(c));
     b32 frees = Str8Match(Str8Suffix(name, 7), Str8Lit("Release"));
     if (!adds && !frees)
         return b_false;

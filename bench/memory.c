@@ -145,7 +145,7 @@ int main(void) {
     BENCH("  an array on the heap, 1000 numbers appended", 2000, {
         Ints v = { 0 };
         for (u32 k = 0; k < 1000; k++)
-            IntsAppend(&v, k);
+            IntsPush(&v, k);
         g_sink = v.v;
         IntsRelease(&v);
     });

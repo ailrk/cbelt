@@ -70,11 +70,11 @@ internal void count_wraps(void) {
 }
 internal void size_wraps(void) {
     Arena *a = ArenaAlloc(MB(1));
-    ArenaPush(a, 64);
-    g_sink = (u64)ArenaPush(a, ~(usize)0 - 32);
+    ArenaPushNoZero(a, 64);
+    g_sink = (u64)ArenaPushNoZero(a, ~(usize)0 - 32);
 }
 internal void arena_full(void) {
-    ArenaPush(ArenaAlloc(KB(4)), KB(4) + 1);
+    ArenaPushNoZero(ArenaAlloc(KB(4)), KB(4) + 1);
 }
 internal void scratch_conflicts(void) {
     Arena *both[2] = { ScratchGet(0, 0).arena, 0 };
@@ -117,7 +117,7 @@ internal void test_arena(void) {
     for (u32 i = 0; i < 100; i++)
         zero &= x[i] == 0;
     Check(zero);
-    Check((usize)ArenaPushAligned(a, 1, 64) % 64 == 0);
+    Check((usize)ArenaPushAlignedNoZero(a, 1, 64) % 64 == 0);
 
     ArenaTemp t = ArenaTempBegin(a);
     u8 *big = PushArrayNoZero(a, u8, MB(16));
@@ -128,8 +128,8 @@ internal void test_arena(void) {
     Check(big[0] == 0 && big[MB(8)] == 0 && big[MB(16) - 1] == 0);
 
     ArenaClear(a);
-    u32 *p0 = ArenaPushPacked(a, sizeof(u32) * 3, _Alignof(u32));
-    u32 *p1 = ArenaPushPacked(a, sizeof(u32) * 5, _Alignof(u32));
+    u32 *p0 = ArenaPushPackedNoZero(a, sizeof(u32) * 3, _Alignof(u32));
+    u32 *p1 = ArenaPushPackedNoZero(a, sizeof(u32) * 5, _Alignof(u32));
     Check(p1 == p0 + 3);
     for (u32 i = 0; i < 8; i++)
         p0[i] = i;
@@ -144,7 +144,7 @@ internal void test_arena(void) {
     ScratchThreadFree();
 
     Arena *full = ArenaAlloc(KB(4)); /* the last byte can be used */
-    u8 *all = ArenaPushPacked(full, KB(4), 1);
+    u8 *all = ArenaPushPackedNoZero(full, KB(4), 1);
     all[KB(4) - 1] = 1;
     Check(ArenaPos(full) == KB(4));
     ArenaRelease(full);
@@ -233,7 +233,7 @@ internal void test_bytes(void) {
     u8 id[4] = { 0xde, 0xad, 0x00, 0x0f };
     Buf b = BufMake(a, 33);
     BufStr(&b, Str8Lit("id "));
-    BufHex(&b, Str8Array(id));
+    BufHex(&b, Str8Of(id));
     BufByte(&b, ' ');
     BufU64(&b, 0);
     BufU64(&b, ~(u64)0);
@@ -247,15 +247,15 @@ internal void test_bytes(void) {
     String8 word = Str8Lit("abcdef");
     Check(Str8Match(Str8EatBytes(&word, 4), Str8Lit("abcd")) && Str8EatBytes(&word, 9).size == 2);
     u8 into[4];
-    Str8Into(into, Str8Array(id));
+    Str8Into(into, Str8Of(id));
     Check(MemMatch(into, id, 4));
-    String8 made = Str8Make(a, 2);
+    String8 made = Str8MakeNoZero(a, 2);
     made.str[0] = 'o';
     made.str[1] = 'k';
     Check(Str8Match(made, Str8Lit("ok")));
 
     Small small = { 0 };
-    PushCounted(a, small.numbers, small.few, 200);
+    MakeCounted(a, small.numbers, small.few, 200);
     Check(small.few == 200 && small.numbers[199] == 0);
     U32Slice slice = U32SliceMake(a, 100);
     for (u32 i = 0; i < slice.count; i++)
@@ -268,7 +268,7 @@ internal void test_bytes(void) {
     U32SliceSort((U32Slice){ 0 }, u32_order);
     SetCounted(small.numbers, small.few, U32SliceSub(slice, 0, 3));
     Check(small.few == 3 && small.numbers[2] == 2);
-    String8 run = Str8Make(a, 9);
+    String8 run = Str8MakeNoZero(a, 9);
     Str8Put(run, 0, Str8Lit("ab-------"));
     Str8Run(run, 2, 0, 6);
     Check(Str8Match(run, Str8Lit("abababab-")));
@@ -293,35 +293,35 @@ internal void test_bytes(void) {
     String8 two = RoomFor(&room, MB(1), 100000);
     two.str[99999] = 2;
     Check(one.str == two.str && two.size == 100000 && RoomFor(&room, MB(1), 3).size == 3);
-    RoomFree(&room);
+    RoomRelease(&room);
     Arena *mine = ArenaAlloc(MB(1));
     struct {
         u32 n;
         u32 *v COUNTED(n);
     } grows = { 0 };
     for (u32 i = 0; i < 1000; i++) {
-        GrowCounted(mine, grows.v, grows.n);
+        PushCountedInPlace(mine, grows.v, grows.n);
         Check(grows.v[grows.n - 1] == 0);
         grows.v[grows.n - 1] = i;
     }
     u32 *stays = grows.v;
     CutCounted(grows.v, grows.n, 10);
-    GrowCounted(mine, grows.v, grows.n);
+    PushCountedInPlace(mine, grows.v, grows.n);
     Check(grows.n == 11 && grows.v == stays && grows.v[9] == 9 && grows.v[10] == 0);
     CutCounted(grows.v, grows.n, 0);
-    GrowCounted(mine, grows.v, grows.n);
+    PushCountedInPlace(mine, grows.v, grows.n);
     Check(grows.n == 1 && grows.v[0] == 0);
     ArenaRelease(mine);
     u8 bytes[8];
-    Buf on = BufOn(Str8Array(bytes));
+    Buf on = BufOn(Str8Of(bytes));
     BufU64(&on, 1234);
     BufByte(&on, '.');
     Check(Str8Match(BufDone(&on), Str8Lit("1234.")));
     Arena *only = ArenaAlloc(MB(1));
     U32Array still = { 0 };
-    u32 *first = U32ArrayGrow(only, &still);
+    u32 *first = U32ArrayPushInPlace(only, &still);
     for (u32 i = 1; i < 5000; i++)
-        *U32ArrayGrow(only, &still) = i;
+        *U32ArrayPushInPlace(only, &still) = i;
     *first = 7;
     Check(still.count == 5000 && still.v[0] == 7 && still.v[4999] == 4999);
     ArenaRelease(only);
@@ -332,10 +332,10 @@ internal void load_past_end(void) {
     g_sink = Str8Load32(Str8Lit("abcde"), 2);
 }
 internal void put_past_end(void) {
-    Str8Put(Str8Make(ArenaAlloc(MB(1)), 4), 2, Str8Lit("abc"));
+    Str8Put(Str8MakeNoZero(ArenaAlloc(MB(1)), 4), 2, Str8Lit("abc"));
 }
 internal void run_past_end(void) {
-    Str8Run(Str8Make(ArenaAlloc(MB(1)), 4), 1, 0, 4);
+    Str8Run(Str8MakeNoZero(ArenaAlloc(MB(1)), 4), 1, 0, 4);
 }
 internal void room_too_small(void) {
     Room room = { 0 };
@@ -347,9 +347,9 @@ internal void moved_past_end(void) {
 internal void grown_on_shared(void) {
     Arena *shared = ArenaAlloc(MB(1));
     U32Array a = { 0 };
-    U32ArrayGrow(shared, &a);
-    ArenaPush(shared, 8);
-    U32ArrayGrow(shared, &a);
+    U32ArrayPushInPlace(shared, &a);
+    ArenaPushNoZero(shared, 8);
+    U32ArrayPushInPlace(shared, &a);
 }
 internal void buffer_too_small(void) {
     Buf b = BufMake(ArenaAlloc(MB(1)), 3);
@@ -366,7 +366,7 @@ internal void array_of_other_size(void) {
 }
 internal void count_too_big(void) {
     Small small = { 0 };
-    PushCounted(ArenaAlloc(MB(1)), small.numbers, small.few, 256);
+    MakeCounted(ArenaAlloc(MB(1)), small.numbers, small.few, 256);
 }
 
 typedef struct {
@@ -375,14 +375,14 @@ typedef struct {
 } Two;
 internal void count_of_another(void) {
     Two two = { 0 };
-    PushCounted(ArenaAlloc(MB(1)), two.numbers, two.m, 2);
+    MakeCounted(ArenaAlloc(MB(1)), two.numbers, two.m, 2);
 }
 
 internal void pair_grown_on_shared(void) {
     Arena *shared = ArenaAlloc(MB(1));
     PushStruct(shared, u32);
     Two two = { 0 };
-    GrowCounted(shared, two.numbers, two.n);
+    PushCountedInPlace(shared, two.numbers, two.n);
 }
 
 CBELT_HEAP_ARRAY(Heaps, U32Slice, u32);
@@ -412,20 +412,20 @@ internal void heap(void) {
     HeapFree(0);
     Heaps a = { 0 };
     for (u32 i = 0; i < 1000; i++)
-        HeapsAppend(&a, i);
+        HeapsPush(&a, i);
     Check(a.count == 1000 && a.v[999] == 999 && HeapsView(a).count == 1000);
     HeapsCut(&a, 10);
-    HeapsAppend(&a, 7);
+    HeapsPush(&a, 7);
     Check(a.count == 11 && a.v[9] == 9 && a.v[10] == 7);
     HeapsRelease(&a);
     Check(!a.count && !a.v && !a.cap);
-    HeapsAppend(&a, 3);
+    HeapsPush(&a, 3);
     Check(a.count == 1 && a.v[0] == 3);
     HeapsRelease(&a);
 }
 internal void heap_past_end(void) {
     Heaps a = { 0 };
-    HeapsAppend(&a, 1);
+    HeapsPush(&a, 1);
     g_sink = a.v[g_sink ? 1 : a.count];
 }
 
@@ -474,13 +474,13 @@ internal void arenas_are_zeroed(void) {
         } else if (what == 16) {
             mark[i] = ArenaTempBegin(a[i]);
         } else if (what == 15) {
-            MemSet(ArenaPushPacked(a[i], n, 1), 0xAA, n);
+            MemSet(ArenaPushPackedNoZero(a[i], n, 1), 0xAA, n);
         } else if (what == 14) {
             u64 *p = PushStruct(a[i], u64);
             wrong += *p != 0;
             *p = ~(u64)0;
         } else {
-            u8 *p = what & 1 ? PushArray(a[i], u8, n) : ArenaPushZero(a[i], n);
+            u8 *p = what % 3 == 0 ? PushArray(a[i], u8, n) : what % 3 == 1 ? ArenaPush(a[i], n) : Str8Make(a[i], n).str;
             wrong += !all_are(p, n, 0);
             MemSet(p, 0xAA, n);
         }

@@ -49,18 +49,18 @@ void table_free(Table *t) {
 }
 //@ table_put : clears Table 'v 'k 'r ptr -> String8 'a -> unit ptr 'v -> unit
 void table_put(Table *t, String8 key, void *value) {
-    EntriesAppend(&t->slots, (Entry){ Str8Copy(t->keys, key), value });
+    EntriesPush(&t->slots, (Entry){ Str8Copy(t->keys, key), value });
 }
 //@ table_put_quiet : Table 'v 'k 'r ptr -> String8 'k -> unit ptr 'v -> unit
 void table_put_quiet(Table *t, String8 key, void *value) {
     Entries bigger = { 0 };
-    EntriesAppend(&bigger, (Entry){ key, value });
+    EntriesPush(&bigger, (Entry){ key, value });
     EntriesRelease(&t->slots);                      // expect: region
     t->slots = bigger;
 }
 //@ table_put_short : clears Table 'v 'k 'r ptr -> String8 'a -> unit ptr 'v -> unit
 void table_put_short(Table *t, String8 key, void *value) {
-    EntriesAppend(&t->slots, (Entry){ key, value }); // expect: region
+    EntriesPush(&t->slots, (Entry){ key, value }); // expect: region
 }
 //@ first_value : Table 'v 'k 'r ptr -> unit ptr 'v
 void *first_value(Table *t) {

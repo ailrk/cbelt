@@ -270,7 +270,7 @@ internal void look_not_zeroed(Lint *l, CXCursor c, enum CXCursorKind k) {
     Children in = children_of(c);
     if (k == CXCursor_CStyleCastExpr && in.count && in.count <= ArrayCount(in.v)) {
         String8 made = cx_string(t.arena, clang_getCursorSpelling(strip(in.v[in.count - 1])));
-        if (Str8Match(made, Str8Lit("ArenaPushCount")))
+        if (Str8Match(made, Str8Lit("ArenaPushCountNoZero")))
             check_not_zeroed(l, c, clang_getCursorType(c));
     }
     ScratchRelease(t);

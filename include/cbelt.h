@@ -14,6 +14,13 @@
  *   arenas    all memory; scoped scratch for what is temporary
  *   strings   String8: bytes with their length, never NUL-terminated
  *
+ * How things are named:
+ *   Make      something of a given size, zeroed; Push puts one more into what is there
+ *   NoZero    old contents are in it. Without the word it is zeroed
+ *   Release   gives up an arena, or what has one; Free is only for HeapNew
+ *   Of        looks at what is there already, and copies nothing
+ *   PushArray, PushStruct, ArenaPush: onto the arena they are given
+ *
  * The signatures are in cbelt.cbelt (docs/rules.md). What is unsafe there
  * can't be called from safe code: the raw pushes, Str8C, Str8Range.
  *
@@ -95,15 +102,15 @@ typedef struct ArenaTemp {
 Arena *ArenaAlloc(usize cap);   /* whoever has it releases it, or gives it to something that does */
 Arena *ArenaForever(usize cap); /* the same, never to be released: what is in it lasts as long as the program */
 void ArenaRelease(Arena *arena);
-void *ArenaPushAligned(Arena *arena, usize size, usize align); /* not zeroed; align: a power of two */
-void *ArenaPush(Arena *arena, usize size);                     /* 8-aligned, not zeroed */
-void *ArenaPushZero(Arena *arena, usize size);                 /* 8-aligned, zeroed */
+void *ArenaPushAlignedNoZero(Arena *arena, usize size, usize align); /* not zeroed; align: a power of two */
+void *ArenaPushNoZero(Arena *arena, usize size);                     /* 8-aligned, not zeroed */
+void *ArenaPush(Arena *arena, usize size);                           /* 8-aligned, zeroed */
 /* no gap under ASan either: for an array or a string that grows in place on an arena of its own */
-void *ArenaPushPacked(Arena *arena, usize size, usize align);
+void *ArenaPushPackedNoZero(Arena *arena, usize size, usize align);
 void *CbeltPushSlow(Arena *arena, usize elem, usize count, usize align);
 void CbeltZeroUsed(Arena *arena, void *mem, usize size);
 /* count elements; dies if the size doesn't fit. At least 8-aligned */
-__attribute__((unused)) static inline void *ArenaPushCount(Arena *arena, usize elem, usize count, usize align) {
+__attribute__((unused)) static inline void *ArenaPushCountNoZero(Arena *arena, usize elem, usize count, usize align) {
 #ifndef CBELT_ASAN
     usize size, to = align < 8 ? 8 : align;
     usize start = (arena->pos + to - 1) & ~(to - 1);
@@ -117,9 +124,9 @@ __attribute__((unused)) static inline void *ArenaPushCount(Arena *arena, usize e
 #endif
     return CbeltPushSlow(arena, elem, count, align);
 }
-__attribute__((unused)) static inline void *ArenaPushCountZero(Arena *arena, usize elem, usize count, usize align) {
-    void *mem = ArenaPushCount(arena, elem, count, align);
-    usize size = elem * count; /* it fits: ArenaPushCount looked */
+__attribute__((unused)) static inline void *ArenaPushCount(Arena *arena, usize elem, usize count, usize align) {
+    void *mem = ArenaPushCountNoZero(arena, elem, count, align);
+    usize size = elem * count; /* it fits: ArenaPushCountNoZero looked */
     if (__builtin_constant_p(size) && size <= 256)
         __builtin_memset(mem, 0, size);
     else
@@ -139,8 +146,8 @@ ArenaTemp ScratchGet(Arena **conflict, u32 count);
 #define ScratchRelease(s) ArenaTempEnd(s)
 void ScratchThreadFree(void); /* before a worker thread exits */
 
-#define PushArray(a, T, n)       ((T *)ArenaPushCountZero((a), sizeof(T), (n), _Alignof(T)))
-#define PushArrayNoZero(a, T, n) ((T *)ArenaPushCount((a), sizeof(T), (n), _Alignof(T)))
+#define PushArray(a, T, n)       ((T *)ArenaPushCount((a), sizeof(T), (n), _Alignof(T)))
+#define PushArrayNoZero(a, T, n) ((T *)ArenaPushCountNoZero((a), sizeof(T), (n), _Alignof(T)))
 #define PushStruct(a, T)         PushArray(a, T, 1)
 
 /* ---- slices ----
@@ -189,13 +196,13 @@ void ScratchThreadFree(void); /* before a worker thread exits */
 
 /* A counted pair in a struct of your own, set together: count elements, zeroed.
  *     struct { u32 chunk_count; ChunkRef *chunks COUNTED(chunk_count); ... } m;
- *     PushCounted(arena, m.chunks, m.chunk_count, n);
+ *     MakeCounted(arena, m.chunks, m.chunk_count, n);
  * and from a slice, which it then shares: */
-#define PushCounted(a, pointer, count_field, n)                                                                        \
+#define MakeCounted(a, pointer, count_field, n)                                                                        \
     do {                                                                                                               \
         usize cbelt_count = (n);                                                                                       \
-        __typeof__(pointer) cbelt_new = (__typeof__(pointer))ArenaPushCountZero((a), sizeof(*(pointer)), cbelt_count,  \
-                                                                                _Alignof(__typeof__(*(pointer))));     \
+        __typeof__(pointer) cbelt_new = (__typeof__(pointer))ArenaPushCount((a), sizeof(*(pointer)), cbelt_count,      \
+                                                                            _Alignof(__typeof__(*(pointer))));         \
         if (!CbeltIsPair(pointer, count_field))                                                                        \
             CbeltDie("this is not the count of that pointer");                                                         \
         (count_field) = CbeltFits(cbelt_count, (__typeof__(count_field))cbelt_count);                                  \
@@ -211,8 +218,8 @@ void ScratchThreadFree(void); /* before a worker thread exits */
     } while (0)
 /* One more in a counted pair, zeroed: it is the last, pointer[count_field - 1]. None
  * ever moves, so pointers to them stay good. For that the arena is the pair's alone.
- *     GrowCounted(ix->node_arena, ix->nodes, ix->node_count); */
-#define GrowCounted(only, pointer, count_field)                                                                        \
+ *     PushCountedInPlace(ix->node_arena, ix->nodes, ix->node_count); */
+#define PushCountedInPlace(only, pointer, count_field)                                                                 \
     do {                                                                                                               \
         if (!CbeltIsPair(pointer, count_field))                                                                        \
             CbeltDie("this is not the count of that pointer");                                                         \
@@ -258,7 +265,7 @@ void CbeltSort(void *v, usize count, usize size, CbeltOrder *order);
  *     CBELT_ARRAY(HashArray, HashSlice, Hash);      // after its slice
  *     HashArray a = { 0 };
  *     HashArrayPush(arena, &a, h);                  // a.v[i] as in a slice
- *     Hash *h = HashArrayGrow(own_arena, &a);       // instead of Push: in place, h stays good
+ *     Hash *h = HashArrayPushInPlace(own_arena, &a); // instead of Push: in place, h stays good
  *     HashArrayCut(&a, 1);                          // the first one stays
  *     HashSlice s = HashArrayView(a);               // what it holds now
  * Growing copies to a place twice as big; a view from before still shows the
@@ -282,8 +289,8 @@ void CbeltSort(void *v, usize count, usize size, CbeltOrder *order);
     }                                                                                                                     \
     /* One more, zeroed, and none ever moves: pointers to them stay good. For                                           \
      * this the arena must be the array's alone, or the program ends */ \
-    __attribute__((unused)) static inline T *Name##Grow(Arena *only, Name *a) {                                           \
-        T *next = (T *)ArenaPushPacked(only, sizeof(T), _Alignof(T));                                                     \
+    __attribute__((unused)) static inline T *Name##PushInPlace(Arena *only, Name *a) {                                    \
+        T *next = (T *)ArenaPushPackedNoZero(only, sizeof(T), _Alignof(T));                                               \
         if (a->count && next != a->v + a->count)                                                                          \
             CbeltDie("an array that grows in place shares its arena");                                                    \
         if (!a->count)                                                                                                    \
@@ -311,11 +318,11 @@ void CbeltSort(void *v, usize count, usize size, CbeltOrder *order);
  * and arrays that grow, and move when they do:
  *     CBELT_HEAP_ARRAY(Ints, IntSlice, i32);        // after its slice
  *     Ints a = { 0 };
- *     IntsAppend(&a, 5);                            // pointers into it are no good after this
+ *     IntsPush(&a, 5);                              // pointers into it are no good after this
  *     IntsCut(&a, 1);
  *     IntSlice s = IntsView(a);
  *     IntsRelease(&a);                              // a is empty then, and can be used again
- * With ArenaAlloc and CBELT_ARRAY's Grow an array never moves. */
+ * With ArenaAlloc and CBELT_ARRAY's PushInPlace an array never moves. */
 #define HeapNew(T) ((T *)CbeltHeapNew(sizeof(T)))
 void *CbeltHeapNew(usize size);
 void HeapFree(void *p); /* 0 is fine */
@@ -325,7 +332,7 @@ void *CbeltHeapGrow(void *v, usize elem, usize *cap);
         usize count, cap;                                                                                              \
         T *v COUNTED(count);                                                                                           \
     } Name;                                                                                                            \
-    __attribute__((unused)) static inline void Name##Append(Name *a, T x) {                                            \
+    __attribute__((unused)) static inline void Name##Push(Name *a, T x) {                                              \
         if (a->count == a->cap)                                                                                        \
             a->v = (T *)CbeltHeapGrow(a->v, sizeof(T), &a->cap);                                                       \
         a->count++;                                                                                                    \
@@ -407,10 +414,11 @@ String8 Str8PathJoin(Arena *arena, String8 a, String8 b);
 String8 Str8PathDir(String8 path);  /* "" if no slash */
 String8 Str8PathBase(String8 path); /* what follows the last slash; all of it if none */
 
-/* bytes to be filled in: s.str[i] = ... ; not zeroed */
+/* bytes to be filled in: s.str[i] = ... ; */
 String8 Str8Make(Arena *arena, usize size);
+String8 Str8MakeNoZero(Arena *arena, usize size);
 /* a fixed array as bytes, u8 b[32] say; what isn't an array doesn't compile */
-#define Str8Array(a) ((String8){ .size = sizeof(a) + CbeltIsArray(a), .str = (u8 *)(a) })
+#define Str8Of(a) ((String8){ .size = sizeof(a) + CbeltIsArray(a), .str = (u8 *)(a) })
 /* the other way: s has just as many bytes as the array, or the program ends */
 #define Str8Into(a, s) CbeltCopyInto((a), sizeof(a) + CbeltIsArray(a), (s))
 #define CbeltIsArray(a)                                                                                                \
@@ -458,7 +466,7 @@ typedef struct Buf {
 } Buf;
 
 Buf BufMake(Arena *arena, usize cap);
-Buf BufOn(String8 room); /* over bytes there are: u8 b[24]; BufOn(Str8Array(b)) */
+Buf BufOn(String8 room); /* over bytes there are: u8 b[24]; BufOn(Str8Of(b)) */
 void BufStr(Buf *b, String8 s);
 void BufByte(Buf *b, u8 byte);
 void BufU64(Buf *b, u64 n);          /* in decimal */
@@ -478,6 +486,6 @@ typedef struct Room {
 } Room;
 
 String8 RoomFor(Room *room, usize most, usize n);
-void RoomFree(Room *room);
+void RoomRelease(Room *room);
 
 #endif /* CBELT_H */

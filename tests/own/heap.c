@@ -165,13 +165,13 @@ CBELT_HEAP_ARRAY(Ints, IntSlice, i32);
 i32 array(b32 early) {
     Ints a = { 0 };
     for (i32 i = 0; i < 100; i++)
-        IntsAppend(&a, i);
+        IntsPush(&a, i);
     if (early)
         return 0;                         // expect: own
-    IntsAppend(&a, 1);
+    IntsPush(&a, 1);
     i32 *first = &a.v[0];
     see(first);
-    IntsAppend(&a, 1);
+    IntsPush(&a, 1);
     see(first);                           // expect: region
     IntSlice s = IntsView(a);
     i32 last = s.v[s.count - 1];
@@ -183,18 +183,18 @@ typedef struct { Ints ids; } Holder;
 //@ Holder.ids : own Ints 'r
 //@ hold : clears Holder 'r ptr -> i32 -> unit
 void hold(Holder *h, i32 id) {
-    IntsAppend(&h->ids, id);
+    IntsPush(&h->ids, id);
 }
 //@ hold_silent : Holder 'r ptr -> i32 -> unit
 void hold_silent(Holder *h, i32 id) {
-    IntsAppend(&h->ids, id);              // expect: region
+    IntsPush(&h->ids, id);              // expect: region
 }
 CBELT_HEAP_ARRAY(Unsaid, IntSlice, i32);
 //@ type Unsaid ('r : region)
 //@ unsaid : unit -> unit
 void unsaid(void) {
     Unsaid a = { 0 };
-    UnsaidAppend(&a, 1);                  // expect: own
+    UnsaidPush(&a, 1);                  // expect: own
 }
 //@ pop_leaks : clears List 'r ptr -> i32
 i32 pop_leaks(List *l) {
@@ -220,4 +220,15 @@ void second(List *l) {
     Node *n = first->next;
     first->next = n->next;                // expect: option
     HeapFree(n);
+}
+
+CBELT_ARRAY(OnArena, IntSlice, i32);
+//@ type OnArena ('r : region)
+//@ arena_push_stays : Arena 'r ptr -> i32
+i32 arena_push_stays(Arena *arena) {
+    OnArena a = { 0 };
+    OnArenaPush(arena, &a, 1);
+    i32 *first = &a.v[0];
+    OnArenaPush(arena, &a, 2); // it may move, but the old place is still there
+    return *first;
 }

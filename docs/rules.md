@@ -238,7 +238,7 @@ that is to last as long as the program is `ArenaForever`'s. A field may be own:
   a struct it was given says so.
 
 `CBELT_HEAP_ARRAY(Ints, IntSlice, i32)` makes an array that grows on the heap, with
-`Ints.v : own i32 ptr 'r option`. `IntsAppend(&a, x)` may move it, so pointers into it
+`Ints.v : own i32 ptr 'r option`. `IntsPush(&a, x)` may move it, so pointers into it
 are dead after that.
 
 Not followed, and refused: an owner in an array (`v[i]`), a place reached by `T **`, and

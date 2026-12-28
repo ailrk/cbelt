@@ -145,6 +145,10 @@ internal String8 params_said(Arena *arena, SigParam *params) {
     return parts.node_count ? Str8ListJoin(arena, &parts, Str8Lit(" ")) : Str8Lit("nothing");
 }
 
+b32 Kind_IsHeapPush(String8 name, int args) {
+    return args == 2 && Str8Match(Str8Suffix(name, 4), Str8Lit("Push"));
+}
+
 SigParam *Kind_ParamAt(SigNode *type, u32 place) {
     SigParam *p = type ? type->sig.params : 0;
     for (; p; p = p->next) {
