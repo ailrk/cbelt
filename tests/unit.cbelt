@@ -16,3 +16,12 @@ scratch_conflicts : unit -> unit
 test_arena : unit -> unit
 test_slice : unit -> unit
 test_string : unit -> unit
+type Small ('r : region)
+u32_order : u32 const ptr -> u32 const ptr -> int
+test_bytes : unit -> unit
+buffer_too_small : unit -> unit
+number_past_end : unit -> unit
+array_of_other_size : unit -> unit
+count_too_big : unit -> unit
+count_of_another : unit -> unit
+type Two ('r : region)

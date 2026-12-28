@@ -112,6 +112,7 @@ void ScratchThreadFree(void); /* before a worker thread exits */
  *     CBELT_SLICE(HashSlice, Hash);
  *     HashSlice ids = HashSliceMake(arena, n);      // zeroed
  *     for (usize i = 0; i < ids.count; i++) ... ids.v[i] ...
+ *     HashSliceSort(ids, by_bytes);                 // CbeltOrder
  *     HashSlice some = HashSliceSub(ids, lo, hi);   // [lo, hi), cut to what there is
  * Index through the slice: `Hash *p = ids.v; p[i]` is not checked. */
 #define CBELT_SLICE(Name, T)                                                                                           \
@@ -127,7 +128,50 @@ void ScratchThreadFree(void); /* before a worker thread exits */
         lo = lo < hi ? lo : hi;                                                                                        \
         return (Name){ .count = hi - lo, .v = s.v ? s.v + lo : s.v };                                                  \
     }                                                                                                                  \
+    __attribute__((unused)) static inline void Name##Sort(Name s, CbeltOrder *order) {                                 \
+        CbeltSort(s.v, s.count, sizeof(T), order);                                                                     \
+    }                                                                                                                  \
     _Static_assert(1, "")
+
+/* A counted pair in a struct of your own, set together: count elements, zeroed.
+ *     struct { u32 chunk_count; ChunkRef *chunks COUNTED(chunk_count); ... } m;
+ *     PushCounted(arena, m.chunks, m.chunk_count, n);
+ * and from a slice, which it then shares: */
+#define PushCounted(a, pointer, count_field, n)                                                                        \
+    do {                                                                                                               \
+        usize cbelt_count = (n);                                                                                       \
+        __typeof__(pointer) cbelt_new = (__typeof__(pointer))ArenaPushCountZero((a), sizeof(*(pointer)), cbelt_count,  \
+                                                                                _Alignof(__typeof__(*(pointer))));     \
+        if (!CbeltIsPair(pointer, count_field))                                                                        \
+            CbeltDie("this is not the count of that pointer");                                                         \
+        (count_field) = CbeltFits(cbelt_count, (__typeof__(count_field))cbelt_count);                                  \
+        (pointer) = cbelt_new;                                                                                         \
+    } while (0)
+#define SetCounted(pointer, count_field, slice)                                                                        \
+    do {                                                                                                               \
+        __typeof__(slice) cbelt_slice = (slice);                                                                       \
+        if (!CbeltIsPair(pointer, count_field))                                                                        \
+            CbeltDie("this is not the count of that pointer");                                                         \
+        (count_field) = CbeltFits(cbelt_slice.count, (__typeof__(count_field))cbelt_slice.count);                      \
+        (pointer) = cbelt_slice.v;                                                                                     \
+    } while (0)
+/* is count_field the one that COUNTED names for the pointer? The compiler knows,
+ * and there is nothing left of the question when it is optimized */
+#ifdef __has_builtin
+#if __has_builtin(__builtin_counted_by_ref)
+#define CbeltIsPair(pointer, count_field) ((void *)__builtin_counted_by_ref(pointer) == (void *)&(count_field))
+#endif
+#endif
+#ifndef CbeltIsPair
+#define CbeltIsPair(pointer, count_field) 1
+#endif
+/* a u32 count_field can't hold every usize */
+usize CbeltFits(usize count, usize as_field);
+
+/* sorts the slice in place, by order(&a, &b): < 0, 0 or > 0. Its parameters are
+ * void const * to C, and T const ptr to cbelt */
+typedef int CbeltOrder(void const *a, void const *b);
+void CbeltSort(void *v, usize count, usize size, CbeltOrder *order);
 
 /* ---- arrays that grow ----
  *     CBELT_ARRAY(HashArray, HashSlice, Hash);      // after its slice
@@ -221,9 +265,47 @@ String8 Str8PathJoin(Arena *arena, String8 a, String8 b);
 String8 Str8PathDir(String8 path);  /* "" if no slash */
 String8 Str8PathBase(String8 path); /* what follows the last slash; all of it if none */
 
+/* bytes to be filled in: s.str[i] = ... ; not zeroed */
+String8 Str8Make(Arena *arena, usize size);
+/* a fixed array as bytes, u8 b[32] say; what isn't an array doesn't compile */
+#define Str8Array(a) ((String8){ .size = sizeof(a) + CbeltIsArray(a), .str = (u8 *)(a) })
+/* the other way: s has just as many bytes as the array, or the program ends */
+#define Str8Into(a, s) CbeltCopyInto((a), sizeof(a) + CbeltIsArray(a), (s))
+#define CbeltIsArray(a)                                                                                                \
+    (0 *                                                                                                               \
+     sizeof(struct { int not_an_array : __builtin_types_compatible_p(__typeof__(a), __typeof__(&(a)[0])) ? -1 : 1; }))
+void CbeltCopyInto(void *array, usize size, String8 s);
+
+/* the first n bytes, taken off *s; fewer if there are no more */
+String8 Str8EatBytes(String8 *s, usize n);
+/* a little-endian number of n bytes, taken off *s. That there are as many is for
+ * who calls to see to: the program ends if not */
+u64 Str8EatLE(String8 *s, u32 n);
+
 /* numbers: read up to the first byte that is no digit; too big wraps */
 u64 Str8ToU64(String8 s, u32 base);
 i64 Str8ToI64(String8 s);
 b32 Str8IsHex(String8 s); /* lowercase, not empty */
+
+/* ---- writing into a buffer whose size is known ----
+ *     Buf b = BufMake(arena, 40);
+ *     BufStr(&b, name);
+ *     BufByte(&b, ' ');
+ *     BufU64(&b, size);
+ *     String8 line = BufDone(&b);     // what was written
+ * More than there is room for ends the program. */
+typedef struct {
+    usize cap;
+    u8 *v COUNTED(cap);
+    usize at;
+} Buf;
+
+Buf BufMake(Arena *arena, usize cap);
+void BufStr(Buf *b, String8 s);
+void BufByte(Buf *b, u8 byte);
+void BufU64(Buf *b, u64 n);          /* in decimal */
+void BufLE(Buf *b, u64 n, u32 size); /* little-endian, in size bytes */
+void BufHex(Buf *b, String8 bytes);  /* two digits a byte, lowercase */
+String8 BufDone(Buf *b);
 
 #endif /* CBELT_H */

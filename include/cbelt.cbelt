@@ -5,7 +5,9 @@ type ArenaTemp ('r : region)
 type String8 ('r : region)
 type String8List ('r : region)
 type String8Node ('r : region)
+type Buf ('r : region)
 Arena.base : u8 ptr 'r
+Buf.v : u8 ptr 'r
 ArenaTemp.arena : Arena 'r ptr static
 String8.str : u8 ptr 'r
 String8Node.next : String8Node 'r ptr 'r
@@ -67,3 +69,19 @@ unsafe ArenaPopTo : Arena 'r ptr -> usize -> unit
 // they trust the pointers they are given
 unsafe Str8C : char const ptr 'r -> String8 'r
 unsafe Str8Range : u8 ptr 'r -> u8 ptr 'r -> String8 'r
+
+Str8Make : Arena 'r ptr -> usize -> String8 'r
+Str8EatBytes : String8 'a ptr -> usize -> String8 'a
+Str8EatLE : String8 'a ptr -> u32 -> u64
+BufMake : Arena 'r ptr -> usize -> Buf 'r
+BufStr : Buf 'r ptr -> String8 'a -> unit
+BufByte : Buf 'r ptr -> u8 -> unit
+BufU64 : Buf 'r ptr -> u64 -> unit
+BufLE : Buf 'r ptr -> u64 -> u32 -> unit
+BufHex : Buf 'r ptr -> String8 'a -> unit
+BufDone : Buf 'r ptr -> String8 'r
+
+// behind the macros and what CBELT_SLICE makes: they give the right sizes
+CbeltFits : usize -> usize -> usize
+unsafe CbeltCopyInto : 'a ptr -> usize -> String8 'b -> unit
+unsafe CbeltSort : 'a ptr -> usize -> usize -> ('a const ptr -> 'a const ptr -> int) -> unit

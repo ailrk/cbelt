@@ -686,6 +686,33 @@ internal Ty *call_of_value(Checker *ck, CXCursor c, Ty *fn) {
     return fn->kind == Ty_Function ? fn->result : type_from_c(ck, clang_getCursorType(c), 0);
 }
 
+internal enum CXVisitorResult look_for_v(CXCursor field, CXClientData data) {
+    CXCursor *v = data;
+    ArenaTemp t = ScratchGet(0, 0);
+    if (Str8Match(cx_string(t.arena, clang_getCursorSpelling(field)), Str8Lit("v")))
+        *v = field;
+    ScratchRelease(t);
+    return CXVisit_Continue;
+}
+
+/* HashSliceSort(ids, order): order is given two of what is in ids */
+internal Ty *order_of(Checker *ck, Ty *slice, CXType sort) {
+    CXCursor v = clang_getNullCursor();
+    clang_Type_visitFields(clang_getCanonicalType(clang_getArgType(sort, 0)), look_for_v, &v);
+    if (clang_Cursor_isNull(v))
+        return &g_plain;
+    Ty *items = Solve_Known(field_type(ck, slice, v));
+    Ty *f = new_type(ck, Ty_Function);
+    for (u32 i = 0; i < 2; i++) {
+        Ty *param = new_type(ck, Ty_Open);
+        param->inner = pointer_to(ck, items->inner, b_true);
+        param->next = f->params;
+        f->params = param;
+    }
+    f->result = Solve_NewNumber(&ck->solver, Number_Plain, 0);
+    return f;
+}
+
 internal Ty *infer_call(Checker *ck, CXCursor c) {
     CXCursor fn = clang_getCursorReferenced(c);
     int count = clang_Cursor_getNumArguments(c);
@@ -734,11 +761,16 @@ internal Ty *infer_call(Checker *ck, CXCursor c) {
         in.shared_name = Str8Lit("'r");
     }
     CXType type = clang_getCursorType(fn);
+    Ty *first = &g_plain;
     for (int i = 0; i < count; i++) {
         CXCursor arg = clang_Cursor_getArgument(c, (unsigned)i);
         Ty *have = infer(ck, arg);
         if (made && i < clang_getNumArgTypes(type)) {
             Ty *want = type_from_c(ck, clang_getArgType(type, (unsigned)i), &in);
+            if (i == 0)
+                first = have;
+            if (i == 1 && Str8Match(Str8Suffix(name, 4), Str8Lit("Sort")))
+                want = order_of(ck, first, type);
             if (want->kind == Ty_Ptr)
                 want->region = Region_New(ck->l->arena); /* the array itself may be anywhere */
             goes(ck, have, want, arg, argument_said(ck, name, (u32)i + 1));

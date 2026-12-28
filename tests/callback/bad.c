@@ -115,6 +115,8 @@ void later(Arena *arena) {
 }
 
 CBELT_SLICE(PlainSlice, Plain);
+CBELT_SLICE(StringSlice, String8);
+//@ type StringSlice ('r : region)
 //@ type PlainSlice ('r : region)
 //@ sorts : PlainSlice 'r -> String8 'a -> unit
 void sorts(PlainSlice s, String8 name) {
@@ -131,6 +133,14 @@ void two_names(void) {
     use_known(p);
     use_tag(&k);
     use_tag(p);
+}
+
+//@ sorted_slices : PlainSlice 'r -> StringSlice 'r -> unit
+void sorted_slices(PlainSlice s, StringSlice t) {
+    PlainSliceSort(s, by_n);
+    PlainSliceSort(s, by_name);           // expect: type
+    StringSliceSort(t, by_name);
+    StringSliceSort(t, by_n);             // expect: type
 }
 
 //@ hidden : 'a ptr -> unit

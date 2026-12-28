@@ -4,3 +4,4 @@ arena_push : Arena 'r ptr -> usize -> usize -> usize -> 'a ptr 'r
 arena_give_back : Arena 'r ptr -> unit
 is_space : u8 -> b32
 str8_fv : Arena 'r ptr -> char const ptr -> va_list -> String8 'r
+buf_take : Buf 'r ptr -> usize -> u8 ptr 'r

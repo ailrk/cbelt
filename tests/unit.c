@@ -200,7 +200,89 @@ internal void test_string(void) {
     ArenaRelease(a);
 }
 
+typedef struct {
+    u8 few;
+    u32 *numbers COUNTED(few);
+} Small;
+
+internal int u32_order(void const *a, void const *b) {
+    u32 x = *(u32 const *)a, y = *(u32 const *)b;
+    return x < y ? -1 : x > y;
+}
+
+internal void test_bytes(void) {
+    Arena *a = ArenaAlloc(MB(1));
+    u8 id[4] = { 0xde, 0xad, 0x00, 0x0f };
+    Buf b = BufMake(a, 33);
+    BufStr(&b, Str8Lit("id "));
+    BufHex(&b, Str8Array(id));
+    BufByte(&b, ' ');
+    BufU64(&b, 0);
+    BufU64(&b, ~(u64)0);
+    Check(Str8Match(BufDone(&b), Str8Lit("id dead000f 018446744073709551615")));
+    Buf le = BufMake(a, 12);
+    BufLE(&le, 0x01020304, 4);
+    BufLE(&le, ~(u64)1, 8);
+    String8 s = BufDone(&le);
+    Check(s.size == 12 && s.str[0] == 4 && s.str[3] == 1);
+    Check(Str8EatLE(&s, 4) == 0x01020304 && Str8EatLE(&s, 8) == ~(u64)1 && !s.size);
+    String8 word = Str8Lit("abcdef");
+    Check(Str8Match(Str8EatBytes(&word, 4), Str8Lit("abcd")) && Str8EatBytes(&word, 9).size == 2);
+    u8 into[4];
+    Str8Into(into, Str8Array(id));
+    Check(MemMatch(into, id, 4));
+    String8 made = Str8Make(a, 2);
+    made.str[0] = 'o';
+    made.str[1] = 'k';
+    Check(Str8Match(made, Str8Lit("ok")));
+
+    Small small = { 0 };
+    PushCounted(a, small.numbers, small.few, 200);
+    Check(small.few == 200 && small.numbers[199] == 0);
+    U32Slice slice = U32SliceMake(a, 100);
+    for (u32 i = 0; i < slice.count; i++)
+        slice.v[i] = (i * 37) % 100;
+    U32SliceSort(slice, u32_order);
+    b32 sorted = b_true;
+    for (u32 i = 0; i < slice.count; i++)
+        sorted &= slice.v[i] == i;
+    Check(sorted);
+    U32SliceSort((U32Slice){ 0 }, u32_order);
+    SetCounted(small.numbers, small.few, U32SliceSub(slice, 0, 3));
+    Check(small.few == 3 && small.numbers[2] == 2);
+    ArenaRelease(a);
+}
+
+internal void buffer_too_small(void) {
+    Buf b = BufMake(ArenaAlloc(MB(1)), 3);
+    BufStr(&b, Str8Lit("four"));
+}
+internal void number_past_end(void) {
+    String8 s = Str8Lit("abc");
+    g_sink = Str8EatLE(&s, 4);
+}
+internal void array_of_other_size(void) {
+    u8 into[4];
+    Str8Into(into, Str8Lit("abc"));
+    g_sink = into[0];
+}
+internal void count_too_big(void) {
+    Small small = { 0 };
+    PushCounted(ArenaAlloc(MB(1)), small.numbers, small.few, 256);
+}
+
+typedef struct {
+    u32 n, m;
+    u32 *numbers COUNTED(n);
+} Two;
+internal void count_of_another(void) {
+    Two two = { 0 };
+    PushCounted(ArenaAlloc(MB(1)), two.numbers, two.m, 2);
+}
+
 int main(void) {
+    Check(crashes(count_of_another));
+    test_bytes();
     test_arena();
     test_slice();
     test_string();
@@ -211,6 +293,10 @@ int main(void) {
     Check(crashes(count_wraps));
     Check(crashes(size_wraps));
     Check(crashes(arena_full));
+    Check(crashes(buffer_too_small));
+    Check(crashes(number_past_end));
+    Check(crashes(array_of_other_size));
+    Check(crashes(count_too_big));
     Check(crashes(scratch_conflicts));
 #ifdef ASAN
     Check(crashes(bare_pointer_into_next));

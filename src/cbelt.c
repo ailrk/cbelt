@@ -482,3 +482,98 @@ b32 Str8IsHex(String8 s) {
     }
     return s.size > 0;
 }
+
+/* ---- bytes ---- */
+
+String8 Str8Make(Arena *arena, usize size) {
+    return Str8(ArenaPushAligned(arena, size, 1), size);
+}
+
+void CbeltCopyInto(void *array, usize size, String8 s) {
+    if (s.size != size)
+        CbeltDie("bytes copied into an array of another size");
+    MemCopy(array, s.str, size);
+}
+
+String8 Str8EatBytes(String8 *s, usize n) {
+    String8 head = Str8Prefix(*s, n);
+    *s = Str8Skip(*s, n);
+    return head;
+}
+
+u64 Str8EatLE(String8 *s, u32 n) {
+    if (n > 8 || s->size < n)
+        CbeltDie("a number read past the end of its bytes");
+    u64 v = 0;
+    for (u32 i = 0; i < n; i++)
+        v |= (u64)s->str[i] << (8 * i);
+    *s = Str8Skip(*s, n);
+    return v;
+}
+
+usize CbeltFits(usize count, usize as_field) {
+    if (count != as_field)
+        CbeltDie("a count too big for its field");
+    return count;
+}
+
+void CbeltSort(void *v, usize count, usize size, CbeltOrder *order) {
+    if (count > 1)
+        qsort(v, count, size, order);
+}
+
+/* ---- a buffer ---- */
+
+Buf BufMake(Arena *arena, usize cap) {
+    return (Buf){ .cap = cap, .v = (u8 *)ArenaPushAligned(arena, cap, 1) };
+}
+
+/* where the next n bytes go */
+internal u8 *buf_take(Buf *b, usize n) {
+    if (Unlikely(n > b->cap - b->at))
+        CbeltDie("a buffer too small for what is written");
+    u8 *p = b->v + b->at;
+    b->at += n;
+    return p;
+}
+
+void BufStr(Buf *b, String8 s) {
+    u8 *p = buf_take(b, s.size);
+    if (s.size)
+        MemCopy(p, s.str, s.size);
+}
+
+void BufByte(Buf *b, u8 byte) {
+    *buf_take(b, 1) = byte;
+}
+
+void BufU64(Buf *b, u64 n) {
+    u8 digits[20];
+    u32 at = sizeof(digits);
+    do {
+        digits[--at] = (u8)('0' + n % 10);
+        n /= 10;
+    } while (n);
+    BufStr(b, Str8(digits + at, sizeof(digits) - at));
+}
+
+void BufLE(Buf *b, u64 n, u32 size) {
+    Assert(size <= 8);
+    u8 *p = buf_take(b, size);
+    for (u32 i = 0; i < size; i++)
+        p[i] = (u8)(n >> (8 * i));
+}
+
+void BufHex(Buf *b, String8 bytes) {
+    static char const digits[] = "0123456789abcdef";
+    Assert(bytes.size <= ~(usize)0 / 2);
+    u8 *p = buf_take(b, bytes.size * 2);
+    for (usize i = 0; i < bytes.size; i++) {
+        p[2 * i] = (u8)digits[bytes.str[i] >> 4];
+        p[2 * i + 1] = (u8)digits[bytes.str[i] & 15];
+    }
+}
+
+String8 BufDone(Buf *b) {
+    return Str8(b->v, b->at);
+}

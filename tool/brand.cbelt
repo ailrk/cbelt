@@ -58,3 +58,5 @@ is_opaque : SigNode ptr -> SigType 'r ptr -> b32
 look_through_void : Checker 'r ptr -> Ty ptr -> Ty ptr -> CXCursor -> String8 'a -> unit
 type_of_function : Checker 'r ptr -> CXCursor -> CXCursor -> Ty ptr 'r
 call_of_value : Checker 'r ptr -> CXCursor -> Ty ptr -> Ty ptr 'r
+look_for_v : CXCursor -> CXClientData -> enum CXVisitorResult
+order_of : Checker 'r ptr -> Ty ptr 'r -> CXType -> Ty ptr 'r
