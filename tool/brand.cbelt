@@ -29,7 +29,7 @@ Brand_Check : Lint 'r ptr -> BrandFacts
 type_of_name : Checker 'r ptr -> String8 'a -> Bindings ptr -> Ty ptr 'r
 is_c_number : Checker 'r ptr -> String8 'a -> b32
 bound_before : Checker 'r ptr -> Bound ptr -> Brand ptr -> String8 'a -> Bound ptr 'r
-brand_from_arg : Checker 'r ptr -> SigType 'r ptr -> Bindings ptr -> Brand ptr 'r
+brand_from_arg : Checker 'r ptr -> SigType 'r ptr -> Bindings ptr -> String8 'a -> Brand ptr 'r
 local_type : Checker 'r ptr -> CXType -> Ty ptr 'r
 keep_bounds : Checker 'r ptr -> Bindings ptr -> Ty ptr -> CXCursor -> String8 'a -> unit
 as_number : Checker 'r ptr -> Ty ptr -> Ty ptr 'r
@@ -40,7 +40,7 @@ new_origin : Checker 'r ptr -> OriginKind -> String8 'a -> Origin ptr 'r
 static_region : Checker 'r ptr -> Region ptr 'r
 new_scope : Checker 'r ptr -> CXCursor -> Region ptr 'r
 new_region : Checker 'r ptr -> Bindings ptr -> String8 'a -> Region ptr 'r
-unsaid_region : Checker 'r ptr -> Bindings ptr -> Region ptr 'r
+unsaid_region : Checker 'r ptr -> Bindings ptr -> b32 -> Region ptr 'r
 region_from_arg : Checker 'r ptr -> String8 'a -> Bindings ptr -> Region ptr 'r
 is_on_stack : CXCursor -> b32
 keep_where : Checker 'r ptr -> SigNode ptr -> Bindings ptr -> CXCursor -> String8 'a -> unit
@@ -60,3 +60,6 @@ type_of_function : Checker 'r ptr -> CXCursor -> CXCursor -> Ty ptr 'r
 call_of_value : Checker 'r ptr -> CXCursor -> Ty ptr -> Ty ptr 'r
 look_for_v : CXCursor -> CXClientData -> enum CXVisitorResult
 order_of : Checker 'r ptr -> Ty ptr 'r -> CXType -> Ty ptr 'r
+kind_at : Checker 'r ptr -> String8 'a -> u32 -> String8 'r
+count_regions : SigNode ptr option -> u32
+takes_two_regions : Checker 'r ptr -> CXCursor -> b32

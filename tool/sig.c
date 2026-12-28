@@ -136,6 +136,14 @@ internal SigType *parse_bounded(Parser *p, SigType *of) {
 
 internal SigType *parse_type(Parser *p);
 
+/* locks u32 ptr */
+internal SigType *parse_lock(Parser *p, SigLock lock) {
+    advance(p);
+    SigType *t = parse_type(p);
+    t->lock = lock;
+    return t;
+}
+
 /* own ArenaTemp 'r */
 internal SigType *parse_own(Parser *p) {
     advance(p);
@@ -147,6 +155,12 @@ internal SigType *parse_own(Parser *p) {
 internal SigType *parse_type(Parser *p) {
     if (tok_is(p, Str8Lit("own")))
         return parse_own(p);
+    if (tok_is(p, Str8Lit("locks")))
+        return parse_lock(p, SigLock_Locks);
+    if (tok_is(p, Str8Lit("unlocks")))
+        return parse_lock(p, SigLock_Unlocks);
+    if (tok_is(p, Str8Lit("locked")))
+        return parse_lock(p, SigLock_Locked);
     SigType *t = make(p, SigType_Name, p->tok, 0);
     if (p->kind == Tok_Open) {
         advance(p);
@@ -167,7 +181,8 @@ internal SigType *parse_type(Parser *p) {
     if (p->error.size)
         return t;
     advance(p);
-    while ((p->kind == Tok_Ident || p->kind == Tok_Var || p->kind == Tok_Open) && !tok_is(p, Str8Lit("where"))) {
+    while ((p->kind == Tok_Ident || p->kind == Tok_Var || p->kind == Tok_Open) && !tok_is(p, Str8Lit("where")) &&
+           !tok_is(p, Str8Lit("under"))) {
         if (p->kind == Tok_Open) {
             t = parse_bounded(p, t);
             continue;
@@ -313,6 +328,10 @@ internal void parse_typing(Parser *p, Sig *sig) {
         sig->kind = Sig_Const;
     if (sig->unsafe && sig->kind == Sig_Const)
         fail(p, Str8Lit("'->' (a function's type)"));
+    if (sig->kind == Sig_Field && tok_is(p, Str8Lit("under"))) {
+        advance(p);
+        sig->under = take(p, Tok_Ident, Str8Lit("a lock beside the field"));
+    }
     if (tok_is(p, Str8Lit("where")))
         sig->where = parse_where(p);
     if (p->kind != Tok_End)

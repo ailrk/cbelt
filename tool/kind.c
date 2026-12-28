@@ -372,6 +372,25 @@ internal b32 takes_all_of(SigNode *type, SigNode *element) {
     return b_true;
 }
 
+typedef struct {
+    String8 name;
+    b32 found;
+} FieldName;
+
+internal enum CXVisitorResult look_name(CXCursor field, CXClientData data) {
+    FieldName *is = data;
+    ArenaTemp t = ScratchGet(0, 0);
+    is->found |= Str8Match(cx_string(t.arena, clang_getCursorSpelling(field)), is->name);
+    ScratchRelease(t);
+    return CXVisit_Continue;
+}
+
+internal b32 has_field(CXCursor record, String8 name) {
+    FieldName is = { .name = name };
+    clang_Type_visitFields(clang_getCursorType(record), look_name, &is);
+    return is.found;
+}
+
 internal enum CXVisitorResult look_field(CXCursor field, CXClientData data) {
     FieldWalk *w = data;
     Lint *l = w->l;
@@ -385,6 +404,10 @@ internal enum CXVisitorResult look_field(CXCursor field, CXClientData data) {
             continue;
         found = b_true;
         n->bound = b_true;
+        if (n->sig.under.size && !has_field(clang_getCursorSemanticParent(field), n->sig.under))
+            complain(
+                l, n,
+                Str8F(l->arena, "'%.*s' has no '%.*s' to be under", Str8Expand(w->owner), Str8Expand(n->sig.under)));
         if (!matches(l, n->sig.type, type, b_true))
             report_at(l, n->file, n->line, n->col, "signature",
                       Str8F(l->arena, "not the C type of '%.*s.%.*s', which is: %.*s", Str8Expand(w->owner),

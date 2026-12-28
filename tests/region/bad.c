@@ -66,6 +66,29 @@ u32 values(String8 given, Item *item) {
     return n;
 }
 
+//@ names_elsewhere : Arena 'r ptr -> String8 'r -> String8 'r
+String8 names_elsewhere(Arena *arena, String8 given) {
+    ArenaTemp t = ScratchGet(&arena, 1);
+    Names names = NamesMake(t.arena, 2);
+    names.v[0] = given;
+    names.v[1] = name_of(arena, 1);
+    String8 first = names.v[0];
+    NameArray more = { 0 };
+    NameArrayPush(t.arena, &more, given);
+    Names view = NameArrayView(more);
+    String8 last = NamesSub(view, 0, 1).v[0];
+    Names wrong = NamesMake(t.arena, 1);
+    wrong.v[0] = name_of(t.arena, 1);
+    String8 gone = wrong.v[0];
+    ScratchRelease(t);
+    look(first);
+    look(last);
+    look(gone);                           // expect: region
+    look(names.v[0]);                     // expect: region
+    look(view.v[0]);                      // expect: region
+    return first;
+}
+
 //@ loops : u32 -> unit
 void loops(u32 n) {
     String8 last = Str8Lit("");

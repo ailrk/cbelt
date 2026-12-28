@@ -53,3 +53,13 @@ take_views : Walk 'r ptr -> Arena 'r ptr -> unit
 value_in_variable : Walk 'r ptr -> CXCursor -> CXCursor
 look_at_use : Walk 'r ptr -> ArenaUse ptr -> Owner ptr -> Origin ptr -> unit
 look_at_arenas : Walk 'r ptr -> CXCursor -> unit
+path_of : Walk 'r ptr -> CXCursor -> String8 'r
+is_in : String8 'a -> String8 'b -> b32
+is_of_param : Walk 'r ptr -> String8 'a -> SigLock -> b32
+is_held_by_caller : Walk 'r ptr -> String8 'a -> b32
+lock_state : Walk 'r ptr -> CXCursor -> String8 'a -> u8 ptr 'r option
+held_in : Walk 'r ptr -> String8 'a -> u8
+say_lock : Walk 'r ptr -> CXCursor -> String8 'a -> unit
+use_lock : Walk 'r ptr -> CXCursor -> SigLock -> String8 'a -> unit
+leave_locks : Walk 'r ptr -> CXSourceLocation -> unit
+look_at_guard : Walk 'r ptr -> CXCursor -> unit

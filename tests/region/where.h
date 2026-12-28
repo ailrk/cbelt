@@ -4,6 +4,8 @@
 CBELT_SLICE(StrSlice, String8);
 CBELT_ARRAY(StrArray, StrSlice, String8);
 CBELT_SLICE(U32Slice, u32);
+CBELT_SLICE(Names, String8);
+CBELT_ARRAY(NameArray, Names, String8);
 typedef struct { String8 name; u32 *counts; u32 n; } Item;
 typedef struct { String8 dir; Arena *arena; } Program;
 String8 name_of(Arena *arena, u32 n);

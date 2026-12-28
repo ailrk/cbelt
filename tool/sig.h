@@ -9,10 +9,11 @@
  *   kind NAME = NAME (| NAME)*         a closed set of brands; a kind among them is a group
  *   type NAME ('a : KIND)*             what a C type takes; (+'r : region): it only makes things there
  *   newtype NAME ('a : KIND)* = NAME   a number with a meaning, a NAME in C
+ *   STRUCT.NAME : TYPE under LOCK      only while STRUCT.LOCK is held
  *   OWNER.NAME : TYPE                  a struct's field, or a function's local variable
  *
  *   TYPE    type (-> type)*            the last is the result; `...` may be the last parameter
- *   type    own? head suffix*          own: whoever gets it must give it up
+ *   type    (own | locks | unlocks | locked)? head suffix*          own: whoever gets it must give it up
  *   head    NAME | struct NAME | enum NAME | 'a | unit | never | ( TYPE )
  *   suffix  ptr | const | option | 'a | ('a : KIND) | NAME     (the last three: arguments, as in Hash commit;
  *                                                             after ptr: the region it points into)
@@ -31,6 +32,14 @@ typedef enum {
     SigType_Arg,    /* inner applied to name */
 } SigTypeKind;
 
+/* what a call does to a lock: `locks u32 ptr` */
+typedef enum {
+    SigLock_None,
+    SigLock_Locks,
+    SigLock_Unlocks,
+    SigLock_Locked, /* who calls holds it */
+} SigLock;
+
 typedef struct SigType SigType;
 struct SigType {
     SigTypeKind kind;
@@ -41,6 +50,7 @@ struct SigType {
     SigType *next;
     b32 variadic;
     b32 own;
+    SigLock lock;
 };
 
 typedef enum {
@@ -81,6 +91,7 @@ typedef struct {
     SigParam *params; /* Sig_Type, Sig_Kind */
     b32 unsafe;
     SigWhere *where;
+    String8 under; /* Sig_Field: the lock beside it that must be held */
     String8 error; /* empty: it is well formed */
 } Sig;
 

@@ -27,6 +27,7 @@ Sig.type : SigType 'r ptr 'r option
 Sig.params : SigParam 'r ptr 'r option
 Sig.where : SigWhere 'r ptr 'r option
 Sig.error : String8 'r
+Sig.under : String8 'r
 
 
 Sig_Parse : Arena 'r ptr 'r -> String8 'r -> Sig 'r
@@ -48,3 +49,4 @@ parse_bounded : Parser 'r ptr -> SigType 'r ptr 'r -> SigType 'r ptr 'r
 parse_type_decl : Parser 'r ptr -> Sig 'r ptr -> b32 -> unit
 parse_own : Parser 'r ptr -> SigType 'r ptr 'r
 parse_where : Parser 'r ptr -> SigWhere 'r ptr 'r
+parse_lock : Parser 'r ptr -> SigLock -> SigType 'r ptr 'r

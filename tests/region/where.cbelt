@@ -1,6 +1,9 @@
 type StrSlice ('r : region)
 type StrArray ('r : region)
 type U32Slice ('r : region)
+// where the names are, and where the slice is
+type Names ('s : region) ('r : region)
+type NameArray ('s : region) ('r : region)
 type Item ('r : region)
 Item.name : String8 'r
 Item.counts : u32 ptr 'r

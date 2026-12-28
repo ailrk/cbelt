@@ -18,6 +18,7 @@
 
 #define OWN_MAX  64  /* variables that own something, in one function */
 #define VIEW_MAX 256 /* variables that point somewhere */
+#define LOCK_MAX 16  /* locks one function takes */
 
 enum {
     View_Good = 1 << 0,
@@ -37,6 +38,13 @@ enum {
     Own_Gone = 1 << 2,
 };
 
+/* a lock, by how it is written: r.packs.lock, for &r->packs.lock */
+typedef struct {
+    String8 path;
+    u32 line;
+    b32 is_callers; /* it was held when the function began */
+} Lock;
+
 typedef struct {
     CXCursor decl;
     String8 name;
@@ -49,6 +57,7 @@ typedef struct {
     b32 reached;
     u8 of[OWN_MAX];    /* Own_..., by owner */
     u8 view[VIEW_MAX]; /* View_..., by view */
+    u8 lock[LOCK_MAX]; /* Own_Held or Own_Never, by lock */
 } State;
 
 /* where break and continue go */
@@ -70,6 +79,8 @@ typedef struct {
     SigNode *sig;
     Owner owners[OWN_MAX];
     u32 owner_count;
+    Lock locks[LOCK_MAX];
+    u32 lock_count;
     u32 depth;
     b32 quiet; /* a loop's first rounds: not all is known yet */
     Loop *loop;
@@ -127,11 +138,13 @@ internal void merge(State *into, State const *from) {
         into->of[i] |= from->of[i];
     for (u32 i = 0; i < VIEW_MAX; i++)
         into->view[i] |= from->view[i];
+    for (u32 i = 0; i < LOCK_MAX; i++)
+        into->lock[i] |= from->lock[i];
 }
 
 internal b32 same_state(State const *a, State const *b) {
     return a->reached == b->reached && MemMatch(a->of, b->of, sizeof(a->of)) &&
-           MemMatch(a->view, b->view, sizeof(a->view));
+           MemMatch(a->view, b->view, sizeof(a->view)) && MemMatch(a->lock, b->lock, sizeof(a->lock));
 }
 
 internal void say_rule(Walk *w, CXSourceLocation at, char const *rule, String8 what) {
@@ -403,6 +416,147 @@ internal void leave(Walk *w, CXSourceLocation at, u32 depth, char const *how) {
     }
 }
 
+/* ---- locks ---- */
+
+/* how c is written, -> and . and & alike; empty: not in one way only */
+internal String8 path_of(Walk *w, CXCursor c) {
+    Arena *arena = w->l->arena;
+    c = strip(c);
+    enum CXCursorKind k = clang_getCursorKind(c);
+    Children in = children_of(c);
+    if (k == CXCursor_DeclRefExpr)
+        return cx_string(arena, clang_getCursorSpelling(c));
+    if (k == CXCursor_UnaryOperator && clang_getCursorUnaryOperatorKind(c) == CXUnaryOperator_AddrOf)
+        return path_of(w, in.v[0]);
+    if (k != CXCursor_MemberRefExpr || !in.count)
+        return (String8){ 0 };
+    String8 base = path_of(w, in.v[0]);
+    String8 name = cx_string(arena, clang_getCursorSpelling(c));
+    return base.size ? Str8Cat3(arena, base, Str8Lit("."), name) : base;
+}
+
+/* is path what `outer` is, or in it: r.packs.lock, of r.packs */
+internal b32 is_in(String8 path, String8 outer) {
+    return outer.size && Str8HasPrefix(path, outer) && (path.size == outer.size || path.str[outer.size] == '.');
+}
+
+/* the parameter that path begins with has this word in the signature */
+internal b32 is_of_param(Walk *w, String8 path, SigLock lock) {
+    SigType *param = w->sig && !w->sig->sig.error.size ? w->sig->sig.type->params : 0;
+    for (int i = 0; param && i < clang_Cursor_getNumArguments(w->function); i++, param = param->next) {
+        String8 name =
+            cx_string(w->l->arena, clang_getCursorSpelling(clang_Cursor_getArgument(w->function, (unsigned)i)));
+        if (param->lock == lock && is_in(path, name))
+            return b_true;
+    }
+    return b_false;
+}
+
+/* who calls holds it, by the signature */
+internal b32 is_held_by_caller(Walk *w, String8 path) {
+    return is_of_param(w, path, SigLock_Locked) || is_of_param(w, path, SigLock_Unlocks);
+}
+
+internal u8 *lock_state(Walk *w, CXCursor at, String8 path) {
+    for (u32 i = 0; i < w->lock_count; i++)
+        if (Str8Match(w->locks[i].path, path))
+            return &w->now.lock[i];
+    if (w->lock_count == LOCK_MAX)
+        return 0;
+    w->locks[w->lock_count] = (Lock){ .path = path, .line = place_of(w->l, clang_getCursorLocation(at)).line };
+    return &w->now.lock[w->lock_count++];
+}
+
+/* some lock that is `path`, or in it, is held */
+internal u8 held_in(Walk *w, String8 path) {
+    u8 is = 0;
+    for (u32 i = 0; i < w->lock_count; i++)
+        if (is_in(w->locks[i].path, path))
+            is |= w->now.lock[i];
+    if (is_held_by_caller(w, path))
+        is = is ? is : Own_Held;
+    return is & Own_Held ? is : 0;
+}
+
+internal void say_lock(Walk *w, CXCursor at, String8 what) {
+    say_rule(w, clang_getCursorLocation(at), "lock", what);
+}
+
+internal void use_lock(Walk *w, CXCursor arg, SigLock lock, String8 function) {
+    Arena *arena = w->l->arena;
+    String8 path = path_of(w, arg);
+    if (!path.size) {
+        say_lock(
+            w, arg,
+            Str8F(arena, "'%.*s' must be given a lock by its name, or cbelt can't follow it", Str8Expand(function)));
+        return;
+    }
+    if (lock == SigLock_Locked) {
+        u8 is = held_in(w, path);
+        if (is != Own_Held)
+            say_lock(w, arg,
+                     Str8F(arena, "'%.*s' must be called with the lock in '%.*s' held, and it %s", Str8Expand(function),
+                           Str8Expand(path), is ? "may not be" : "is not"));
+        return;
+    }
+    u8 *is = lock_state(w, arg, path);
+    if (!is) {
+        say_lock(w, arg, Str8F(arena, "more than %d locks in one function, too many to follow", LOCK_MAX));
+        return;
+    }
+    b32 is_callers = is_held_by_caller(w, path) && !*is;
+    b32 is_held = (*is & Own_Held) || is_callers;
+    if (lock == SigLock_Locks) {
+        if (is_held)
+            say_lock(w, arg,
+                     Str8F(arena, "'%.*s' %s held already: this waits for itself", Str8Expand(path),
+                           *is & Own_Never ? "may be" : "is"));
+        *is = Own_Held;
+        return;
+    }
+    if (!is_held)
+        say_lock(w, arg, Str8F(arena, "'%.*s' is given back, and is not held", Str8Expand(path)));
+    else if (*is & Own_Never)
+        say_lock(w, arg, Str8F(arena, "'%.*s' is given back, and may not be held", Str8Expand(path)));
+    *is = Own_Never;
+}
+
+/* at the function's end, each lock is as its signature says */
+internal void leave_locks(Walk *w, CXSourceLocation at) {
+    for (u32 i = 0; i < w->lock_count; i++) {
+        b32 is_held = w->now.lock[i] & Own_Held;
+        if (!is_held || is_of_param(w, w->locks[i].path, SigLock_Locks) || is_held_by_caller(w, w->locks[i].path))
+            continue;
+        say_rule(w, at, "lock",
+                 Str8F(w->l->arena, "returns, and the lock '%.*s' (line %u) %s held", Str8Expand(w->locks[i].path),
+                       w->locks[i].line, w->now.lock[i] & Own_Never ? "may still be" : "is still"));
+    }
+}
+
+/* s->dur, that is under s->dur_lock */
+internal void look_at_guard(Walk *w, CXCursor c) {
+    Arena *arena = w->l->arena;
+    CXCursor field = clang_getCursorReferenced(c);
+    CXCursor record = clang_getCursorSemanticParent(field);
+    String8 owner = Kind_NameOf(w->l, clang_getCursorType(record));
+    SigNode *n = Kind_FindField(w->l, owner, cx_string(arena, clang_getCursorSpelling(field)));
+    Children in = children_of(c);
+    if (!n || !n->sig.under.size || !in.count)
+        return;
+    CXCursor base = strip(in.v[0]);
+    /* a struct of the function's own is nobody else's yet */
+    if (clang_getCursorKind(base) == CXCursor_DeclRefExpr && !is_pointer(clang_getCursorType(base)) &&
+        is_local(clang_getCursorReferenced(base)))
+        return;
+    String8 path = path_of(w, base);
+    String8 lock = path.size ? Str8Cat3(arena, path, Str8Lit("."), n->sig.under) : n->sig.under;
+    u8 is = path.size ? held_in(w, lock) : 0;
+    if (is != Own_Held)
+        say_lock(w, c,
+                 Str8F(arena, "'%.*s.%.*s' is under the lock '%.*s', which %s held here", Str8Expand(owner),
+                       Str8Expand(n->sig.name), Str8Expand(lock), is ? "may not be" : "is not"));
+}
+
 /* ---- expressions ---- */
 
 internal void call(Walk *w, CXCursor c) {
@@ -422,6 +576,10 @@ internal void call(Walk *w, CXCursor c) {
             expression(w, is_own && makes_owned(w, arg) ? strip(arg) : arg);
         look_at_arenas(w, arg);
     }
+    param = sig ? sig->sig.type->params : 0;
+    for (int i = 0; i < count && param; i++, param = param->next)
+        if (param->lock)
+            use_lock(w, clang_Cursor_getArgument(c, (unsigned)i), param->lock, sig->sig.name);
     param = sig ? sig->sig.type->params : 0;
     for (int i = 0; i < count && param; i++, param = param->next) {
         if (!param->own)
@@ -478,6 +636,8 @@ internal CXCursor value_in_variable(Walk *w, CXCursor c) {
 internal void expression(Walk *w, CXCursor c) {
     enum CXCursorKind k = clang_getCursorKind(c);
     CXCursor variable = k == CXCursor_MemberRefExpr ? value_in_variable(w, c) : clang_getNullCursor();
+    if (k == CXCursor_MemberRefExpr)
+        look_at_guard(w, c);
     if (!clang_Cursor_isNull(variable)) {
         Owner *o = owner_of(w, clang_getCursorReferenced(variable));
         if (o)
@@ -740,6 +900,7 @@ internal void return_statement(Walk *w, CXCursor c) {
         if (gives && !is_seen)
             say(w, value, Str8Lit("the result is own, and it can't be seen who owns this"));
     }
+    leave_locks(w, clang_getCursorLocation(c));
     leave(w, clang_getCursorLocation(c), 0, "returns, and");
     w->now.reached = b_false;
 }
@@ -853,6 +1014,7 @@ internal void check_ways(Lint *l, BrandFacts *facts, CXCursor fn) {
     CursorList parts = parts_of(w, fn);
     if (parts.count) {
         statement(w, parts.v[parts.count - 1]);
+        leave_locks(w, brace_of(w, parts.v[parts.count - 1]));
         leave(w, clang_getCursorLocation(fn), 0, "the function ends, and");
     }
     ScratchRelease(t);

@@ -40,7 +40,7 @@ pretty=$("$cbelt" lint --pretty bad.c -- $args | sed 's/\x1b\[[0-9;]*m//g' | gre
 
 # brands: every one that goes where it shouldn't
 cd ../brand || exit 2
-for file in bad.c numbers.c ../own/ways.c ../region/bad.c ../callback/bad.c; do
+for file in bad.c numbers.c ../own/ways.c ../region/bad.c ../callback/bad.c ../lock/bad.c; do
     want_brand=$(wanted $file)
     got=$("$cbelt" lint $file -- $args | sed -nE 's/^([^:]+):([0-9]+):.*\[([a-z-]+)\]$/\2 \3/p')
     if ! diff <(sort -n <<<"$want_brand") <(sort -n <<<"$got"); then echo "$file: < wanted, > got"; fail=1; fi

@@ -36,3 +36,5 @@ points_to_nothing : SigType 'r ptr -> b32
 Kind_FindConst : Lint 'r ptr -> String8 'a -> SigNode ptr 'r option
 look_constant : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
 check_enum : Lint 'r ptr -> NamedType ptr -> unit
+look_name : CXCursor -> CXClientData -> enum CXVisitorResult
+has_field : CXCursor -> String8 'a -> b32

@@ -48,7 +48,8 @@ typedef enum {
 typedef struct {
     Binding *first;
     UnsaidRegion unsaid;
-    String8 shared_name; /* Unsaid_Shared: the 'r it is */
+    String8 shared_name; /* Unsaid_Shared: the 'r of what is in the slice */
+    String8 place_name;  /* and of the slice itself; one and the same, if its type takes only one */
     ResultRegion result;
     CXCursor at; /* the call */
     Bound *bounds;
@@ -145,30 +146,42 @@ internal Binding *binding_of(Checker *ck, Bindings *in, String8 name) {
     return b;
 }
 
-internal Region *unsaid_region(Checker *ck, Bindings *in) {
+internal Region *unsaid_region(Checker *ck, Bindings *in, b32 is_place) {
     switch (in ? in->unsaid : Unsaid_Open) {
     case Unsaid_Param:
         return Region_Of(ck->l->arena, new_origin(ck, Origin_Param, Str8Lit("a place not said")));
     case Unsaid_Static:
         return static_region(ck);
     case Unsaid_Shared:
-        return binding_of(ck, in, in->shared_name)->region;
+        return binding_of(ck, in, is_place && in->place_name.size ? in->place_name : in->shared_name)->region;
     case Unsaid_Open:
         break;
     }
     return Region_New(ck->l->arena);
 }
 
+internal u32 count_regions(SigNode *type) {
+    u32 count = 0;
+    for (SigParam *p = type ? type->sig.params : 0; p; p = p->next)
+        count += Kind_IsRegion(p) != 0;
+    return count;
+}
+
 /* a named type, its brands by the names of its parameters: what CBELT_SLICE
- * makes of Hash shares its 'k */
+ * makes of Hash shares its 'k. Of a slice's two regions, the first is where what
+ * is in it points, and the last where it is itself; an arena is for the slice */
 internal Ty *named_type(Checker *ck, String8 name, Bindings *in) {
     Ty *t = Solve_NewNamed(&ck->solver, name);
     b32 shares = in && in->unsaid == Unsaid_Shared;
+    u32 regions = count_regions(Kind_FindType(ck->l, name));
+    u32 at = 0;
     for (BrandList *b = t->brands; b; b = b->next) {
-        if (b->region)
-            b->region = unsaid_region(ck, in);
-        else if (shares)
+        if (b->region) {
+            at++;
+            b->region = unsaid_region(ck, in, b->makes || (regions > 1 && at == regions));
+        } else if (shares) {
             b->brand = binding_of(ck, in, b->brand->name)->brand;
+        }
     }
     return t;
 }
@@ -189,7 +202,7 @@ internal Ty *type_from_c(Checker *ck, CXType c, Bindings *in) {
         if (to.kind == CXType_Invalid)
             to = plain.kind == CXType_Pointer ? clang_getPointeeType(plain) : element;
         Ty *t = pointer_to(ck, type_from_c(ck, to, in), clang_isConstQualifiedType(to) != 0);
-        t->region = unsaid_region(ck, in);
+        t->region = unsaid_region(ck, in, b_true);
         return t;
     }
     String8 name = Kind_NameOf(ck->l, c);
@@ -233,16 +246,28 @@ internal Bound *bound_before(Checker *ck, Bound *rest, Brand *brand, String8 gro
     return b;
 }
 
-internal Brand *brand_from_arg(Checker *ck, SigType *arg, Bindings *in) {
+/* the kind of a type's parameter, by its place */
+internal String8 kind_at(Checker *ck, String8 type, u32 place) {
+    SigNode *n = Kind_FindType(ck->l, type);
+    SigParam *p = n ? n->sig.params : 0;
+    for (u32 i = 0; i < place && p; i++)
+        p = p->next;
+    return p ? p->of : (String8){ 0 };
+}
+
+/* `kind`: what the type takes. Of a 'k used in two types it is the narrower */
+internal Brand *brand_from_arg(Checker *ck, SigType *arg, Bindings *in, String8 kind) {
     if (!Str8HasPrefix(arg->name, Str8Lit("'")))
         return Solve_NewBrand(&ck->solver, Brand_Named, arg->name);
     Brand *brand = binding_of(ck, in, arg->name)->brand;
-    if (!arg->bound.size)
-        return brand;
     if (brand->kind == Brand_Fixed) {
-        brand->bound = arg->bound;
+        String8 bound = arg->bound.size ? arg->bound : kind;
+        if (!brand->bound.size || Kind_Holds(ck->l, brand->bound, bound))
+            brand->bound = bound;
         return brand;
     }
+    if (!arg->bound.size)
+        return brand;
     /* in a call: a brand of its own, that must be under the bound */
     in->bounds = bound_before(ck, in->bounds, brand, arg->bound);
     return brand;
@@ -275,7 +300,7 @@ internal Ty *type_from_sig(Checker *ck, SigType *t, Bindings *in) {
         return type_from_sig(ck, t->inner, in);
     case SigType_Ptr: {
         Ty *p = pointer_to(ck, type_from_sig(ck, t->inner, in), t->inner->kind == SigType_Const);
-        p->region = unsaid_region(ck, in);
+        p->region = unsaid_region(ck, in, b_true);
         return p;
     }
     case SigType_Var:
@@ -320,7 +345,7 @@ internal Ty *type_from_sig(Checker *ck, SigType *t, Bindings *in) {
         if (b && b->region)
             b->region = region_from_arg(ck, arg->name, in);
         else if (b)
-            b->brand = brand_from_arg(ck, arg, in);
+            b->brand = brand_from_arg(ck, arg, in, kind_at(ck, name, count));
     }
     return whole;
 }
@@ -430,9 +455,12 @@ internal Ty *field_type(Checker *ck, Ty *base, CXCursor field) {
     if (written)
         return type_from_sig(ck, written->sig.type, &in);
     /* what CBELT_SLICE makes: v points into the slice's 'r. Else nothing is known */
-    for (SigParam *p = type ? type->sig.params : 0; p; p = p->next)
+    for (SigParam *p = type ? type->sig.params : 0; p; p = p->next) {
         if (Kind_IsRegion(p) && !in.shared_name.size)
             in.shared_name = p->name;
+        if (Kind_IsRegion(p))
+            in.place_name = p->name;
+    }
     in.unsaid = in.shared_name.size ? Unsaid_Shared : Unsaid_Open;
     return type_from_c(ck, clang_getCursorType(field), &in);
 }
@@ -713,6 +741,19 @@ internal Ty *order_of(Checker *ck, Ty *slice, CXType sort) {
     return f;
 }
 
+/* what CBELT_SLICE makes has the slice for its first parameter, or its result */
+internal b32 takes_two_regions(Checker *ck, CXCursor fn) {
+    CXType type = clang_getCursorType(fn);
+    b32 two = count_regions(Kind_FindType(ck->l, Kind_NameOf(ck->l, clang_getResultType(type)))) > 1;
+    for (int i = 0; i < clang_getNumArgTypes(type); i++) {
+        CXType c = clang_getArgType(type, (unsigned)i);
+        CXType to = clang_getPointeeType(c);
+        String8 name = Kind_NameOf(ck->l, to.kind == CXType_Invalid ? c : to);
+        two |= count_regions(Kind_FindType(ck->l, name)) > 1;
+    }
+    return two;
+}
+
 internal Ty *infer_call(Checker *ck, CXCursor c) {
     CXCursor fn = clang_getCursorReferenced(c);
     int count = clang_Cursor_getNumArguments(c);
@@ -759,6 +800,7 @@ internal Ty *infer_call(Checker *ck, CXCursor c) {
     if (made) {
         in.unsaid = Unsaid_Shared;
         in.shared_name = Str8Lit("'r");
+        in.place_name = takes_two_regions(ck, fn) ? Str8Lit("'place") : in.shared_name;
     }
     CXType type = clang_getCursorType(fn);
     Ty *first = &g_plain;
