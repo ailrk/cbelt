@@ -43,3 +43,16 @@ fmt-check:
 # the editor support's grammar
 editor:
     make -C editor test
+
+# compile_commands.json for clangd
+compdb:
+    #!/bin/sh
+    printf '[\n' > compile_commands.json
+    first=1
+    for f in src/cbelt.c {{tool}} tests/unit.c; do
+        [ $first = 1 ] || printf ',\n' >> compile_commands.json
+        first=0
+        printf '  {"directory": "%s", "file": "%s", "command": "%s %s -Itool -c %s"}' \
+            "$PWD" "$f" "{{cc}}" "{{warn}}" "$f" >> compile_commands.json
+    done
+    printf '\n]\n' >> compile_commands.json
