@@ -368,3 +368,35 @@ g : own ArenaTemp 'r -> never
           (type_identifier)
           (type_variable)))
       (type_identifier))))
+
+====================
+Where things live
+====================
+
+type Arena (+'r : region)
+f : Arena 'r ptr -> char ptr 'r option where 'r != scratch
+
+---
+
+(source_file
+  (type_declaration
+    (identifier)
+    (parameter
+      (type_variable)
+      (identifier)))
+  (signature
+    (identifier)
+    (function_type
+      (pointer_type
+        (applied_type
+          (type_identifier)
+          (type_variable)))
+      (option_type
+        (applied_type
+          (pointer_type
+            (type_identifier))
+          (type_variable))))
+    (where_clause
+      (type_variable)
+      (operator)
+      (identifier))))

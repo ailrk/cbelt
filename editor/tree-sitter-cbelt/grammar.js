@@ -64,7 +64,7 @@ module.exports = grammar({
       field('type', alias($.identifier, $.type_identifier)),
     ),
 
-    parameter: $ => seq('(', field('name', $.type_variable), ':', field('kind', $.identifier), ')'),
+    parameter: $ => seq('(', optional('+'), field('name', $.type_variable), ':', field('kind', $.identifier), ')'),
 
     kind_declaration: $ => seq(
       'kind',

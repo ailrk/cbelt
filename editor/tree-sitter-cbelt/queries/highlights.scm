@@ -20,7 +20,7 @@
 
 (type_variable) @variable.parameter
 (brand) @constant
-((brand) @constant.builtin (#eq? @constant.builtin "any"))
+((brand) @constant.builtin (#any-of? @constant.builtin "any" "static"))
 ((parameter kind: (identifier) @type.builtin) (#eq? @type.builtin "region"))
 (where_clause (identifier) @variable)
 
@@ -35,7 +35,7 @@
 
 (variadic) @punctuation.special
 (number) @number
-["->" "=" "|"] @operator
+["->" "=" "|" "+"] @operator
 (operator) @operator
 ["(" ")"] @punctuation.bracket
 [":" "." ","] @punctuation.delimiter
