@@ -437,3 +437,22 @@ Entry_Dir : EntryKind tree
     (applied_type
       (type_identifier)
       (brand))))
+
+====================
+A table and its index
+====================
+
+Index.nodes : Node ptr 'r by Ix node
+
+---
+
+(source_file
+  (field_declaration
+    (identifier)
+    (field_identifier)
+    (pointer_type
+      (type_identifier)
+      (type_variable))
+    (applied_type
+      (type_identifier)
+      (brand))))

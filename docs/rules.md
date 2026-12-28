@@ -78,6 +78,9 @@ type, or lint says so. **`option` is only read, not checked.**
 - `STRUCT.FIELD : TYPE` is a field's type; the `'r` in it is the struct's. Every
   field with a brand in it has one. What `CBELT_SLICE` and `CBELT_ARRAY` make
   needs only its `type`, with the parameters of what it holds.
+- `STRUCT.FIELD : TYPE by Ix node` says of a table what it is indexed by:
+  `Index.nodes : Node 'r ptr 'r by Ix node`. A number that means something else is
+  no index of it; one without a meaning (a counter, a middle worked out) may be.
 - `FUNCTION.LOCAL : TYPE` is a local variable's. It is hardly needed: see below.
 
 **Constants.** `Obj_Commit : ObjKind commit` gives an enum's constant a type. Each
@@ -125,7 +128,7 @@ pointer only if it is to `const`: something else might be written there.
 | `n * 2` and the rest | a plain number |
 | `n == m`, `n < x` | fine; `n == id` is wrong |
 
-Words with a meaning: `locks`, `unlocks`, `locked`, `under`, `static`, `scratch`, `kind`, `type`, `newtype`, `unsafe`, `where`, `ptr`, `const`,
+Words with a meaning: `by`, `locks`, `unlocks`, `locked`, `under`, `static`, `scratch`, `kind`, `type`, `newtype`, `unsafe`, `where`, `ptr`, `const`,
 `option`, `own`, `unit`, `never`, `struct`, `enum`, `region`, `any`.
 
 ## Functions handed on

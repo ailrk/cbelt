@@ -27,6 +27,7 @@ Sig.type : SigType 'r ptr 'r option
 Sig.params : SigParam 'r ptr 'r option
 Sig.where : SigWhere 'r ptr 'r option
 Sig.error : String8 'r
+Sig.by : SigType 'r ptr 'r option
 Sig.under : String8 'r
 
 

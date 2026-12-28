@@ -6,7 +6,7 @@
 // that goes on with the one before must stand alone, too: continuation.
 
 // words with a meaning somewhere, which are names all the same before a `:`
-const WORDS = ['type', 'newtype', 'kind', 'unsafe', 'where', 'ptr', 'const', 'option', 'own', 'locks', 'unlocks', 'locked', 'under', 'struct', 'enum'];
+const WORDS = ['type', 'newtype', 'kind', 'unsafe', 'where', 'ptr', 'const', 'option', 'own', 'locks', 'unlocks', 'locked', 'under', 'by', 'struct', 'enum'];
 
 const named = ($, as) => [
   as.name === 'identifier' ? as : alias($.identifier, as),
@@ -48,6 +48,7 @@ module.exports = grammar({
       field('field', choice(...named($, $.field_identifier))),
       ':',
       field('type', $._arrows),
+      optional(seq('by', field('index', $._type))),
       optional(seq('under', field('lock', $.identifier))),
     ),
 

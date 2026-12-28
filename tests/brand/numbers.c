@@ -75,3 +75,42 @@ void times(Edge *e) {
 #undef CBELT_UNSAFE
     sleep_ns(ns);
 }
+
+typedef struct { u32 count, name_count, plain_count; Node *nodes COUNTED(count); u32 *names COUNTED(name_count); u32 *raws COUNTED(plain_count); } Table;
+//@ Table.nodes : Node ptr static by Ix node
+//@ Table.names : Ix string ptr static by Ix node
+//@ Table.raws : u32 ptr static by Ix string
+typedef struct { u32 count; u32 *v COUNTED(count); u32 last; } Odd;
+// next line, expect: kind
+//@ Odd.v : u32 ptr static by u32
+// next line, expect: kind
+//@ Odd.last : u32 by Ix node
+CBELT_SLICE(Heads, u32);
+//@ type Heads ('r : region)
+//@ Heads.v : Ix node ptr 'r by Ix string
+
+//@ indexed : Table ptr -> Heads 'r -> Ix node -> Ix string -> u32 -> u32
+u32 indexed(Table *t, Heads heads, u32 node, u32 id, u32 raw) {
+    t->nodes[node].count = 1;
+    t->nodes[id].count = 1;               // expect: brand
+    t->nodes[t->names[node]].count = 1;   // expect: brand
+    t->nodes[raw].count = 1;
+    u32 child = t->nodes[node].next;
+    t->raws[child] = 1;                   // expect: brand
+    t->raws[t->names[child]] = 1;
+    (&t->nodes[id])->count = 1;           // expect: brand
+    is_open(heads.v[id]);
+    is_open(heads.v[node]);               // expect: brand
+    u32 total = 0;
+    for (u32 i = 0; i < t->count && i < t->plain_count; i++)
+        total += t->nodes[i].count + t->raws[i];
+    u32 lo = 0, hi = t->count;
+    while (lo < hi) {
+        u32 mid = (lo + hi) / 2;
+        if (t->nodes[mid].count)
+            hi = mid;
+        else
+            lo = mid + 1;
+    }
+    return total;
+}

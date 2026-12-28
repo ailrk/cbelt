@@ -500,6 +500,21 @@ internal void check_enum(Lint *l, NamedType *t) {
         clang_visitChildren(clang_getTypeDeclaration(plain), look_constant, l);
 }
 
+/* Index.nodes : Node ptr 'r by Ix node */
+internal void check_by(Lint *l, SigNode *n, VarKind **vars) {
+    check_type(l, n, vars, n->sig.by);
+    SigType *head = n->sig.by;
+    while (head->kind == SigType_Arg)
+        head = head->inner;
+    SigNode *number = head->kind == SigType_Name ? Kind_FindType(l, head->name) : 0;
+    if (!number || !Kind_IsNumber(number))
+        complain(l, n, Str8Lit("by: a newtype, the number the table is indexed by"));
+    if (!pointer_in(n->sig.type))
+        complain(l, n,
+                 Str8F(l->arena, "'%.*s.%.*s' is no table: nothing to index", Str8Expand(n->sig.owner),
+                       Str8Expand(n->sig.name)));
+}
+
 void Kind_Check(Lint *l) {
     for (SigNode *n = l->sigs; n; n = n->next) {
         if (n->sig.error.size)
@@ -515,6 +530,8 @@ void Kind_Check(Lint *l) {
             check_type(l, n, &vars, n->sig.type);
         if (n->sig.kind != Sig_Field)
             continue;
+        if (n->sig.by)
+            check_by(l, n, &vars);
         check_field_vars(l, n, vars);
         SigType *ptr = pointer_in(n->sig.type);
         b32 is_struct = !find_sig(l, n->sig.owner);

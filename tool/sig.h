@@ -11,6 +11,7 @@
  *                                      (?'k : KIND): some 'k, that a tag in the struct tells
  *   newtype NAME ('a : KIND)* = NAME   a number with a meaning, a NAME in C
  *   STRUCT.NAME : TYPE under LOCK      only while STRUCT.LOCK is held
+ *   STRUCT.NAME : TYPE by type         a table, and the number it is indexed by
  *   OWNER.NAME : TYPE                  a struct's field, or a function's local variable
  *
  *   TYPE    type (-> type)*            the last is the result; `...` may be the last parameter
@@ -93,6 +94,7 @@ typedef struct {
     SigParam *params; /* Sig_Type, Sig_Kind */
     b32 unsafe;
     SigWhere *where;
+    SigType *by;   /* Sig_Field: a table is indexed by this newtype */
     String8 under; /* Sig_Field: the lock beside it that must be held */
     String8 error; /* empty: it is well formed */
 } Sig;

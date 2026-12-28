@@ -1140,6 +1140,25 @@ internal Ty *infer_unary(Checker *ck, CXCursor c, CXCursor of) {
     }
 }
 
+/* ix->nodes[i], where nodes is indexed `by Ix node`: a number that means something
+ * else is no place in it. One without a meaning may be any */
+internal void look_at_index(Checker *ck, CXCursor table, Ty *index, CXCursor at) {
+    CXCursor member = strip(table);
+    if (clang_getCursorKind(member) != CXCursor_MemberRefExpr || !is_looked_at(ck, at))
+        return;
+    CXCursor field = clang_getCursorReferenced(member);
+    Arena *arena = ck->l->arena;
+    String8 owner = Kind_NameOf(ck->l, clang_getCursorType(clang_getCursorSemanticParent(field)));
+    String8 name = cx_string(arena, clang_getCursorSpelling(field));
+    SigNode *written = Kind_FindField(ck->l, owner, name);
+    if (!written || !written->sig.by)
+        return;
+    Bindings none = { 0 };
+    Ty *by = type_from_sig(ck, written->sig.by, &none);
+    Solve_Say(&ck->solver, index, by, Relation_Compared, at,
+              Str8F(arena, "the index of '%.*s.%.*s'", Str8Expand(owner), Str8Expand(name)));
+}
+
 internal Ty *infer(Checker *ck, CXCursor c) {
     enum CXCursorKind k = clang_getCursorKind(c);
     CXType type = clang_getCursorType(c);
@@ -1186,6 +1205,7 @@ internal Ty *infer(Checker *ck, CXCursor c) {
         Ty *base = Solve_Known(infer(ck, in.v[0]));
         Ty *index = Solve_Known(infer(ck, in.v[1]));
         Ty *array = base->kind == Ty_Ptr ? base : index;
+        look_at_index(ck, in.v[0], index, in.v[1]);
         return array->kind == Ty_Ptr ? array->inner : &g_plain;
     }
     if (k == CXCursor_UnaryOperator && in.count == 1)

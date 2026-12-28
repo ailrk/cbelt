@@ -74,3 +74,4 @@ under : Checker 'r ptr -> CXCursor -> b32 -> CXCursor -> Ty ptr 'r
 last_child : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
 leaves : CXCursor -> b32
 forget_given : Checker 'r ptr -> CXCursor -> unit
+look_at_index : Checker 'r ptr -> CXCursor -> Ty ptr 'r -> CXCursor -> unit

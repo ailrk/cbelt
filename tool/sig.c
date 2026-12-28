@@ -185,7 +185,7 @@ internal SigType *parse_type(Parser *p) {
         return t;
     advance(p);
     while ((p->kind == Tok_Ident || p->kind == Tok_Var || p->kind == Tok_Open) && !tok_is(p, Str8Lit("where")) &&
-           !tok_is(p, Str8Lit("under"))) {
+           !tok_is(p, Str8Lit("under")) && !tok_is(p, Str8Lit("by"))) {
         if (p->kind == Tok_Open) {
             t = parse_bounded(p, t);
             continue;
@@ -333,6 +333,10 @@ internal void parse_typing(Parser *p, Sig *sig) {
         sig->kind = Sig_Const;
     if (sig->unsafe && sig->kind == Sig_Const)
         fail(p, Str8Lit("'->' (a function's type)"));
+    if (sig->kind == Sig_Field && !p->error.size && tok_is(p, Str8Lit("by"))) {
+        advance(p);
+        sig->by = parse_type(p);
+    }
     if (sig->kind == Sig_Field && tok_is(p, Str8Lit("under"))) {
         advance(p);
         sig->under = take(p, Tok_Ident, Str8Lit("a lock beside the field"));
