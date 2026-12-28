@@ -114,3 +114,11 @@ u32 indexed(Table *t, Heads heads, u32 node, u32 id, u32 raw) {
     }
     return total;
 }
+
+//@ made : Table ptr -> Arena static ptr static -> Ix string -> unit
+void made(Table *t, Arena *arena, u32 id) {
+    PushCounted(arena, t->names, t->name_count, 4);
+    t->names[0] = id;
+    GrowCounted(arena, t->names, t->name_count);
+    t->nodes[t->names[t->name_count - 1]].count = 1; // expect: brand
+}

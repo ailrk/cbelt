@@ -1265,6 +1265,10 @@ internal Ty *infer(Checker *ck, CXCursor c) {
         if (from->kind == Ty_Named && as->inner->kind == Ty_Named && Str8Match(from->name, as->inner->name))
             return t;
         as->region = t->region; /* seen as something else, it is where it was */
+        /* what the library's macros make is zeroed: any number may be 0 */
+        b32 is_new = spelled_in_library(ck->l, clang_getCursorLocation(c)) && as->inner->kind == Ty_Number;
+        if (is_new && as->inner->number->state == Number_Plain)
+            as->inner = Solve_OpenNumber(&ck->solver);
         return as;
     }
     if (k == CXCursor_InitListExpr) {
