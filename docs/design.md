@@ -85,8 +85,8 @@ Windows and wasm. gyt has its own of what it needs.
 
 ## Next
 
-1. Arenas that end, and structs that own one (see lopan, below). Then more of
-   lopan and gyt.
+1. More of lopan, `lopan_index.c` first: most of its arenas and node numbers meet
+   there. Then more of gyt.
 2. Signatures or wrappers for libc: safe code can't print yet.
 3. Datatype views and typestate, if a mistake we have seen asks for them.
 
@@ -277,11 +277,27 @@ a table now says what it is indexed by: `Index.nodes : Node 'r ptr 'r by Ix node
 Seven mix-ups were planted in `lopan_group.c`: clang saw none, cbelt six. The seventh
 swaps two counters. Both begin at a constant, and so mean nothing yet.
 
-**What is missing: arenas that end.** gyt's live as long as the program, and
-`ArenaAlloc` says `static`. lopan gives back some forty. With `own` in the signatures
-of `ArenaAlloc` and `ArenaRelease`, a leak and a use after the end were found in small
-examples where the arena is a local variable. An arena in a struct (`Out`, `Index`),
-which is most of lopan's, can't be followed: 193 findings, of which I found none to be
-a leak. It needs a struct that owns what is in it. Until then the second mistake above
-is for AddressSanitizer to find, and not for lint.
+**Arenas that end.** gyt's live as long as the program; lopan gives back some forty,
+most of them in structs. That asked for the most:
 
+- `ArenaAlloc` gives something `own`; what is to last is `ArenaForever`'s.
+- A field may be `own`. A struct is then owned field by field, by path
+  (`ix->node_arena`), as a lock is known. By another name it is another thing, but for
+  a local that was just read from a field, or put in one: that is followed, because
+  `old = v->ix; v->ix = 0; Idx_Release(old);` is how C moves something out.
+- What is put in a struct lives as long as the struct from then on, whatever scope
+  it was made in.
+- `clears`: a function that empties what it is given says so, and what its caller has
+  from there is dead after the call. Without that word the second mistake above
+  could not be seen from outside.
+
+With these, and the types written down, the second mistake is an error at its line
+(`tests/own/kept.c`). Of the 164 places in lopan that release an arena, or something
+that owns one, 162 were noticed when written twice, and 144 when taken out. The rest
+are where it isn't declared who owns it (a global, an array of arenas, what comes from
+`calloc`), where there was a finding already, or in a file that my setup couldn't read.
+That was with only what owns declared, and few functions' signatures.
+
+Where it is coarse: a struct has one `'r` for all its arenas. When one of them is
+released, all that is only known to be in `'r` is dead. What was made here, in an
+arena of its own, is not. Two regions in the struct's type tell them apart.

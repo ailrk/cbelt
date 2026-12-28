@@ -406,21 +406,26 @@ internal b32 owners_in(Walk *w, CXCursor decl) {
     return b_true;
 }
 
-/* all that is at the place is the same: then it is told of as one */
+/* All that is at the place is the same: then it is told of as one. A field that may be
+ * empty goes with the rest, unless it is still there and they are not */
 internal b32 is_uniform(Walk *w, Spot s) {
-    u8 all = 0, any = 0;
+    u8 all = 0, optional = 0;
     for (u32 i = 0; i < w->owner_count; i++) {
-        if (!is_at(&w->owners[i], s))
+        Owner *o = &w->owners[i];
+        if (!is_at(o, s))
             continue;
-        u8 is = own_now(w, &w->owners[i]);
-        any |= is;
-        if (w->owners[i].is_option && w->owners[i].path.size > s.path.size)
-            continue; /* there may be nothing in it: that says nothing of the rest */
+        u8 is = own_now(w, o);
+        if (o->is_option && o->path.size > s.path.size) {
+            optional |= is;
+            continue;
+        }
         if (all && is != all)
             return b_false;
         all = is;
     }
-    return !(any & Own_Gone) || !all || (all & Own_Gone);
+    if (!all) /* there are only such */
+        return !(optional & Own_Held) || !(optional & Own_Gone);
+    return all & Own_Held ? !(optional & Own_Gone) : !(optional & Own_Held);
 }
 
 /* ---- what points where ---- */
@@ -663,8 +668,10 @@ internal b32 give(Walk *w, CXCursor c, Spot s, String8 to, b32 moves) {
 
 /* to a call, which ends it */
 internal void give_to_call(Walk *w, CXCursor c, Spot s, String8 to) {
-    owners_at(w, s);
-    Spot loan = s.path.size || holds_any(w, s) ? s : loan_of(w, s.decl);
+    b32 is_its_own = s.path.size != 0;
+    for (u32 i = 0; i < w->owner_count; i++)
+        is_its_own |= is_at(&w->owners[i], s) && !w->owners[i].is_lent && (own_now(w, &w->owners[i]) & Own_Held);
+    Spot loan = is_its_own ? s : loan_of(w, s.decl);
     if (is_spot(loan)) /* p->arena = arena; and then arena is released */
         s = loan;
     owners_at(w, s);
@@ -901,7 +908,8 @@ internal b32 put(Walk *w, CXCursor c, Spot to) {
                 Str8F(w->l->arena, "'%.*s' owns what is in it, and this is somebody else's", Str8Expand(to.name)));
         if (is_known) { /* it only looks at something from now on */
             part(w, c);
-            look_at_written_over(w, c, to);
+            if (!into_field || !holds_any(w, to) || !take_out(w, to))
+                look_at_written_over(w, c, to);
             for (u32 i = 0; i < w->owner_count; i++)
                 if (is_at(&w->owners[i], to))
                     set_now(w, &w->owners[i], Own_Never);
@@ -970,8 +978,8 @@ internal void leave(Walk *w, CXSourceLocation at, u32 depth, char const *how) {
         Spot whole = { .decl = o->decl, .name = cx_string(arena, clang_getCursorSpelling(o->decl)) };
         b32 as_one = is_uniform(w, whole);
         if (as_one && o->is_option && o->path.size && (is & Own_Held) && count_at(w, whole) > 1 &&
-            !(is_all_option(w, whole)))
-            is = Own_Never; /* told of with the rest */
+            !is_all_option(w, whole))
+            continue; /* told of with the rest */
         if (is & Own_Held) {
             Place from = place_of(w->l, clang_getCursorLocation(o->decl));
             say_at(w, at,

@@ -240,3 +240,40 @@ void show_again(Shown *v) {
     v->arena = 0;
     look(items->name);                    // expect: region
 }
+
+typedef struct { Arena *arena, *more; } Two;
+//@ type Two ('r : region)
+//@ Two.arena : own Arena 'r ptr 'r
+//@ Two.more : own Arena 'r ptr 'r option
+//@ two_end : own Two 'r ptr -> unit
+void two_end(Two *t) {                    // expect: own
+    ArenaRelease(t->arena);
+}
+//@ two_swapped : clears Shown 'r ptr -> own Index 'r ptr 'r -> unit
+void two_swapped(Shown *v, Index *ix) {
+    Index *old = v->ix;
+    if (old && old != ix)
+        look(Str8Lit("x"));
+    v->ix = ix;
+} // expect: own
+//@ two_replaced : clears Shown 'r ptr -> own Index 'r ptr 'r -> unit
+void two_replaced(Shown *v, Index *ix) {
+    Index *old = v->ix;
+    if (old)
+        idx_release(old);
+    v->ix = ix;
+}
+
+typedef struct { Arena *first, *arena; } Late;
+//@ type Late ('r : region)
+//@ Late.first : own Arena 'r ptr 'r option
+//@ Late.arena : own Arena 'r ptr 'r
+//@ late_make : unit -> own Late 's ptr 's
+Late *late_make(void);
+//@ in_a_loop : u32 -> unit
+void in_a_loop(u32 n) {
+    while (n--) {
+        Late *l = late_make();
+        look(Str8F(l->arena, "x"));
+    } // expect: own
+}
