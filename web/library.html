@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The base library · cbelt</title>
+<meta name="description" content="Arenas, slices, strings and growing arrays: cbelt.h and cbelt.c.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<nav><a href="index.html">cbelt</a> <a href="start.html">Get started</a> <a href="library.html" aria-current="page">Base library</a> <a href="types.html">Types</a> <a href="memory.html">Memory</a> <a href="regions.html">Regions</a> <a href="locks.html">Tags and locks</a> <a href="limits.html">Limits</a></nav>
+<h1>The base library</h1>
+<p class="lead">Arenas, slices, strings and growing arrays: <code>cbelt.h</code> and <code>cbelt.c</code>.</p>
+<p>You can use the library without the checker.</p>
+
+<h2>Arenas</h2>
+<p>An arena hands out memory and frees all of it at once. Scratch is an arena for work inside one function.</p>
+<pre>ArenaTemp t = ScratchGet(0, 0);
+u32 *counts = PushArray(t.arena, u32, 256);    // zeroed
+ScratchRelease(t);</pre>
+<p><a href="memory.html">Memory</a> has more on arenas and on the heap.</p>
+
+<h2>Slices</h2>
+<p>A slice is a pointer with its count. <code>CBELT_SLICE</code> makes one for a type:</p>
+<pre data-from="base.c">CBELT_SLICE(U32Slice, u32);
+
+U32Slice squares(Arena *arena, usize n) {
+    U32Slice s = U32SliceMake(arena, n);
+    for (usize i = 0; i &lt; s.count; i++)
+        s.v[i] = (u32)(i * i);
+    return s;
+}</pre>
+<p>With the bounds flags, <code>s.v[i]</code> past <code>s.count</code> stops the program. Every slice also has <code>Sub</code>, <code>Copy</code>, <code>Move</code> and <code>Sort</code>.</p>
+
+<h2>Strings</h2>
+<p>A <code>String8</code> is bytes with a length. It doesn't need a NUL at the end.</p>
+<pre data-from="base.c">String8 greet(Arena *arena, String8 name) {
+    return Str8Cat3(arena, Str8Lit("hello, "), name, Str8Lit("!"));
+}</pre>
+
+<h2>Growing arrays</h2>
+<pre data-from="base.c">CBELT_SLICE(Words, String8);
+CBELT_ARRAY(WordArray, Words, String8);
+
+Words words(Arena *arena, String8 text) {
+    WordArray found = { 0 };
+    while (text.size) {
+        String8 word = Str8Eat(&amp;text, ' ');
+        if (word.size)
+            WordArrayPush(arena, &amp;found, word);
+    }
+    return WordArrayView(found);
+}</pre>
+<p><code>CBELT_HEAP_ARRAY</code> makes the same on the heap.</p>
+
+<h2>Names</h2>
+<ul>
+<li><code>Make</code> creates something of a given size. <code>Push</code> adds one more.</li>
+<li>Memory is zeroed, unless the name says <code>NoZero</code>.</li>
+<li><code>Release</code> gives up an arena. <code>Free</code> is for <code>HeapNew</code>.</li>
+<li><code>Of</code> makes a view of something and copies nothing.</li>
+</ul>
+<p>The full list, with comments, is <a href="https://github.com/ailrk/cbelt/blob/master/include/cbelt.h">cbelt.h</a>. Short names such as <code>Min</code> and <code>Assert</code> are in <code>cbelt_lib.h</code>.</p>
+</main>
+</body>
+</html>

@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Regions and Rust lifetimes · cbelt</title>
+<meta name="description" content="A region says where data lives. A lifetime says how long a reference is valid.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<nav><a href="index.html">cbelt</a> <a href="start.html">Get started</a> <a href="library.html">Base library</a> <a href="types.html">Types</a> <a href="memory.html">Memory</a> <a href="regions.html" aria-current="page">Regions</a> <a href="locks.html">Tags and locks</a> <a href="limits.html">Limits</a></nav>
+<h1>Regions and Rust lifetimes</h1>
+<p class="lead">A <span class="r">region</span> says <em>where</em> data lives. A <span class="l">lifetime</span> says <em>how long</em> a reference is valid.</p>
+<p>Both of these say that the result is valid as long as the arena's contents are:</p>
+<span class="label">cbelt</span>
+<pre>Str8Copy : Arena <span class="r">'r</span> ptr -&gt; String8 'a -&gt; String8 <span class="r">'r</span></pre>
+<span class="label">Rust</span>
+<pre>fn str8_copy&lt;<span class="l">'r</span>&gt;(arena: &amp;<span class="l">'r</span> Arena, s: &amp;str) -&gt; &amp;<span class="l">'r</span> str</pre>
+<figure>
+<svg viewBox="0 0 640 232" role="img" aria-label="In a region three objects end together when the arena is released. In Rust each borrow ends by itself.">
+  <text x="0" y="16" font-weight="600">Region: all end together</text>
+  <rect x="0" y="26" width="560" height="70" rx="6" fill="var(--region-bg)" stroke="var(--region)"/>
+  <g fill="var(--region)"><rect x="24" y="38" width="536" height="8" rx="4"/><rect x="120" y="57" width="440" height="8" rx="4"/><rect x="250" y="76" width="310" height="8" rx="4"/></g>
+  <text x="568" y="65" class="soft">release</text>
+  <text x="0" y="134" font-weight="600">Lifetimes: each borrow ends by itself</text>
+  <g fill="var(--life)"><rect x="24" y="152" width="170" height="8" rx="4"/><rect x="120" y="171" width="300" height="8" rx="4"/><rect x="250" y="190" width="90" height="8" rx="4"/></g>
+  <text x="560" y="222" text-anchor="end" class="soft">time →</text>
+</svg>
+<figcaption>Three objects in one arena, and three borrows in Rust.</figcaption>
+</figure>
+
+<h2>Side by side</h2>
+<div class="wide"><table>
+<thead><tr><th></th><th class="r">cbelt region</th><th class="l">Rust lifetime</th></tr></thead>
+<tbody>
+<tr><th>Names</th><td>an arena, or a scratch scope</td><td>a stretch of code where a reference is valid</td></tr>
+<tr><th>Size</th><td>coarse: many objects share one</td><td>fine: each borrow can have its own</td></tr>
+<tr><th>Freed</th><td>all at once, with the arena. On the heap, one by one</td><td>each value when its owner goes away</td></tr>
+<tr><th>Aliasing</th><td>as many writable pointers as you like</td><td>one <code>&amp;mut</code>, or many <code>&amp;</code></td></tr>
+<tr><th>Data races</th><td>not covered, but for <a href="locks.html">locks</a></td><td>prevented, together with <code>Send</code> and <code>Sync</code></td></tr>
+</tbody></table></div>
+
+<h2>Aliasing</h2>
+<p>In Rust, pushing to a <code>Vec</code> may move it, so nothing else may point into it at that moment.</p>
+<p>In an arena, growing an array leaves the old copy where it was. An old pointer shows old data, but it still points at valid memory. cbelt allows it, so graphs and back-pointers need no special types.</p>
+
+<h2>An error</h2>
+<pre data-from="regions.c">String8 label(Arena *arena, u32 n) {
+    ArenaTemp t = ScratchGet(&amp;arena, 1);
+    String8 s = Str8F(t.arena, "%u", n);
+    ScratchRelease(t);
+<span class="bad">    return s;    // 's' points into a scope that was given up</span>
+}</pre>
+
+<h2>Scratch</h2>
+<p>Releasing scratch frees everything pushed on that arena since <code>ScratchGet</code>. Pass the arenas you return results on to <code>ScratchGet</code>, as <code>label</code> does, and it picks a different one. cbelt reports a call that could push on the wrong one.</p>
+</main>
+</body>
+</html>

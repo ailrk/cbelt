@@ -36,6 +36,10 @@ bench:
     {{cc}} {{warn}} {{bounds}} -O2 -g src/cbelt.c bench/memory.c -o dist/bench-memory
     dist/bench-memory
 
+# the web site (web/): are its examples as cbelt says, and do its links lead somewhere?
+site: build
+    python3 web/check.py {{tool_bin}} include {{cc}}
+
 # cbelt's own code, by its own rules
 lint:
     {{tool_bin}} lint src/cbelt.c {{tool}} tests/unit.c -- -std=c11 -Iinclude -Itool

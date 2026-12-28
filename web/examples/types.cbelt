@@ -1,0 +1,30 @@
+// kinds of objects
+kind object = commit | tree
+kind hash = object | content
+type Hash ('k : hash)
+
+same : Hash 'k -> Hash 'k -> b32
+show_object : Hash object -> unit
+walk : Hash tree -> unit
+brands : Hash commit -> Hash tree -> Hash content -> unit
+
+// numbers
+kind thing = node | string
+newtype Ix ('t : thing) = int | u32
+type Index ('r : region)
+Index.nodes : Node ptr 'r by Ix node
+Edge.src : Ix node
+Edge.name : Ix string
+open_node : Ix node -> unit
+numbers : Index 'r const ptr -> Edge const ptr -> u32 -> u32
+
+// what may be 0
+type ItemSlice ('r : region)
+find : ItemSlice 'r -> u32 -> Item ptr 'r option
+count_bad : ItemSlice 'r -> u32
+count_of : ItemSlice 'r -> u32
+
+// files
+fopen : char const ptr -> char const ptr -> own FILE ptr 's option
+fclose : own FILE ptr -> int
+is_there : char const ptr -> b32

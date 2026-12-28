@@ -1,0 +1,103 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Memory · cbelt</title>
+<meta name="description" content="Arenas, scratch and the heap, and what cbelt checks about them.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<nav><a href="index.html">cbelt</a> <a href="start.html">Get started</a> <a href="library.html">Base library</a> <a href="types.html">Types</a> <a href="memory.html" aria-current="page">Memory</a> <a href="regions.html">Regions</a> <a href="locks.html">Tags and locks</a> <a href="limits.html">Limits</a></nav>
+<h1>Memory</h1>
+<p class="lead">Arenas, scratch and the heap, and what cbelt checks about them.</p>
+<div class="wide"><table>
+<thead><tr><th>Use</th><th>For</th><th>Ends</th></tr></thead>
+<tbody>
+<tr><td><code>ScratchGet</code></td><td>work inside one function</td><td><code>ScratchRelease</code>, in the same function</td></tr>
+<tr><td><code>ArenaAlloc</code></td><td>many things that end together: a document, an index</td><td><code>ArenaRelease</code>, by whoever owns it</td></tr>
+<tr><td><code>HeapNew</code></td><td>one thing that ends by itself: a node, a handle</td><td><code>HeapFree</code>, by whoever owns it</td></tr>
+<tr><td><code>ArenaForever</code></td><td>what lasts as long as the program</td><td>never</td></tr>
+</tbody></table></div>
+<p>Use an arena when things end together.</p>
+
+<h2>A struct that owns its arena</h2>
+<pre data-from="memory.cbelt">type Doc ('r : region)
+Doc.arena : own Arena 'r ptr 'r
+Doc.title : String8 'r
+
+doc_open : String8 'a -&gt; own Doc 's ptr 's
+doc_close : own Doc 'r ptr -&gt; unit</pre>
+<pre data-from="memory.c">Doc *d = doc_open(Str8Lit("notes"));
+String8 title = d-&gt;title;
+doc_close(d);
+<span class="bad">show(title);       // 'title' points into a scope that was given up</span></pre>
+
+<h2 id="clears">What a function empties: <code>clears</code></h2>
+<pre data-from="memory.cbelt">doc_reload : clears Doc 'r ptr -&gt; String8 'a -&gt; unit</pre>
+<p>The <code>Doc</code> can be used after this. Pointers into it can't:</p>
+<pre data-from="memory.c">String8 title = d-&gt;title;
+doc_reload(d, Str8Lit("again"));
+<span class="bad">show(title);       // 'title' points into a scope that was given up</span></pre>
+<p>A function that calls <code>doc_reload</code> on its parameter must say <code>clears</code> too.</p>
+
+<h2 id="heap">The heap: a list</h2>
+<pre data-from="memory.cbelt">heap type Node ('r : region)
+Node.next : own Node 'r ptr 'r option
+List.head : own Node 'r ptr 'r option
+pop : clears List 'r ptr -&gt; i32</pre>
+<p>Each node has one owner: the list's <code>head</code>, or the <code>next</code> of another node.</p>
+<pre data-from="memory.c">i32 pop(List *l) {
+    Node *n = l-&gt;head;
+    if (!n)
+        return 0;
+    i32 value = n-&gt;value;
+    l-&gt;head = n-&gt;next;
+    HeapFree(n);
+    return value;
+}</pre>
+<p>If you write <code>l-&gt;head = 0</code> instead of <code>l-&gt;head = n->next</code>, cbelt reports that <code>n-&gt;next</code> is lost.</p>
+
+<h2>The heap: an array that grows</h2>
+<pre data-from="memory.c">Ints a = { 0 };
+IntsPush(&amp;a, 5);
+i32 *first = &amp;a.v[0];
+IntsPush(&amp;a, 6);
+<span class="bad">look(first);       // 'first' points into a scope that was given up</span>
+IntsRelease(&amp;a);</pre>
+
+<h2 id="pool">Many things that come and go</h2>
+<p>For the clients of a server or the tabs of an editor, keep the items in slots that are reused, and refer to them by a handle:</p>
+<pre data-from="pool.c pool.cbelt">typedef struct { u32 slot, age; } ClientId;
+
+client_get : Clients 'r const ptr -&gt; ClientId -&gt; Client ptr 'r option</pre>
+<pre data-from="pool.c">Client *client_get(Clients const *cs, ClientId id) {
+    if (id.slot &gt;= cs-&gt;all.count || cs-&gt;all.v[id.slot].age != id.age)
+        return 0;
+    return &amp;cs-&gt;all.v[id.slot];
+}
+void client_remove(Clients *cs, ClientId id) {
+    Client *c = client_get(cs, id);
+    if (!c)
+        return;
+    c-&gt;age++;
+    c-&gt;next_free = cs-&gt;free;
+    cs-&gt;free = id.slot + 1;
+}</pre>
+<p>A handle to a removed client has the wrong age, so <code>client_get</code> returns 0. cbelt makes you test for it:</p>
+<pre data-from="pool.c"><span class="bad">return client_get(cs, id)-&gt;used;    // what 'client_get' gives may be 0, and is used</span></pre>
+<p>Keep the handle, not the <code>Client *</code>. cbelt doesn't notice when a slot gets a new client. The complete example is <a href="https://github.com/ailrk/cbelt/blob/master/web/examples/pool.c">pool.c</a>.</p>
+
+<h2>What it costs</h2>
+<div class="wide"><table>
+<tbody>
+<tr><td>an arena made, 10 nodes put in it, and released</td><td>14–36 ns</td></tr>
+<tr><td>the same 10 nodes by <code>calloc</code> and <code>free</code></td><td>49 ns</td></tr>
+<tr><td>one node of 48 bytes pushed on an arena</td><td>1.2 ns</td></tr>
+<tr><td><code>HeapNew</code> and <code>HeapFree</code></td><td>5.9 ns</td></tr>
+</tbody></table></div>
+<p>Measured on one Linux machine. Run <code>just bench</code> for yours.</p>
+</main>
+</body>
+</html>

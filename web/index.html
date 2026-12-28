@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cbelt: a type checker and a base library for C</title>
+<meta name="description" content="A type checker and a base library for C.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<nav><a href="index.html" aria-current="page">cbelt</a> <a href="start.html">Get started</a> <a href="library.html">Base library</a> <a href="types.html">Types</a> <a href="memory.html">Memory</a> <a href="regions.html">Regions</a> <a href="locks.html">Tags and locks</a> <a href="limits.html">Limits</a></nav>
+<h1>cbelt</h1>
+<p class="lead">A type checker and a base library for C.</p>
+<p>You write signatures for your functions in a separate file, and cbelt checks the C against them. The base library has arenas, slices, strings and growing arrays, and comes with its own signatures.</p>
+<p>This function has two bugs. cbelt reports both:</p>
+<pre data-from="notes_bad.c">u32 files_in(Hash commit) {
+    ArenaTemp t = ScratchGet(0, 0);
+    Commit c = read_commit(t.arena, commit);
+    if (!c.message.size)
+<span class="bad">        return 0;    // 't' (line 16) is not given up</span>
+<span class="bad">    u32 files = count_files(commit);   // wants Hash tree, and this is Hash commit</span>
+    ScratchRelease(t);
+    return files;
+}</pre>
+<p>The signatures it uses, from <code>notes.cbelt</code>:</p>
+<pre data-from="notes_bad.cbelt">read_commit : Arena 'r ptr -&gt; Hash commit -&gt; Commit 'r
+count_files : Hash tree -&gt; u32</pre>
+<p>Your code stays C. It compiles with Clang or GCC, and the checker isn't needed for that.</p>
+
+<h2>What it checks</h2>
+<div class="wide"><table>
+<tbody>
+<tr><td><a href="memory.html">Ownership</a></td><td>memory and files are given up exactly once</td></tr>
+<tr><td><a href="regions.html">Regions</a></td><td>no pointer is used after its memory is gone</td></tr>
+<tr><td><a href="types.html#option"><code>option</code></a></td><td>a pointer that may be 0 is tested first</td></tr>
+<tr><td><a href="types.html">Phantom types</a></td><td>a commit's hash isn't used as a tree's</td></tr>
+<tr><td><a href="locks.html">Locks</a></td><td>shared fields are only touched with their lock held</td></tr>
+<tr><td>Unsafe C</td><td>bare indexing, casts, <code>malloc</code> and the like only in code marked unsafe</td></tr>
+</tbody></table></div>
+
+<h2>Status</h2>
+<p>Version 0.1.0, for Linux. The rules can still change. <a href="limits.html">What it doesn't catch</a> is listed on its own page.</p>
+<p><a href="start.html">Get started</a>, or read the <a href="https://github.com/ailrk/cbelt">source</a>.</p>
+</main>
+</body>
+</html>

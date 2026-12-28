@@ -1,0 +1,23 @@
+SpinLock : locks u32 ptr -> unit
+SpinUnlock : unlocks u32 ptr -> unit
+Stats.total : u64 under lock
+add : Stats ptr -> u64 -> b32
+
+// a semaphore: at most so many at once
+type Permit ('r : region)
+Permit.sem : Sem ptr 'r
+sem_take : Sem ptr -> own Permit 's
+sem_give : own Permit 'r -> unit
+download : Sem ptr -> b32 -> unit
+
+// an entry is a file or a directory, and its kind says which
+kind object = file | tree
+type Hash ('k : object)
+type EntryKind ('k : object)
+Entry_File : EntryKind file
+Entry_Dir : EntryKind tree
+type Entry (?'k : object)
+Entry.kind : EntryKind 'k
+Entry.id : Hash 'k
+walk : Hash tree -> unit
+visit : Entry const ptr -> unit

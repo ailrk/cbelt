@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What it doesn't catch · cbelt</title>
+<meta name="description" content="What can still go wrong in code that passes.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<nav><a href="index.html">cbelt</a> <a href="start.html">Get started</a> <a href="library.html">Base library</a> <a href="types.html">Types</a> <a href="memory.html">Memory</a> <a href="regions.html">Regions</a> <a href="locks.html">Tags and locks</a> <a href="limits.html" aria-current="page">Limits</a></nav>
+<h1>What it doesn't catch</h1>
+<p class="lead">What can still go wrong in code that passes.</p>
+<h2>Not detected</h2>
+<div class="wide"><table>
+<thead><tr><th>Mistake</th><th>What can find it</th></tr></thead>
+<tbody>
+<tr><td>two threads writing to the same thing, with no <code>under</code> on it</td><td>ThreadSanitizer</td></tr>
+<tr><td>two locks taken in opposite orders</td><td>ThreadSanitizer, if it happens</td></tr>
+<tr><td>a thread that waits for a signal nobody sends</td><td>nobody</td></tr>
+<tr><td>a file descriptor never closed. A <code>FILE *</code> can be <code>own</code></td><td>nobody</td></tr>
+<tr><td>an arena that only grows</td><td>nobody</td></tr>
+<tr><td>a heap node that points into another one, after that is freed</td><td>AddressSanitizer</td></tr>
+<tr><td>two values of the same type swapped: old and new, both commits</td><td>your tests</td></tr>
+<tr><td>the program doing the wrong thing</td><td>your tests</td></tr>
+</tbody></table></div>
+
+<h2>Assumed to be right</h2>
+<ul>
+<li>The signatures of other libraries and of unsafe code.</li>
+<li>That you compile with the bounds flags. Without them, an index past the end isn't noticed.</li>
+</ul>
+<p>cbelt isn't proven sound.</p>
+
+<h2>Not supported in safe code</h2>
+<ul>
+<li>Things on the heap with more than one owner. Put them in an arena.</li>
+<li>Arrays that own their items one by one. Use an arena, or <a href="memory.html#pool">slots and handles</a>.</li>
+<li>A function that takes something only if it succeeds.</li>
+<li>A callback kept in a struct together with its context.</li>
+<li><code>union</code>, <code>goto</code>, and casts between pointer types.</li>
+</ul>
+
+<h2>False errors</h2>
+<ul>
+<li>Something taken under one <code>if</code> and released under another with the same condition. Use one <code>if</code> for both.</li>
+<li>A pointer that can't be 0 because of another variable, as after <code>n = p ? p-&gt;count : 0</code>. Test <code>p</code> itself.</li>
+<li>An arena passed to a function while scratch is open on it, even if the function allocates nothing.</li>
+</ul>
+</main>
+</body>
+</html>

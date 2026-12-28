@@ -1,5 +1,5 @@
 {
-  description = "cbelt: a base library and tools for a safer dialect of plain C";
+  description = "A type checker and a base library for C";
 
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
 
@@ -35,13 +35,20 @@
           '';
           meta.mainProgram = name;
         };
+        # the web site: put together only if what it says is true
+        web = pkgs.runCommand "${name}-web" { nativeBuildInputs = [ pkgs.python3 pkgs.clang ]; } ''
+          cp -r ${./web} web
+          python3 web/check.py ${self.packages.${pkgs.stdenv.hostPlatform.system}.default}/bin/cbelt ${./include} clang
+          mkdir $out
+          cp web/*.html web/*.css $out/
+        '';
       });
 
       devShells = forAll (pkgs: {
         default = pkgs.mkShell.override { stdenv = pkgs.clangStdenv; } {
           buildInputs = [ pkgs.llvmPackages.libclang ];
           # tree-sitter and nodejs: for editor/
-          packages = [ pkgs.just pkgs.clang-tools pkgs.gdb pkgs.tree-sitter pkgs.nodejs ];
+          packages = [ pkgs.just pkgs.python3 pkgs.clang-tools pkgs.gdb pkgs.tree-sitter pkgs.nodejs ];
         };
       });
     };

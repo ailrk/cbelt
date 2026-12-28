@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Get started · cbelt</title>
+<meta name="description" content="Install cbelt and check your first file.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<nav><a href="index.html">cbelt</a> <a href="start.html" aria-current="page">Get started</a> <a href="library.html">Base library</a> <a href="types.html">Types</a> <a href="memory.html">Memory</a> <a href="regions.html">Regions</a> <a href="locks.html">Tags and locks</a> <a href="limits.html">Limits</a></nav>
+<h1>Get started</h1>
+<p class="lead">Install cbelt and check your first file.</p>
+<h2>1. Install</h2>
+<p>With nix:</p>
+<pre>nix shell github:ailrk/cbelt</pre>
+<p>Or build it with <code>just</code>, Clang and libclang:</p>
+<pre>git clone https://github.com/ailrk/cbelt
+cd cbelt
+just build        # makes dist/cbelt and dist/libcbelt.a
+just test</pre>
+
+<h2>2. Include the library</h2>
+<pre data-from="notes.c">#include &lt;cbelt.h&gt;</pre>
+<p>cbelt only checks files that include <code>&lt;cbelt.h&gt;</code> themselves, so you can add it to a project one file at a time.</p>
+
+<h2>3. Write the signatures</h2>
+<p>The signatures for <code>notes.c</code> and <code>notes.h</code> go in <code>notes.cbelt</code>. When one is missing, cbelt prints a first version of it.</p>
+<pre data-from="notes.cbelt">kind object = commit | tree
+type Hash ('k : object)
+type Commit ('r : region)
+
+Commit.tree : Hash tree
+Commit.parent : Hash commit
+Commit.message : String8 'r
+
+read_commit : Arena 'r ptr -&gt; Hash commit -&gt; Commit 'r
+count_files : Hash tree -&gt; u32
+files_in : Hash commit -&gt; u32</pre>
+<p>Local variables need no types.</p>
+
+<h2>4. Check</h2>
+<pre>cbelt lint src/notes.c -- -std=c11 -Isrc</pre>
+<p>Your compiler's flags go after <code>--</code>. The exit code is 0 when nothing is found, 1 when something is, and 2 when a file can't be read.</p>
+
+<h2>5. Compile</h2>
+<p>Add <code>src/cbelt.c</code> to your build, and two flags that stop the program at an index past the end:</p>
+<pre>clang -std=c11 -fsanitize=bounds -fsanitize-trap=bounds src/notes.c src/cbelt.c</pre>
+
+<h2>Unsafe code</h2>
+<p>Code between these two lines isn't checked. The reason is required.</p>
+<pre>#define CBELT_UNSAFE "libc gives a pointer and a length"
+...
+#undef CBELT_UNSAFE</pre>
+<p>An unsafe function still needs a correct signature, since its callers are checked against it.</p>
+<p>All rules are in <a href="https://github.com/ailrk/cbelt/blob/master/docs/rules.md">docs/rules.md</a>.</p>
+</main>
+</body>
+</html>

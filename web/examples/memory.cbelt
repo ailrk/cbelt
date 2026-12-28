@@ -1,0 +1,25 @@
+type Doc ('r : region)
+Doc.arena : own Arena 'r ptr 'r
+Doc.title : String8 'r
+
+doc_open : String8 'a -> own Doc 's ptr 's
+doc_close : own Doc 'r ptr -> unit
+doc_reload : clears Doc 'r ptr -> String8 'a -> unit
+show : String8 'a -> unit
+late : unit -> unit
+stale : clears Doc 'r ptr -> unit
+quiet : Doc 'r ptr -> unit
+
+heap type Node ('r : region)
+Node.next : own Node 'r ptr 'r option
+type List ('r : region)
+List.head : own Node 'r ptr 'r option
+pop : clears List 'r ptr -> i32
+pop_early : clears List 'r ptr -> unit
+pop_leaky : clears List 'r ptr -> unit
+
+type IntSlice ('r : region)
+type Ints ('r : region)
+Ints.v : own i32 ptr 'r option
+look : i32 const ptr -> unit
+grows : unit -> unit

@@ -1,0 +1,10 @@
+type ClientSlice ('r : region)
+type ClientArray ('r : region)
+type Clients ('r : region)
+Clients.arena : own Arena 'r ptr 'r
+Clients.all : ClientArray 'r
+
+client_add : Clients 'r ptr -> ClientId
+client_get : Clients 'r const ptr -> ClientId -> Client ptr 'r option
+client_remove : Clients 'r ptr -> ClientId -> unit
+bytes_waiting : Clients 'r const ptr -> ClientId -> u32

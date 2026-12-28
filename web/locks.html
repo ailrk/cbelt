@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tags and locks · cbelt</title>
+<meta name="description" content="How cbelt follows a lock or a tag from line to line.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<nav><a href="index.html">cbelt</a> <a href="start.html">Get started</a> <a href="library.html">Base library</a> <a href="types.html">Types</a> <a href="memory.html">Memory</a> <a href="regions.html">Regions</a> <a href="locks.html" aria-current="page">Tags and locks</a> <a href="limits.html">Limits</a></nav>
+<h1>Tags and locks</h1>
+<p class="lead">How cbelt follows a lock or a tag from line to line.</p>
+<h2>Locks</h2>
+<pre data-from="locks.cbelt">SpinLock : locks u32 ptr -&gt; unit
+SpinUnlock : unlocks u32 ptr -&gt; unit
+Stats.total : u64 under lock</pre>
+<pre data-from="locks.c">b32 add(Stats *s, u64 n) {
+<span class="bad">    s-&gt;total += n;         // 'Stats.total' is under the lock 's.lock', which is not held here</span>
+    SpinLock(&amp;s-&gt;lock);
+    if (!n)
+<span class="bad">        return 0;          // returns, and the lock 's.lock' (line 9) is still held</span>
+    s-&gt;total += n;
+    SpinUnlock(&amp;s-&gt;lock);
+    return 1;
+}</pre>
+<p>A function whose caller must hold the lock says <code>locked</code>. cbelt compares locks by how they are written, so <code>s-&gt;lock</code> reached through another pointer counts as a different lock.</p>
+
+<h2>Semaphores</h2>
+<p>For a semaphore that lets one thread in, use <code>locks</code> and <code>unlocks</code>. For one that lets several in, return a permit that is <code>own</code>:</p>
+<pre data-from="locks.cbelt">sem_take : Sem ptr -&gt; own Permit 's
+sem_give : own Permit 'r -&gt; unit</pre>
+<pre data-from="locks.c">Permit p = sem_take(slots);
+if (stop)
+<span class="bad">    return;            // returns, and 'p' (line 23) is not given up</span>
+sem_give(p);</pre>
+
+<h2 id="tags">Tags</h2>
+<p>An entry is a file or a directory, and its <code>kind</code> says which:</p>
+<pre data-from="locks.cbelt">Entry_File : EntryKind file
+Entry_Dir : EntryKind tree
+type Entry (?'k : object)
+Entry.kind : EntryKind 'k
+Entry.id : Hash 'k</pre>
+<p>cbelt knows the type of <code>id</code> after a test of <code>kind</code>:</p>
+<pre data-from="locks.c"><span class="bad">walk(e-&gt;id);           // argument 1 of 'walk' wants Hash tree, and this is Hash object</span>
+if (e-&gt;kind == Entry_Dir)
+    walk(e-&gt;id);</pre>
+<p>After <code>e</code> is written to, it has to be tested again.</p>
+</main>
+</body>
+</html>

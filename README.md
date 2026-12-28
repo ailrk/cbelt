@@ -1,0 +1,45 @@
+# cbelt
+
+A type checker and a base library for C.
+
+You write signatures for your functions in a separate file, and cbelt checks the C
+against them:
+
+    read_commit : Arena 'r ptr -> Hash commit -> Commit 'r
+    count_files : Hash tree -> u32
+
+It checks that memory is given up exactly once and not used afterwards, that a pointer
+that may be 0 is tested, that one kind of id isn't used as another, and that shared
+fields are only touched with their lock held.
+
+The base library has arenas, slices, strings and growing arrays. You can use it without
+the checker.
+
+The guide is at <https://ailrk.github.io/cbelt/>.
+
+## Try it
+
+cbelt runs on Linux. With nix:
+
+    nix shell github:ailrk/cbelt
+    cbelt lint src/notes.c -- -std=c11 -Isrc
+
+Or build it with just, Clang and libclang:
+
+    just build       # makes dist/cbelt and dist/libcbelt.a
+    just test
+
+## Known limitations
+
+The rules can still change, and cbelt isn't proven sound.
+[What it doesn't catch](https://ailrk.github.io/cbelt/limits.html) has the list.
+
+## For contributors
+
+- `include/`, `src/`: the base library
+- `tool/`: the checker
+- `tests/`: `just test` runs them
+- `web/`: the guide. `just site` checks its examples with cbelt
+- `editor/`: syntax highlighting for Neovim
+- [docs/rules.md](docs/rules.md): all rules
+- [docs/design.md](docs/design.md): design decisions
