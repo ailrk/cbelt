@@ -20,16 +20,12 @@ type Small ('r : region)
 u32_order : u32 const ptr -> u32 const ptr -> int
 test_bytes : unit -> unit
 buffer_too_small : unit -> unit
-number_past_end : unit -> unit
 array_of_other_size : unit -> unit
 count_too_big : unit -> unit
 count_of_another : unit -> unit
 type Two ('r : region)
 grown_on_shared : unit -> unit
-load_past_end : unit -> unit
 put_past_end : unit -> unit
-run_past_end : unit -> unit
-room_too_small : unit -> unit
 next_number : unit -> u32
 test_once : unit -> unit
 moved_past_end : unit -> unit

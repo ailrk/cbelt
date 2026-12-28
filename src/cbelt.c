@@ -426,7 +426,11 @@ String8 Str8Eat(String8 *s, u8 sep) {
 void Str8ListPush(Arena *arena, String8List *list, String8 str) {
     String8Node *node = PushStruct(arena, String8Node);
     node->string = str;
-    SLLQueuePush(list->first, list->last, node);
+    if (list->last)
+        list->last->next = node;
+    else
+        list->first = node;
+    list->last = node;
     list->node_count++;
     list->total_size += str.size;
 }
@@ -561,15 +565,6 @@ i64 Str8ToI64(String8 s) {
     return (i64)Str8ToU64(s, 10);
 }
 
-b32 Str8IsHex(String8 s) {
-    for (usize i = 0; i < s.size; i++) {
-        u8 c = s.str[i];
-        if (!((c >= '0' && c <= '9') || (c >= 'a' && c <= 'f')))
-            return b_false;
-    }
-    return s.size > 0;
-}
-
 /* ---- bytes ---- */
 
 String8 Str8Make(Arena *arena, usize size) {
@@ -597,31 +592,10 @@ void Str8Put(String8 to, usize at, String8 from) {
         memmove(to.str + at, from.str, from.size);
 }
 
-void Str8Run(String8 s, usize at, usize from, usize n) {
-    need(s, at, n);
-    need(s, from, n);
-    u8 *to = s.str + at, *source = s.str + from;
-    if (at >= from + n || from >= at + n)
-        MemCopy(to, source, n);
-    else
-        for (usize i = 0; i < n; i++)
-            to[i] = source[i];
-}
-
 String8 Str8EatBytes(String8 *s, usize n) {
     String8 head = Str8Prefix(*s, n);
     *s = Str8Skip(*s, n);
     return head;
-}
-
-u64 Str8EatLE(String8 *s, u32 n) {
-    if (n > 8 || s->size < n)
-        CbeltDie("a number read past the end of its bytes");
-    u64 v = 0;
-    for (u32 i = 0; i < n; i++)
-        v |= (u64)s->str[i] << (8 * i);
-    *s = Str8Skip(*s, n);
-    return v;
 }
 
 void *CbeltGrow(Arena *only, void *v, usize count, usize size) {
@@ -683,40 +657,6 @@ void BufU64(Buf *b, u64 n) {
     BufStr(b, Str8(digits + at, sizeof(digits) - at));
 }
 
-void BufLE(Buf *b, u64 n, u32 size) {
-    Assert(size <= 8);
-    u8 *p = buf_take(b, size);
-    for (u32 i = 0; i < size; i++)
-        p[i] = (u8)(n >> (8 * i));
-}
-
-void BufHex(Buf *b, String8 bytes) {
-    static char const digits[] = "0123456789abcdef";
-    Assert(bytes.size <= ~(usize)0 / 2);
-    u8 *p = buf_take(b, bytes.size * 2);
-    for (usize i = 0; i < bytes.size; i++) {
-        p[2 * i] = (u8)digits[bytes.str[i] >> 4];
-        p[2 * i + 1] = (u8)digits[bytes.str[i] & 15];
-    }
-}
-
 String8 BufDone(Buf *b) {
     return Str8(b->v, b->at);
-}
-
-/* ---- room ---- */
-
-String8 RoomFor(Room *room, usize most, usize n) {
-    if (!room->arena)
-        room->arena = ArenaForever(most);
-    if (n > room->arena->cap)
-        CbeltDie("more than the room can ever hold");
-    ArenaClear(room->arena);
-    return Str8(ArenaPushPackedNoZero(room->arena, n, 1), n);
-}
-
-void RoomRelease(Room *room) {
-    if (room->arena)
-        ArenaRelease(room->arena);
-    room->arena = 0;
 }

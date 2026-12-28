@@ -75,11 +75,11 @@ under ASan cbelt's arenas poison what is not pushed and leave gaps of 16 bytes.
 ## Memory
 
 Arenas, scoped scratch, slices and growable arrays made by macro (`CBELT_SLICE`,
-`CBELT_ARRAY`), room that is used again (`Room`), a buffer of known size (`Buf`).
+`CBELT_ARRAY`), a buffer of known size (`Buf`).
 The heap, too, for what has one owner: `HeapNew`, `HeapFree`, `CBELT_HEAP_ARRAY`. Sizes
 that wrap and arenas that are full die.
 
-Not there: pools with generational handles, hashing, interning, the OS layer,
+Not there: little-endian and hexadecimal numbers, buffers for reuse, pools with generational handles, hashing, interning, the OS layer,
 Windows and wasm. gyt has its own of what it needs.
 
 ## Next

@@ -41,8 +41,4 @@
 #define MemCopy(d, s, n)  __builtin_memcpy((d), (s), (n))
 #define MemMatch(a, b, n) (__builtin_memcmp((a), (b), (n)) == 0)
 
-/* intrusive singly linked queue: first/last pointers, node->next */
-#define SLLQueuePush(f, l, n)                                                                                          \
-    ((f) == 0 ? ((f) = (l) = (n), (n)->next = 0) : ((l)->next = (n), (l) = (n), (n)->next = 0))
-
 #endif /* CBELT_LIB_H */

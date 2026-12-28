@@ -426,31 +426,15 @@ String8 Str8MakeNoZero(Arena *arena, usize size);
      sizeof(struct { int not_an_array : __builtin_types_compatible_p(__typeof__(a), __typeof__(&(a)[0])) ? -1 : 1; }))
 void CbeltCopyInto(void *array, usize size, String8 s);
 
-/* four bytes at `at` as they lie, for hashing and comparing: on another machine
- * it may be another number */
-static inline u32 Str8Load32(String8 s, usize at) {
-    if (__builtin_expect(at > s.size || s.size - at < 4, 0))
-        CbeltDie("four bytes read past the end");
-    u32 v;
-    __builtin_memcpy(&v, s.str + at, 4);
-    return v;
-}
 /* `from`, written over what is in `to` from `at` on */
 void Str8Put(String8 to, usize at, String8 from);
-/* n bytes of the same text from `from` to `at`, first to last: if they overlap, a
- * run of what is between them comes of it, as in LZ */
-void Str8Run(String8 s, usize at, usize from, usize n);
 
 /* the first n bytes, taken off *s; fewer if there are no more */
 String8 Str8EatBytes(String8 *s, usize n);
-/* a little-endian number of n bytes, taken off *s. That there are as many is for
- * who calls to see to: the program ends if not */
-u64 Str8EatLE(String8 *s, u32 n);
 
 /* numbers: read up to the first byte that is no digit; too big wraps */
 u64 Str8ToU64(String8 s, u32 base);
 i64 Str8ToI64(String8 s);
-b32 Str8IsHex(String8 s); /* lowercase, not empty */
 
 /* ---- writing into a buffer whose size is known ----
  *     Buf b = BufMake(arena, 40);
@@ -469,23 +453,7 @@ Buf BufMake(Arena *arena, usize cap);
 Buf BufOn(String8 room); /* over bytes there are: u8 b[24]; BufOn(Str8Of(b)) */
 void BufStr(Buf *b, String8 s);
 void BufByte(Buf *b, u8 byte);
-void BufU64(Buf *b, u64 n);          /* in decimal */
-void BufLE(Buf *b, u64 n, u32 size); /* little-endian, in size bytes */
-void BufHex(Buf *b, String8 bytes);  /* two digits a byte, lowercase */
+void BufU64(Buf *b, u64 n); /* in decimal */
 String8 BufDone(Buf *b);
-
-/* ---- room that is used again ----
- * For one thing after another, each of another size: a message, a file.
- *     Room room = { 0 };
- *     String8 bytes = RoomFor(&room, GB(1), n);     // n bytes, not zeroed
- * What was there before is written over, but stays memory: an old view of it
- * shows something new, and nothing worse. `most` is the biggest n there will be;
- * it is reserved, and only what is used is backed. */
-typedef struct Room {
-    Arena *arena;
-} Room;
-
-String8 RoomFor(Room *room, usize most, usize n);
-void RoomRelease(Room *room);
 
 #endif /* CBELT_H */

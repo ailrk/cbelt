@@ -12,7 +12,7 @@ It checks that memory is given up exactly once and not used afterwards, that a p
 that may be 0 is tested, that one kind of id isn't used as another, and that shared
 fields are only touched with their lock held.
 
-The base library is the bare minimum, about 1,300 lines: arenas, slices, strings and
+The base library is the bare minimum, about 1,200 lines: arenas, slices, strings and
 growing arrays. You can use it without the checker. `cbelt_lib.h` adds short names such as `Min`, `ArrayCount` and `Assert`.
 
 The guide is at <https://ailrk.github.io/cbelt/>.

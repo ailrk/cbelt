@@ -201,7 +201,6 @@ internal void test_string(void) {
     Check(Str8Match(Str8PathBase(Str8Lit("a/b/c")), Str8Lit("c")));
     Check(Str8ToU64(Str8Lit("ff"), 16) == 255 && Str8ToI64(Str8Lit("-12x")) == -12);
     Check(Str8ToI64(Str8Lit("-9223372036854775808")) == INT64_MIN);
-    Check(Str8IsHex(Str8Lit("0af")) && !Str8IsHex(Str8Lit("0AF")) && !Str8IsHex(Str8(0, 0)));
     ArenaRelease(a);
 }
 
@@ -231,19 +230,11 @@ internal void test_once(void) {
 internal void test_bytes(void) {
     Arena *a = ArenaAlloc(MB(1));
     u8 id[4] = { 0xde, 0xad, 0x00, 0x0f };
-    Buf b = BufMake(a, 33);
+    Buf b = BufMake(a, 24);
     BufStr(&b, Str8Lit("id "));
-    BufHex(&b, Str8Of(id));
-    BufByte(&b, ' ');
     BufU64(&b, 0);
     BufU64(&b, ~(u64)0);
-    Check(Str8Match(BufDone(&b), Str8Lit("id dead000f 018446744073709551615")));
-    Buf le = BufMake(a, 12);
-    BufLE(&le, 0x01020304, 4);
-    BufLE(&le, ~(u64)1, 8);
-    String8 s = BufDone(&le);
-    Check(s.size == 12 && s.str[0] == 4 && s.str[3] == 1);
-    Check(Str8EatLE(&s, 4) == 0x01020304 && Str8EatLE(&s, 8) == ~(u64)1 && !s.size);
+    Check(Str8Match(BufDone(&b), Str8Lit("id 018446744073709551615")));
     String8 word = Str8Lit("abcdef");
     Check(Str8Match(Str8EatBytes(&word, 4), Str8Lit("abcd")) && Str8EatBytes(&word, 9).size == 2);
     u8 into[4];
@@ -270,11 +261,8 @@ internal void test_bytes(void) {
     Check(small.few == 3 && small.numbers[2] == 2);
     String8 run = Str8MakeNoZero(a, 9);
     Str8Put(run, 0, Str8Lit("ab-------"));
-    Str8Run(run, 2, 0, 6);
-    Check(Str8Match(run, Str8Lit("abababab-")));
-    Str8Run(run, 0, 7, 2);
-    Check(Str8Match(run, Str8Lit("b-ababab-")));
-    Check(Str8Load32(run, 5) == Str8Load32(Str8Lit("bab-"), 0) || run.str[5] != 'b');
+    Str8Put(run, 7, Str8Lit("cd"));
+    Check(Str8Match(run, Str8Lit("ab-----cd")));
     CutCounted(small.numbers, small.few, 9);
     CutCounted(small.numbers, small.few, 2);
     Check(small.few == 2);
@@ -287,13 +275,6 @@ internal void test_bytes(void) {
     U32SliceSort(SliceOf(U32Slice, fixed), u32_order);
     Check(fixed[0] == 1 && fixed[2] == 3 && SliceOf(U32Slice, fixed).count == 3);
     Check(U32SliceMakeNoZero(a, 5).count == 5);
-    Room room = { 0 };
-    String8 one = RoomFor(&room, MB(1), 100);
-    one.str[99] = 1;
-    String8 two = RoomFor(&room, MB(1), 100000);
-    two.str[99999] = 2;
-    Check(one.str == two.str && two.size == 100000 && RoomFor(&room, MB(1), 3).size == 3);
-    RoomRelease(&room);
     Arena *mine = ArenaAlloc(MB(1));
     struct {
         u32 n;
@@ -328,18 +309,8 @@ internal void test_bytes(void) {
     ArenaRelease(a);
 }
 
-internal void load_past_end(void) {
-    g_sink = Str8Load32(Str8Lit("abcde"), 2);
-}
 internal void put_past_end(void) {
     Str8Put(Str8MakeNoZero(ArenaAlloc(MB(1)), 4), 2, Str8Lit("abc"));
-}
-internal void run_past_end(void) {
-    Str8Run(Str8MakeNoZero(ArenaAlloc(MB(1)), 4), 1, 0, 4);
-}
-internal void room_too_small(void) {
-    Room room = { 0 };
-    RoomFor(&room, 10, 11);
 }
 internal void moved_past_end(void) {
     U32SliceMove(U32SliceMake(ArenaAlloc(MB(1)), 4), 1, 0, 4);
@@ -354,10 +325,6 @@ internal void grown_on_shared(void) {
 internal void buffer_too_small(void) {
     Buf b = BufMake(ArenaAlloc(MB(1)), 3);
     BufStr(&b, Str8Lit("four"));
-}
-internal void number_past_end(void) {
-    String8 s = Str8Lit("abc");
-    g_sink = Str8EatLE(&s, 4);
 }
 internal void array_of_other_size(void) {
     u8 into[4];
@@ -584,10 +551,7 @@ int main(void) {
     Check(crashes(count_of_another));
     Check(crashes(grown_on_shared));
     Check(crashes(moved_past_end));
-    Check(crashes(room_too_small));
-    Check(crashes(load_past_end));
     Check(crashes(put_past_end));
-    Check(crashes(run_past_end));
     test_once();
     test_bytes();
     test_arena();
@@ -601,7 +565,6 @@ int main(void) {
     Check(crashes(size_wraps));
     Check(crashes(arena_full));
     Check(crashes(buffer_too_small));
-    Check(crashes(number_past_end));
     Check(crashes(array_of_other_size));
     Check(crashes(count_too_big));
     Check(crashes(scratch_conflicts));

@@ -12,7 +12,7 @@
 <nav><a href="index.html">cbelt</a> <a href="start.html">Start</a> <a href="library.html" aria-current="page">Library</a> <a href="examples.html">Examples</a> <a href="types.html">Types</a> <a href="memory.html">Memory</a> <a href="regions.html">Regions</a> <a href="locks.html">Locks</a> <a href="ideas.html">Ideas</a> <a href="limits.html">Limits</a></nav>
 <h1>The base library</h1>
 <p class="lead">The bare minimum: arenas, slices, strings and growing arrays.</p>
-<p>It is about 1,300 lines in three files: <code>cbelt.h</code>, <code>cbelt_lib.h</code> and <code>cbelt.c</code>. It has no hash tables, files, threads or Unicode. Use libc or your own code for those.</p>
+<p>It is about 1,200 lines in three files: <code>cbelt.h</code>, <code>cbelt_lib.h</code> and <code>cbelt.c</code>. It has no hash tables, files, threads or Unicode. Use libc or your own code for those.</p>
 <p>You can use the library without the checker.</p>
 
 <h2>Arenas</h2>
@@ -56,7 +56,7 @@ Words words(Arena *arena, String8 text) {
 <p><code>CBELT_HEAP_ARRAY</code> makes the same on the heap.</p>
 
 <h2 id="lib">Short names: <code>cbelt_lib.h</code></h2>
-<p>A second header has 17 small macros that most programs need. They have short names that can clash with other libraries, so you include it separately, and only in <code>.c</code> files.</p>
+<p>A second header has 16 small macros that most programs need. They have short names that can clash with other libraries, so you include it separately, and only in <code>.c</code> files.</p>
 <pre data-from="lib.c">#include &lt;cbelt.h&gt;
 #include &lt;cbelt_lib.h&gt;
 
@@ -71,7 +71,6 @@ usize room_for(u32 size) {
 <tr><td><code>ArrayCount(a)</code></td><td>how many items a fixed array has</td></tr>
 <tr><td><code>KB(n)</code>, <code>MB(n)</code>, <code>GB(n)</code></td><td>sizes in bytes</td></tr>
 <tr><td><code>Assert(c)</code></td><td>stops the program if <code>c</code> is false, in every build</td></tr>
-<tr><td><code>SLLQueuePush(first, last, n)</code></td><td>adds a node to a linked list with a <code>next</code> field</td></tr>
 <tr><td><code>internal</code>, <code>global</code></td><td><code>static</code>, for functions and for variables</td></tr>
 <tr><td><code>b_true</code>, <code>b_false</code></td><td>1 and 0, for a <code>b32</code></td></tr>
 <tr><td><code>Unused(x)</code></td><td>silences the warning about an unused parameter</td></tr>

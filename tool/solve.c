@@ -6,6 +6,10 @@
 
 #define CBELT_UNSAFE "libclang's interface: raw pointers, callbacks with void *"
 
+/* intrusive singly linked queue: first/last pointers, node->next */
+#define SLLQueuePush(f, l, n)                                                                                          \
+    ((f) == 0 ? ((f) = (l) = (n), (n)->next = 0) : ((l)->next = (n), (l) = (n), (n)->next = 0))
+
 struct BrandRule {
     BrandRule *next;
     Brand *from, *to;

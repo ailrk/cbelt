@@ -55,7 +55,6 @@ Str8PathDir : String8 'a -> String8 'a
 Str8PathBase : String8 'a -> String8 'a
 Str8ToU64 : String8 'a -> u32 -> u64
 Str8ToI64 : String8 'a -> i64
-Str8IsHex : String8 'a -> b32
 
 // memory with old contents in it, or of no type
 unsafe ArenaPushAlignedNoZero : Arena 'r ptr -> usize -> usize -> 'a ptr 'r
@@ -76,21 +75,12 @@ unsafe Str8Range : u8 ptr 'r -> u8 ptr 'r -> String8 'r
 Str8Make : Arena 'r ptr -> usize -> String8 'r
 Str8MakeNoZero : Arena 'r ptr -> usize -> String8 'r
 Str8EatBytes : String8 'a ptr -> usize -> String8 'a
-Str8EatLE : String8 'a ptr -> u32 -> u64
-Str8Load32 : String8 'a -> usize -> u32
 Str8Put : String8 'a -> usize -> String8 'b -> unit
-Str8Run : String8 'a -> usize -> usize -> usize -> unit
-Room.arena : Arena static ptr static
-RoomFor : Room ptr -> usize -> usize -> String8 static
-// old views of it are left with nothing
-unsafe RoomRelease : Room ptr -> unit
 BufMake : Arena 'r ptr -> usize -> Buf 'r
 BufOn : String8 'r -> Buf 'r
 BufStr : Buf 'r ptr -> String8 'a -> unit
 BufByte : Buf 'r ptr -> u8 -> unit
 BufU64 : Buf 'r ptr -> u64 -> unit
-BufLE : Buf 'r ptr -> u64 -> u32 -> unit
-BufHex : Buf 'r ptr -> String8 'a -> unit
 BufDone : Buf 'r ptr -> String8 'r
 
 // behind the macros and what CBELT_SLICE makes: they give the right sizes
