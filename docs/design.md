@@ -93,6 +93,17 @@ meet, and loops end by themselves because the sets are small.
 Shared ownership and owners in arrays aren't followed. An arena is usually the better place
 for such things.
 
+## What may be 0
+
+Of each pointer the set of what it may be is followed: there, or 0. A test narrows it.
+
+Programs that read data that may be missing say so once and rely on it later:
+`n = p ? p->count : 0`, then a loop up to `n`. So a second fact is followed, "if this isn't 0,
+that isn't". It is only kept between local variables whose address nobody has, it ends when
+either is written to, and it is found by asking what a test of the value would show. In a
+program of 52 files a third of the complaints about `option` were of this kind, and all of
+those were false.
+
 ## Regions
 
 A region is a set of origins: static, a parameter's, a scope, the stack. The solver works out

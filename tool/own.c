@@ -30,6 +30,7 @@
 #define OWN_MAX  128 /* places that own something, in one function */
 #define VIEW_MAX 256 /* variables that point somewhere */
 #define LOCK_MAX 16  /* locks one function takes */
+#define LINK_MAX 128 /* "if this isn't 0, that isn't"; more are not followed */
 #define PTR_MAX  192 /* pointers of which it matters whether they are 0; more are not followed */
 
 enum {
@@ -109,6 +110,20 @@ struct Declared {
     u32 depth;
 };
 
+/* After `n = p ? p->count : 0`: if n isn't 0, p isn't either. Both are local variables, and
+ * nobody has the address of either */
+typedef struct {
+    CXCursor from;
+    u32 to; /* a pointer, by its place in pointers */
+} Link;
+
+/* a local variable whose address was taken: it may change without being named */
+typedef struct Exposed Exposed;
+struct Exposed {
+    Exposed *next;
+    CXCursor decl;
+};
+
 /* what may be true at one place */
 typedef struct {
     b32 reached;
@@ -118,6 +133,7 @@ typedef struct {
      * ever does */
     OriginSet *from[VIEW_MAX];
     u8 ptr[PTR_MAX];   /* Ptr_There, Ptr_None or both, by pointer */
+    u8 link[LINK_MAX]; /* does it hold here? by link */
     u8 lock[LOCK_MAX]; /* Own_Held, Own_Never, Own_AsBefore, by lock */
 } State;
 
@@ -140,6 +156,9 @@ typedef struct {
     SigNode *sig;
     Pointer pointers[PTR_MAX];
     u32 pointer_count;
+    Link links[LINK_MAX];
+    u32 link_count;
+    Exposed *exposed;
     Owner owners[OWN_MAX];
     u32 owner_count;
     Lock locks[LOCK_MAX];
@@ -165,6 +184,8 @@ internal void look_at_way(Walk *w, CXCursor c);
 internal void look_at_deref(Walk *w, CXCursor c, enum CXCursorKind k);
 internal void refine(Walk *w, CXCursor condition, b32 is_true);
 internal void set_pointer(Walk *w, Spot s, u8 is);
+internal void follow_links(Walk *w, CXCursor decl);
+internal u8 null_of(Walk *w, CXCursor c);
 
 /* ---- the tree ---- */
 
@@ -215,12 +236,15 @@ internal void merge(State *into, State const *from) {
         into->lock[i] |= from->lock[i];
     for (u32 i = 0; i < PTR_MAX; i++)
         into->ptr[i] |= from->ptr[i];
+    for (u32 i = 0; i < LINK_MAX; i++)
+        into->link[i] &= from->link[i];
 }
 
 internal b32 same_state(State const *a, State const *b) {
     return a->reached == b->reached && MemMatch(a->of, b->of, sizeof(a->of)) &&
            MemMatch(a->view, b->view, sizeof(a->view)) && MemMatch(a->from, b->from, sizeof(a->from)) &&
-           MemMatch(a->lock, b->lock, sizeof(a->lock)) && MemMatch(a->ptr, b->ptr, sizeof(a->ptr));
+           MemMatch(a->lock, b->lock, sizeof(a->lock)) && MemMatch(a->ptr, b->ptr, sizeof(a->ptr)) &&
+           MemMatch(a->link, b->link, sizeof(a->link));
 }
 
 internal void say_rule(Walk *w, CXSourceLocation at, char const *rule, String8 what) {
@@ -1142,6 +1166,22 @@ internal void refine_pointer(Walk *w, CXCursor condition, b32 is_true) {
                    clang_getCursorKind(condition) == CXCursor_MemberRefExpr;
     if (is_plain && is_pointer(clang_getCursorType(condition)))
         set_pointer(w, spot_of(w, condition), is_true ? Ptr_There : Ptr_None);
+    if (is_true)
+        follow_links(w, variable_in(condition));
+}
+
+/* k < n, of numbers that can't be negative: n is more than 0. And n > 0, of any */
+internal CXCursor greater_of(CXCursor c, b32 is_true) {
+    Children in = children_of(c);
+    enum CXBinaryOperatorKind op = clang_getCursorBinaryOperatorKind(c);
+    b32 is_second = is_true ? op == CXBinaryOperator_LT : op == CXBinaryOperator_GE;
+    b32 is_first = is_true ? op == CXBinaryOperator_GT : op == CXBinaryOperator_LE;
+    if (!is_first && !is_second)
+        return clang_getNullCursor();
+    CXCursor more = is_first ? in.v[0] : in.v[1], less = is_first ? in.v[1] : in.v[0];
+    enum CXTypeKind k = clang_getCanonicalType(clang_getCursorType(less)).kind;
+    b32 is_unsigned = k >= CXType_Bool && k <= CXType_UInt128;
+    return is_unsigned || is_zero(less) ? more : clang_getNullCursor();
 }
 
 internal void refine(Walk *w, CXCursor condition, b32 is_true) {
@@ -1173,11 +1213,26 @@ internal void refine(Walk *w, CXCursor condition, b32 is_true) {
             refine(w, in.v[0], is_true != is_equal);
         } else if (op == CXBinaryOperator_Assign) { /* if ((p = f())) */
             refine(w, in.v[0], is_true);
+        } else {
+            CXCursor more = greater_of(condition, is_true);
+            if (!clang_Cursor_isNull(more))
+                refine(w, strip_casts(more), b_true);
         }
         return;
     }
-    if (!is_pointer(clang_getCursorType(condition)))
+    if (k == CXCursor_ConditionalOperator && in.count == 3) { /* c ? a : 0 isn't 0: so c was, and a isn't */
+        b32 is_first = is_zero(in.v[2]);
+        if (is_true && (is_first || is_zero(in.v[1]))) {
+            refine(w, in.v[0], is_first);
+            refine(w, strip_casts(is_first ? in.v[1] : in.v[2]), b_true);
+        }
         return;
+    }
+    if (!is_pointer(clang_getCursorType(condition))) {
+        if (is_true)
+            follow_links(w, variable_in(condition));
+        return;
+    }
     refine_pointer(w, condition, is_true);
     Spot s = spot_of(w, condition);
     if (is_spot(s) && !s.path.size && !count_at(w, s))
@@ -1288,8 +1343,125 @@ internal Pointer *pointer_at(Walk *w, Spot s) {
 
 internal void set_pointer(Walk *w, Spot s, u8 is) {
     Pointer *p = pointer_at(w, s);
-    if (p)
-        w->now.ptr[p - w->pointers] = is;
+    if (!p)
+        return;
+    w->now.ptr[p - w->pointers] = is;
+    /* it is there, whatever else is 0 */
+    for (u32 i = 0; i < w->link_count && is == Ptr_There; i++)
+        if (w->links[i].to == (u32)(p - w->pointers))
+            w->now.link[i] = 1;
+}
+
+/* ---- if this isn't 0, that isn't ---- */
+
+internal u8 pointer_is(Walk *w, State const *state, u32 at) {
+    u8 is = state->ptr[at];
+    return is & Ptr_AsBefore ? (u8)((is & ~Ptr_AsBefore) | w->pointers[at].before) : is;
+}
+
+/* a local variable, and nobody has its address */
+internal b32 is_linkable(Walk *w, CXCursor decl) {
+    if (clang_Cursor_isNull(decl) || !is_local(decl))
+        return b_false;
+    for (Exposed *e = w->exposed; e; e = e->next)
+        if (clang_equalCursors(e->decl, decl))
+            return b_false;
+    return b_true;
+}
+
+/* decl is written to: what was linked to it is no more. A pointer that is there stays there.
+ * is_only_moved: p += 4, which is 0 no more often than p was */
+internal void cut_links(Walk *w, CXCursor decl, b32 is_only_moved) {
+    for (u32 i = 0; i < w->link_count; i++) {
+        Link *l = &w->links[i];
+        b32 is_to = !is_only_moved && clang_equalCursors(w->pointers[l->to].decl, decl);
+        if (is_to) /* set_pointer brings it back, if what is written is there */
+            w->now.link[i] = 0;
+        else if (clang_equalCursors(l->from, decl))
+            w->now.link[i] = pointer_is(w, &w->now, l->to) == Ptr_There;
+    }
+}
+
+/* &n: from here on n may change at any time */
+internal void expose(Walk *w, CXCursor decl) {
+    if (!is_linkable(w, decl))
+        return;
+    Exposed *e = PushStruct(w->l->arena, Exposed);
+    *e = (Exposed){ .next = w->exposed, .decl = decl };
+    w->exposed = e;
+    for (u32 i = 0; i < w->link_count; i++)
+        if (clang_equalCursors(w->links[i].from, decl) || clang_equalCursors(w->pointers[w->links[i].to].decl, decl))
+            w->now.link[i] = 0;
+}
+
+internal void link_to(Walk *w, CXCursor from, CXCursor to) {
+    Pointer *p = pointer_at(w, (Spot){ .decl = to });
+    if (!p)
+        return;
+    u32 at = 0, is = (u32)(p - w->pointers);
+    while (at < w->link_count && !(clang_equalCursors(w->links[at].from, from) && w->links[at].to == is))
+        at++;
+    if (at == LINK_MAX)
+        return;
+    if (at == w->link_count)
+        w->links[w->link_count++] = (Link){ .from = from, .to = is };
+    w->now.link[at] = 1;
+}
+
+/* decl isn't 0. So what else isn't? */
+internal void follow_links(Walk *w, CXCursor decl) {
+    if (!is_linkable(w, decl))
+        return;
+    for (u32 i = 0; i < w->link_count; i++) {
+        Link l = w->links[i];
+        if (!w->now.link[i] || !clang_equalCursors(l.from, decl) || pointer_is(w, &w->now, l.to) == Ptr_There)
+            continue;
+        CXCursor next = w->pointers[l.to].decl;
+        set_pointer(w, (Spot){ .decl = next }, Ptr_There);
+        follow_links(w, next);
+    }
+}
+
+/* The variable that says of `to`, a pointer, that it is there, after `to = value`: k, for
+ * `k ? place_for(k) : 0` and for `k` */
+internal CXCursor told_by(Walk *w, CXCursor value) {
+    value = strip_casts(value);
+    Children in = children_of(value);
+    if (clang_getCursorKind(value) != CXCursor_ConditionalOperator || in.count != 3)
+        return variable_in(value);
+    CXCursor by = variable_in(strip_casts(in.v[0]));
+    if (clang_Cursor_isNull(by) || !is_zero(in.v[2]))
+        return clang_getNullCursor();
+    State before = w->now;
+    refine(w, in.v[0], b_true);
+    b32 is_there = null_of(w, in.v[1]) == Ptr_There;
+    w->now = before;
+    return is_there ? by : clang_getNullCursor();
+}
+
+/* to = value: is what isn't 0 if `to` isn't, and what says that `to` isn't */
+internal void note_links(Walk *w, CXCursor to, CXCursor value) {
+    if (!is_linkable(w, to)) {
+        cut_links(w, to, b_false);
+        return;
+    }
+    CXCursor there[16];
+    u32 count = 0;
+    State before = w->now;
+    refine(w, strip_casts(value), b_true);
+    for (u32 i = 0; i < w->pointer_count && count < ArrayCount(there); i++) {
+        Pointer *p = &w->pointers[i];
+        b32 is_news = (pointer_is(w, &before, i) & Ptr_None) && pointer_is(w, &w->now, i) == Ptr_There;
+        if (is_news && !p->path.size && is_linkable(w, p->decl) && !clang_equalCursors(p->decl, to))
+            there[count++] = p->decl;
+    }
+    w->now = before;
+    CXCursor by = is_pointer(clang_getCursorType(to)) ? told_by(w, value) : clang_getNullCursor();
+    cut_links(w, to, b_false);
+    for (u32 i = 0; i < count; i++)
+        link_to(w, to, there[i]);
+    if (is_linkable(w, by) && !clang_equalCursors(by, to))
+        link_to(w, by, to);
 }
 
 /* What is in the place was written to: of the pointers in it, only what their
@@ -1824,6 +1996,16 @@ internal void assign(Walk *w, CursorList parts) {
         revive(w, to, points);
 }
 
+internal b32 changes_in_place(CXCursor c, enum CXCursorKind k) {
+    if (k == CXCursor_CompoundAssignOperator)
+        return b_true;
+    if (k != CXCursor_UnaryOperator)
+        return b_false;
+    enum CXUnaryOperatorKind op = clang_getCursorUnaryOperatorKind(c);
+    return op == CXUnaryOperator_PostInc || op == CXUnaryOperator_PostDec || op == CXUnaryOperator_PreInc ||
+           op == CXUnaryOperator_PreDec;
+}
+
 internal void expression(Walk *w, CXCursor c) {
     enum CXCursorKind k = clang_getCursorKind(c);
     CXCursor variable = k == CXCursor_MemberRefExpr ? value_in_variable(w, c) : clang_getNullCursor();
@@ -1836,6 +2018,13 @@ internal void expression(Walk *w, CXCursor c) {
         Spot out = spot_of(w, c); /* &p: whoever has that may put something in it (an atomic exchange) */
         if (is_spot(out) && is_pointer(clang_getPointeeType(clang_getCanonicalType(clang_getCursorType(c)))))
             set_pointer(w, out, Ptr_There);
+        if (is_spot(out))
+            expose(w, out.decl);
+    }
+    if (changes_in_place(c, k)) { /* n++, n -= 2 */
+        CXCursor changed = variable_in(children_of(c).v[0]);
+        if (!clang_Cursor_isNull(changed))
+            cut_links(w, changed, b_true);
     }
     Spot spot = spot_of(w, c);
     if (!clang_Cursor_isNull(variable)) {
@@ -1868,6 +2057,9 @@ internal void expression(Walk *w, CXCursor c) {
     if (parts.count == 2 && op == CXBinaryOperator_Assign) {
         u8 is = is_pointer(clang_getCursorType(parts.v[0])) ? null_of(w, parts.v[1]) : 0;
         assign(w, parts);
+        CXCursor to = variable_in(parts.v[0]);
+        if (!clang_Cursor_isNull(to))
+            note_links(w, to, parts.v[1]);
         note_written(w, parts.v[0], is);
         return;
     }
@@ -1910,7 +2102,7 @@ internal void declaration(Walk *w, CXCursor c) {
         *d = (Declared){ .next = w->declared, .decl = decl, .depth = w->depth };
         w->declared = d;
         if (clang_Cursor_isNull(value))
-            revive(w, decl, 0); /* nothing is in it yet */
+            revive(w, decl, 0), cut_links(w, decl, b_false); /* nothing is in it yet */
         if (clang_Cursor_isNull(value))
             continue;
         Spot to = { .decl = decl, .name = cx_string(w->l->arena, clang_getCursorSpelling(decl)) };
@@ -1921,6 +2113,7 @@ internal void declaration(Walk *w, CXCursor c) {
         if (!is_local(decl) || !put(w, value, to))
             part(w, value);
         revive(w, decl, points);
+        note_links(w, decl, value);
         if (is_local(decl)) {
             forget_pointers(w, to);
             if (is)

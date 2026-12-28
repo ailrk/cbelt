@@ -262,8 +262,12 @@ forgotten when it is written to, or the struct is given to a function that could
 A variable starts as what is put in it. A field that isn't declared an option is
 taken to be there; that something puts 0 in it is not seen.
 
-That `p` is there because of another variable (`n = p ? p->count : 0`) is not
-understood: ask of `p` itself.
+Another variable may say it, too. After `n = p ? p->count : 0`, `ok = p != 0` or
+`q = p ? next(p) : 0`, `p` is there wherever `n`, `ok` or `q` isn't 0: after `if (n)`, and in
+`for (u32 i = 0; i < n; i++)` if the numbers are unsigned. Both have to be local variables
+that nobody has the address of. It ends when either is written to, `n--` included, and where
+ways meet it has to be so on each. That a function sets `*found` only if it returns something
+is not understood.
 
 **What a function empties, it says.**
 

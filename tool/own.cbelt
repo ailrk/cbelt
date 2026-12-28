@@ -121,3 +121,13 @@ look_at_left : Walk 'r ptr -> CXCursor -> Spot -> unit
 owns_fields : Walk 'r ptr -> Spot -> b32
 is_lent_at : Walk 'r ptr -> Spot -> b32
 heap_array : Walk 'r ptr -> CXCursor -> b32
+pointer_is : Walk 'r ptr -> State const ptr -> u32 -> u8
+is_linkable : Walk 'r ptr -> CXCursor -> b32
+cut_links : Walk 'r ptr -> CXCursor -> b32 -> unit
+expose : Walk 'r ptr -> CXCursor -> unit
+link_to : Walk 'r ptr -> CXCursor -> CXCursor -> unit
+follow_links : Walk 'r ptr -> CXCursor -> unit
+told_by : Walk 'r ptr -> CXCursor -> CXCursor
+note_links : Walk 'r ptr -> CXCursor -> CXCursor -> unit
+greater_of : CXCursor -> b32 -> CXCursor
+changes_in_place : CXCursor -> enum CXCursorKind -> b32

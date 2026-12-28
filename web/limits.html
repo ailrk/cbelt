@@ -46,7 +46,7 @@
 <h2>False errors</h2>
 <ul>
 <li>Something taken under one <code>if</code> and released under another with the same condition. Use one <code>if</code> for both.</li>
-<li>A pointer that can't be 0 because of another variable, as after <code>n = p ? p-&gt;count : 0</code>. Test <code>p</code> itself.</li>
+<li>A pointer that can't be 0 because of what a function promises, such as <code>find(k, &amp;found)</code> when <code>found</code> is set. Test the pointer itself. <code>n = p ? p-&gt;count : 0</code> is understood.</li>
 <li>An arena passed to a function while scratch is open on it, even if the function allocates nothing.</li>
 </ul>
 </main>
