@@ -45,6 +45,10 @@
         },
         {
           "type": "SYMBOL",
+          "name": "newtype_declaration"
+        },
+        {
+          "type": "SYMBOL",
           "name": "kind_declaration"
         },
         {
@@ -146,6 +150,15 @@
                 "content": {
                   "type": "STRING",
                   "value": "type"
+                },
+                "named": true,
+                "value": "field_identifier"
+              },
+              {
+                "type": "ALIAS",
+                "content": {
+                  "type": "STRING",
+                  "value": "newtype"
                 },
                 "named": true,
                 "value": "field_identifier"
@@ -268,6 +281,47 @@
           "content": {
             "type": "SYMBOL",
             "name": "parameter"
+          }
+        }
+      ]
+    },
+    "newtype_declaration": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "newtype"
+        },
+        {
+          "type": "FIELD",
+          "name": "name",
+          "content": {
+            "type": "SYMBOL",
+            "name": "identifier"
+          }
+        },
+        {
+          "type": "REPEAT",
+          "content": {
+            "type": "SYMBOL",
+            "name": "parameter"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": "="
+        },
+        {
+          "type": "FIELD",
+          "name": "type",
+          "content": {
+            "type": "ALIAS",
+            "content": {
+              "type": "SYMBOL",
+              "name": "identifier"
+            },
+            "named": true,
+            "value": "type_identifier"
           }
         }
       ]
@@ -623,6 +677,10 @@
                 "name": "type_variable"
               },
               {
+                "type": "SYMBOL",
+                "name": "parameter"
+              },
+              {
                 "type": "ALIAS",
                 "content": {
                   "type": "SYMBOL",
@@ -757,6 +815,15 @@
           "content": {
             "type": "STRING",
             "value": "type"
+          },
+          "named": true,
+          "value": "identifier"
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "STRING",
+            "value": "newtype"
           },
           "named": true,
           "value": "identifier"

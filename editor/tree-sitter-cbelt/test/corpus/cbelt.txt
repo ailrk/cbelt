@@ -303,3 +303,38 @@ b : u32 -> unit
     (function_type
       (type_identifier)
       (type_identifier))))
+
+====================
+A number with a meaning, and a parameter that is kept to a group
+====================
+
+newtype Ix ('t : thing) = u32
+f : Hash ('k : object) ptr -> Hash 'k
+newtype : u32 -> unit
+
+---
+
+(source_file
+  (newtype_declaration
+    (identifier)
+    (parameter
+      (type_variable)
+      (identifier))
+    (type_identifier))
+  (signature
+    (identifier)
+    (function_type
+      (pointer_type
+        (applied_type
+          (type_identifier)
+          (parameter
+            (type_variable)
+            (identifier))))
+      (applied_type
+        (type_identifier)
+        (type_variable))))
+  (signature
+    (identifier)
+    (function_type
+      (type_identifier)
+      (type_identifier))))

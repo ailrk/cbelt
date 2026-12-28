@@ -12,6 +12,10 @@
             "named": true
           },
           {
+            "type": "parameter",
+            "named": true
+          },
+          {
             "type": "type_variable",
             "named": true
           }
@@ -336,6 +340,42 @@
     }
   },
   {
+    "type": "newtype_declaration",
+    "named": true,
+    "fields": {
+      "name": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      },
+      "type": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "type_identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "parameter",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "option_type",
     "named": true,
     "fields": {},
@@ -584,6 +624,10 @@
           "named": true
         },
         {
+          "type": "newtype_declaration",
+          "named": true
+        },
+        {
           "type": "signature",
           "named": true
         },
@@ -722,6 +766,10 @@
   },
   {
     "type": "kind",
+    "named": false
+  },
+  {
+    "type": "newtype",
     "named": false
   },
   {

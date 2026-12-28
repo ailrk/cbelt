@@ -7,6 +7,7 @@
 (field_identifier) @variable.member
 
 (type_declaration name: (identifier) @type.definition)
+(newtype_declaration name: (identifier) @type.definition)
 (kind_declaration name: (identifier) @type.definition)
 (kind_declaration brand: (identifier) @constant)
 (parameter kind: (identifier) @type)
@@ -23,7 +24,7 @@
 ((parameter kind: (identifier) @type.builtin) (#eq? @type.builtin "region"))
 (where_clause (identifier) @variable)
 
-["type" "kind" "struct" "enum"] @keyword.type
+["type" "newtype" "kind" "struct" "enum"] @keyword.type
 "unsafe" @keyword.modifier
 "where" @keyword
 ["ptr" "const" "option"] @type.qualifier

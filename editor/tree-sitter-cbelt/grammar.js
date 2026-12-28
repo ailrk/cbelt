@@ -6,7 +6,7 @@
 // that goes on with the one before must stand alone, too: continuation.
 
 // words with a meaning somewhere, which are names all the same before a `:`
-const WORDS = ['type', 'kind', 'unsafe', 'where', 'ptr', 'const', 'option', 'struct', 'enum'];
+const WORDS = ['type', 'newtype', 'kind', 'unsafe', 'where', 'ptr', 'const', 'option', 'struct', 'enum'];
 
 const named = ($, as) => [
   as.name === 'identifier' ? as : alias($.identifier, as),
@@ -29,6 +29,7 @@ module.exports = grammar({
       $.signature,
       $.field_declaration,
       $.type_declaration,
+      $.newtype_declaration,
       $.kind_declaration,
       $.continuation,
     ),
@@ -53,6 +54,14 @@ module.exports = grammar({
       'type',
       field('name', choice($.identifier, $.tagged_name)),
       repeat($.parameter),
+    ),
+
+    newtype_declaration: $ => seq(
+      'newtype',
+      field('name', $.identifier),
+      repeat($.parameter),
+      '=',
+      field('type', alias($.identifier, $.type_identifier)),
     ),
 
     parameter: $ => seq('(', field('name', $.type_variable), ':', field('kind', $.identifier), ')'),
@@ -97,7 +106,7 @@ module.exports = grammar({
     pointer_type: $ => seq($._type, 'ptr'),
     const_type: $ => seq($._type, 'const'),
     option_type: $ => seq($._type, 'option'),
-    applied_type: $ => seq($._type, field('argument', choice($.type_variable, alias($.identifier, $.brand)))),
+    applied_type: $ => seq($._type, field('argument', choice($.type_variable, $.parameter, alias($.identifier, $.brand)))),
 
     // not looked at by cbelt yet: words and signs, as written
     where_clause: $ => seq(
