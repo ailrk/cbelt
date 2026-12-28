@@ -338,7 +338,7 @@ Rust has it, and no rule of one writer: who moves or frees what others look at s
 Left out, though asked about: `result`. A dropped answer is for `warn_unused_result`,
 and no mistake with an output that wasn't set has been seen.
 
-Not tried on real code yet: gyt and lopan hardly use the heap.
+On real code only in a port of a small hash table: gyt and lopan hardly use the heap.
 
 ## What allocation costs
 
