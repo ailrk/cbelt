@@ -98,6 +98,11 @@ static void size_wraps(void) {
     ArenaPushNoZero(a, 64);
     g_sink = (u64)ArenaPushNoZero(a, ~(usize)0 - 32);
 }
+static void scratch_full(void) {
+    ArenaTemp t = ScratchGet(0, 0);
+    PushArrayNoZero(t.arena, u8, GB(1));
+    PushArrayNoZero(t.arena, u8, 1);
+}
 static void arena_full(void) {
     ArenaPushNoZero(ArenaAlloc(KB(4)), KB(4) + 1);
 }
@@ -795,6 +800,7 @@ static Alone const g_alone[] = {
     { "count_wraps", count_wraps, 0, 0 },
     { "size_wraps", size_wraps, 0, 0 },
     { "arena_full", arena_full, 0, 0 },
+    { "scratch_full", scratch_full, 0, 0 },
     { "buffer_too_small", buffer_too_small, 0, 0 },
     { "array_of_other_size", array_of_other_size, 0, 0 },
     { "count_too_big", count_too_big, 0, 0 },

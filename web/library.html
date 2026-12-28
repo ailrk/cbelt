@@ -13,7 +13,7 @@
 <h1>The base library</h1>
 <p class="lead">The bare minimum: arenas, slices, strings, growing arrays and hash maps. This page has all of it.</p>
 <p>It is about 1,500 lines in three files: <code>cbelt.h</code>, <code>cbelt_lib.h</code> and <code>cbelt.c</code>. It has no files, threads, Unicode or binary formats. Use libc or your own code for those. You can use the library without the checker.</p>
-<p><a href="#types">Types</a> · <a href="#arenas">Arenas</a> · <a href="#heap">The heap</a> · <a href="#slices">Slices</a> · <a href="#arrays">Growing arrays</a> · <a href="#counted">Counted pointers</a> · <a href="#strings">Strings</a> · <a href="#building">Building strings</a> · <a href="#buf">Buffers</a> · <a href="#maps">Hash maps</a> · <a href="#lib">Short names</a> · <a href="#die">Ending the program</a></p>
+<p><a href="#types">Types</a> · <a href="#arenas">Arenas</a> · <a href="#heap">The heap</a> · <a href="#slices">Slices</a> · <a href="#arrays">Growing arrays</a> · <a href="#counted">Counted pointers</a> · <a href="#strings">Strings</a> · <a href="#building">Building strings</a> · <a href="#buf">Buffers</a> · <a href="#maps">Hash maps</a> · <a href="#lib">Short names</a> · <a href="#die">Ending the program</a> · <a href="#settings">Settings</a></p>
 <p>The names follow four rules:</p>
 <ul>
 <li><code>Make</code> creates something of a given size. <code>Push</code> adds one more.</li>
@@ -282,7 +282,14 @@ usize room_for(u32 size) {
 <tr><td><code>CbeltSetDieHook(fn)</code></td><td><code>fn(message)</code> is called first. It can clean up, show the message in a window, or exit by itself</td></tr>
 </tbody></table></div>
 
-<p>Settings for the compiler, when it builds <code>cbelt.c</code>: <code>-DCBELT_FILL=0xa5</code> fills memory from <code>NoZero</code> functions with that byte, to find code that reads it too early. Use it for all of your files. <code>-DSCRATCH_RESERVE=…</code> and <code>-D'ARENA_CUT(cap)=…'</code> set the size of scratch and of big arenas, which matters in a browser.</p>
+<h2 id="settings">Settings</h2>
+<p>These are flags for the compiler when it builds <code>cbelt.c</code>:</p>
+<div class="wide"><table>
+<tbody>
+<tr><td><code>-D'SCRATCH_RESERVE=GB(4)'</code></td><td>how much scratch memory a thread can have in each of its two scratch arenas. It is 1 GB, and 64 MB in a browser. More than that ends the program</td></tr>
+<tr><td><code>-D'ARENA_CUT(cap)=…'</code></td><td>how big an arena gets when <code>cap</code> is asked for. It matters in a browser, where big ones are cut</td></tr>
+<tr><td><code>-DCBELT_FILL=0xa5</code></td><td>fills memory from <code>NoZero</code> functions with that byte, to find code that reads it too early. Use it for all of your files</td></tr>
+</tbody></table></div>
 </main>
 </body>
 </html>

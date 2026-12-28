@@ -59,3 +59,4 @@ map_without_arena : unit -> unit
 arena_under_limit : unit -> unit
 process_has : char const ptr -> usize
 arena_of_round_size : unit -> unit
+scratch_full : unit -> unit
