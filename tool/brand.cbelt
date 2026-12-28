@@ -47,3 +47,4 @@ note_arena : Checker 'r ptr -> Ty ptr -> Ty ptr -> CXCursor -> unit
 keep_where : Checker 'r ptr -> SigNode ptr -> Bindings ptr -> CXCursor -> String8 'a -> unit
 place_region : Checker 'r ptr -> CXCursor -> Region ptr 'r
 infer_address : Checker 'r ptr -> Ty ptr -> CXCursor -> Ty ptr 'r
+param_type : Checker 'r ptr -> Ty ptr 'r -> Ty ptr 'r

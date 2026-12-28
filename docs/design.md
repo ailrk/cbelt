@@ -1,6 +1,6 @@
 # cbelt: design so far
 
-Status: design agreed in conversation on 2026-12-27; the library, the linter, the checker's brands and what is `own` are built; regions are not.
+Status: design agreed in conversation on 2026-12-27; the library, the linter, the checker's brands and what is `own` and regions are built; effects of callbacks are not.
 
 cbelt is a base library, a linter and (later) a type checker for a disciplined
 dialect of C. A project that uses it is still an ordinary C project: any
@@ -141,3 +141,26 @@ a time: all noticed (`just cbelt-release` in `.cache/gyt`).
 Only scratch so far. A lock (`gc_lock`) is no value that can be held, a file is
 only owned if it isn't -1, and arenas are kept in structs: each needs something
 more. `never` is taken at its word, C's `_Noreturn` is not looked at.
+
+## Regions (2026-12-27)
+
+A region is a set of origins (`tool/region.c`): static, a parameter's, a scope,
+the stack. The solver works out the set of each local; `tool/own.c` knows where
+a scope ends, and what is dead from there on. This is nearer to how Rust's newer
+borrow checker thinks than to ML's regions, which are inferred and nested.
+
+gyt 6aca700 in `.cache/gyt`: 80 fields of its headers had to say where they
+point. Two things had to be said that no comment did: `Config_GetOr` may return
+its `def`, and `Repo_FullRefName` its `name`, neither made in the arena given.
+
+A script wrote the obvious signatures for the other 33 files (1651) in a copy.
+90 findings about regions, most of them the script's guesses. One is gyt's:
+`Repo_PutManifest` leaves `m->top` pointing into scratch it has released. Both
+callers drop `m`, so nothing goes wrong today.
+
+Known to be too strict: a list on scratch of strings that aren't (`OS_DirList`)
+has one 'r for both. A second parameter for `String8List` would tell them apart,
+and make every signature with one longer.
+
+Not caught: gyt's 360bff7. The scope and the pushes meet only through a callback
+(`OS_ParallelRun`), whose type doesn't say on which arenas it makes things.

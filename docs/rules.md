@@ -39,7 +39,7 @@ follows one that ends in `->`, goes on with it.
 
 | Written | In C |
 |---|---|
-| `T ptr`, `T const ptr` | `T *`, `T const *` |
+| `T ptr`, `T const ptr`, `T ptr 'r` | `T *`, `T const *`, `T *` |
 | `'a ptr` | `void *` |
 | `unit` | `void`, or no parameters |
 | `(A -> B)` | a pointer to a function |
@@ -53,8 +53,7 @@ is left out, and `//` begins a comment. The header needn't include `<cbelt.h>`.
     Repo_ReadCommit : Arena 'r ptr -> Repo ptr -> Hash commit -> Commit 'r
 
 With what is for the checker taken off, it must be exactly the function's C
-type, or lint says so. **Brands are checked; regions are only counted, and
-`option` and `where` only read.**
+type, or lint says so. **`option` is only read, not checked.**
 
 ## Kinds, types and fields
 
@@ -105,7 +104,7 @@ pointer only if it is to `const`: something else might be written there.
 | `n * 2` and the rest | a plain number |
 | `n == m`, `n < x` | fine; `n == id` is wrong |
 
-Words with a meaning: `kind`, `type`, `newtype`, `unsafe`, `where`, `ptr`, `const`,
+Words with a meaning: `static`, `scratch`, `kind`, `type`, `newtype`, `unsafe`, `where`, `ptr`, `const`,
 `option`, `own`, `unit`, `never`, `struct`, `enum`, `region`, `any`.
 
 ## What safe code does not do
@@ -141,8 +140,40 @@ write one `if` around both. Unsafe code is followed, too, and nothing is said of
 `never` is the result of a function that doesn't come back (`OS_Die`): what is
 owned there needs no release.
 
-An arena results are returned on is passed to `ScratchGet` as a conflict; this
-is not checked yet, nor that a pointer into scratch isn't used after it.
+## Where things live
+
+    type Arena (+'r : region)
+    Str8Copy  : Arena 'r ptr -> String8 'a -> String8 'r
+    Str8CStr  : Arena 'r ptr -> String8 'a -> char ptr 'r
+    ScratchGet : Arena 'c ptr ptr -> u32 -> own ArenaTemp 's
+        where 's != 'c, 's = scratch
+
+A region is a place that ends as a whole. `String8 'r` points into `'r`, and
+`char ptr 'r`, too: what comes after `ptr` is where the pointer points.
+
+- **A result that is `own` makes a new region**, and giving it up ends it. What
+  points into it is dead then, until something new is put there. A plain value
+  in a dead struct (`s.count`) may still be read.
+- **Nothing goes where it would outlive its region**: not into the result, a
+  struct, an array or a scope from before.
+- **`static` never ends**: literals, globals, and what `ArenaAlloc` gives.
+- **Each says where it points**: a field that is a pointer or holds one, and a
+  result, if anything it was given lives somewhere. A `'r` that only the result
+  has would come from nowhere: write `static`. A parameter's pointer needs no
+  region if it is only looked at.
+- What a function is given outlives it; of two of its regions nothing is known.
+  `longer : String8 'a -> String8 'a -> String8 'a` may give back either.
+- **While a scope is open**, nothing is made in an arena from before it, unless
+  the two are known to be apart: `'s != 'c`, or the arena is static. So the arena
+  of a result is given to `ScratchGet`. The later of two scopes is given up first.
+- `where 'r != scratch`: such an arena must not be scratch. A caller's own `'r`
+  must say the same.
+- `(+'r : region)`: a type that only makes things there. An arena that lasts
+  longer than wanted will do, behind a pointer, too.
+
+A struct may have more than one: `type ReachCtx ('r : region) ('s : region)`,
+for what is in the arena and what points to the caller's variables.
+
 
 
 ## Open questions
@@ -167,6 +198,8 @@ is not checked yet, nor that a pointer into scratch isn't used after it.
 | `u32 *p = s.v; p[i]` past `count`, inside the arena | nothing in a normal build |
 | two slices of one array overlapping, data races, leaks onto a long-lived arena | nothing |
 | something `own` not given up, or twice, or used after | `cbelt lint` |
-| a pointer into scratch used after its release, in a build without ASan | nothing |
+| scratch used after its release, or kept where it outlives it | `cbelt lint` |
+| what a thread function or another callback does to the arenas of who calls it | nothing |
+| an arena used after unsafe code ended it (`ArenaRelease`, `ArenaClear`) | AddressSanitizer |
 | a call through a function pointer, to a function without a signature | nothing |
 | local variables read before they are set | the compiler's warnings, some of them |

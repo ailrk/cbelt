@@ -526,7 +526,8 @@ internal void tell_region(Solver *s, Flow *f) {
     String8 what = f->what.size ? f->what : Str8Lit("this");
     char const *why = f->lives->kind == Origin_Param   ? ": nothing says it lives as long"
                       : f->lives->kind == Origin_Scope ? ", which is given up before"
-                                                       : ", which end with it";
+                      : f->lives->kind == Origin_Stack ? ", which end with it"
+                                                       : ": it can be written to, so it must be the very same";
     report(s->l, f->at, "region",
            Str8F(arena,
                  "%.*s wants what lives in " MARK_WANT "%.*s" MARK_END ", and this is in " MARK_HAVE "%.*s" MARK_END
@@ -538,7 +539,8 @@ internal void check_scratch(Solver *s) {
     for (ScratchRule *r = s->scratch_rules; r; r = r->next) {
         for (OriginSet *o = Region_Origins(s->l->arena, r->region); o; o = o->next) {
             Origin *is = o->origin;
-            if (is->kind == Origin_Static || is->no_scratch || (is->kind == Origin_Scope && !is->scratch))
+            if (is->kind == Origin_Static || is->kind == Origin_Stack || is->no_scratch ||
+                (is->kind == Origin_Scope && !is->scratch))
                 continue;
             String8 said = Region_Said(s->l->arena, is);
             report(s->l, r->at, "region",

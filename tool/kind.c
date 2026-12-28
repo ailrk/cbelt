@@ -214,6 +214,11 @@ internal SigType *pointer_in(SigType *t) {
     return is_ptr ? t : 0;
 }
 
+/* void * and a function */
+internal b32 points_to_nothing(SigType *t) {
+    return t->kind == SigType_Var || t->kind == SigType_Fn;
+}
+
 internal b32 has_region(VarKind *vars, String8 name) {
     for (VarKind *v = vars; v; v = v->next)
         if (Str8Match(v->name, name) && Str8Match(v->kind, Str8Lit("region")))
@@ -320,12 +325,11 @@ internal SigNode *branded_in(Lint *l, CXType c) {
     return 0;
 }
 
-/* does a field of this type point somewhere? void * and functions aside */
-internal b32 lives_somewhere(Lint *l, CXType c) {
+b32 Kind_LivesSomewhere(Lint *l, CXType c) {
     CXType plain = clang_getCanonicalType(c);
     CXType element = clang_getArrayElementType(plain);
     if (element.kind != CXType_Invalid)
-        return lives_somewhere(l, element);
+        return Kind_LivesSomewhere(l, element);
     if (plain.kind == CXType_Pointer) {
         CXType to = clang_getCanonicalType(clang_getPointeeType(plain));
         return to.kind != CXType_Void && to.kind != CXType_FunctionProto && to.kind != CXType_FunctionNoProto;
@@ -381,7 +385,7 @@ internal enum CXVisitorResult look_field(CXCursor field, CXClientData data) {
                             Str8Expand(name), Str8Expand(type_said(l->arena, type, b_false))));
     }
     SigNode *branded = found || !w->wanted ? 0 : branded_in(l, type);
-    b32 lives = !found && w->wanted && lives_somewhere(l, type);
+    b32 lives = !found && w->wanted && Kind_LivesSomewhere(l, type);
     if (lives && w->derived && !takes_region(Kind_FindType(l, w->owner)))
         report(l, field, "kind",
                Str8F(l->arena, "'%.*s' must say where it lives: type %.*s ('r : region)", Str8Expand(w->owner),
@@ -437,8 +441,15 @@ void Kind_Check(Lint *l) {
             check_signature(l, n);
         else if (n->sig.kind == Sig_Field)
             check_type(l, n, &vars, n->sig.type);
-        if (n->sig.kind == Sig_Field)
-            check_field_vars(l, n, vars);
+        if (n->sig.kind != Sig_Field)
+            continue;
+        check_field_vars(l, n, vars);
+        SigType *ptr = pointer_in(n->sig.type);
+        b32 is_struct = !find_sig(l, n->sig.owner);
+        if (ptr && ptr->kind == SigType_Ptr && is_struct && !points_to_nothing(ptr->inner))
+            complain(l, n,
+                     Str8F(l->arena, "'%.*s.%.*s' doesn't say where it points: ptr 'r, or ptr static",
+                           Str8Expand(n->sig.owner), Str8Expand(n->sig.name)));
     }
     for (NamedType *t = l->types; t; t = t->next)
         check_struct(l, t);

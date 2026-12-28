@@ -30,5 +30,6 @@ check_kind : Lint 'r ptr -> SigNode ptr -> unit
 pointer_in : SigType 'r ptr 'r -> SigType 'r ptr 'r option
 has_region : VarKind ptr -> String8 'a -> b32
 check_signature : Lint 'r ptr -> SigNode ptr -> unit
-lives_somewhere : Lint 'r ptr -> CXType -> b32
+Kind_LivesSomewhere : Lint 'r ptr -> CXType -> b32
 takes_region : SigNode ptr -> b32
+points_to_nothing : SigType 'r ptr -> b32

@@ -51,3 +51,4 @@ look_at_arena : Walk 'r ptr -> CXCursor -> unit
 look_at_order : Walk 'r ptr -> CXCursor -> Owner ptr -> unit
 give_to_call : Walk 'r ptr -> CXCursor -> CXCursor -> String8 'a -> unit
 take_views : Walk 'r ptr -> Arena 'r ptr -> unit
+value_in_variable : Walk 'r ptr -> CXCursor -> CXCursor

@@ -10,6 +10,7 @@
  * going to a parameter that is `own`, to another variable, or out by return.
  */
 #include "own.h"
+#include "kind.h"
 #include <cbelt.h>
 #include <cbelt_short.h>
 
@@ -450,8 +451,30 @@ internal void either_way(Walk *w, CXCursor c) {
     merge(&w->now, &before);
 }
 
+/* s.count, of a variable s: a copy in the variable itself, there when what s
+ * points to is gone. Null: it is no such thing */
+internal CXCursor value_in_variable(Walk *w, CXCursor c) {
+    CXCursor none = clang_getNullCursor();
+    if (Kind_LivesSomewhere(w->l, clang_getCursorType(c)))
+        return none;
+    while (clang_getCursorKind(c) == CXCursor_MemberRefExpr) {
+        Children in = children_of(c);
+        if (!in.count || is_pointer(clang_getCursorType(in.v[0])))
+            return none;
+        c = strip(in.v[0]);
+    }
+    return clang_getCursorKind(c) == CXCursor_DeclRefExpr ? c : none;
+}
+
 internal void expression(Walk *w, CXCursor c) {
     enum CXCursorKind k = clang_getCursorKind(c);
+    CXCursor variable = k == CXCursor_MemberRefExpr ? value_in_variable(w, c) : clang_getNullCursor();
+    if (!clang_Cursor_isNull(variable)) {
+        Owner *o = owner_of(w, clang_getCursorReferenced(variable));
+        if (o)
+            use(w, variable, o);
+        return;
+    }
     if (k == CXCursor_CallExpr) {
         call(w, c);
         return;

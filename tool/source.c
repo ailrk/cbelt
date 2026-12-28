@@ -341,6 +341,9 @@ b32 matches(Lint *l, SigType *t, CXType c, b32 top) {
     case SigType_Var:
         return c.kind == CXType_Void;
     case SigType_Ptr:
+        /* a field that is an array: what it is where it is used */
+        if (c.kind == CXType_ConstantArray)
+            return matches(l, t->inner, clang_getArrayElementType(c), b_false);
         return c.kind == CXType_Pointer && matches(l, t->inner, clang_getPointeeType(c), b_false);
     case SigType_Fn: {
         if (c.kind == CXType_Pointer)

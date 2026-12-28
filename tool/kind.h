@@ -17,6 +17,8 @@ SigNode *Kind_FindField(Lint *l, String8 owner, String8 name);
 b32 Kind_IsRegion(SigParam *p);
 /* a number with a meaning: `newtype` */
 b32 Kind_IsNumber(SigNode *type);
+/* does a value of this type point somewhere? void * and functions aside */
+b32 Kind_LivesSomewhere(Lint *l, CXType c);
 /* is brand one of the kind's, itself or in a group of it? */
 b32 Kind_Holds(Lint *l, String8 kind, String8 brand);
 /* the smallest group both are in; empty if there is none */

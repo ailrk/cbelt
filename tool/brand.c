@@ -768,6 +768,16 @@ internal void walk(Checker *ck, CXCursor c) {
         clang_visitChildren(c, walk_child, ck);
 }
 
+/* A parameter is a variable, too: p = &mine makes it point somewhere else, as
+ * well. What it points to keeps its type */
+internal Ty *param_type(Checker *ck, Ty *given) {
+    if (given->kind != Ty_Ptr || !given->region->is)
+        return given;
+    Ty *t = pointer_to(ck, given->inner, given->read_only);
+    Region_Add(ck->l->arena, &t->region->set, given->region->is);
+    return t;
+}
+
 internal void check_function_body(Checker *ck, CXCursor fn) {
     ck->function = cx_string(ck->l->arena, clang_getCursorSpelling(fn));
     ck->sig = find_sig(ck->l, ck->function);
@@ -780,7 +790,7 @@ internal void check_function_body(Checker *ck, CXCursor fn) {
         for (int i = 0; i < count && param; i++, param = param->next) {
             Variable *v = PushStruct(ck->l->arena, Variable);
             v->decl = clang_getCanonicalCursor(clang_Cursor_getArgument(fn, (unsigned)i));
-            v->type = type_from_sig(ck, param, &ck->own);
+            v->type = param_type(ck, type_from_sig(ck, param, &ck->own));
             v->next = ck->variables;
             ck->variables = v;
         }

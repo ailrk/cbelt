@@ -51,6 +51,21 @@ void after(String8 given) {
     look(s);
 }
 
+//@ values : String8 'a -> Item 'r ptr option -> u32
+u32 values(String8 given, Item *item) {
+    Item none = { 0 };
+    if (!item)
+        item = &none;
+    ArenaTemp t = ScratchGet(0, 0);
+    Item made = { .name = Str8Copy(t.arena, given), .n = 3 };
+    String8 s = made.name;
+    ScratchRelease(t);
+    u32 n = made.n + (u32)s.size + item->n;
+    look(made.name);                      // expect: region
+    n += s.str[0];                        // expect: region
+    return n;
+}
+
 //@ loops : u32 -> unit
 void loops(u32 n) {
     String8 last = Str8Lit("");
