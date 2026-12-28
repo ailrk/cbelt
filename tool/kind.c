@@ -284,8 +284,6 @@ internal void check_type_decl(Lint *l, SigNode *n) {
     String8 in_c = Kind_IsNumber(n) ? n->sig.type->name : n->sig.name;
     if (find_c_type(l, in_c))
         n->bound = b_true;
-    else if (!n->absent)
-        complain(l, n, Str8F(l->arena, "there is no C type '%.*s'", Str8Expand(in_c)));
     SigNode *other = Kind_FindType(l, n->sig.name);
     if (other && other != n && !Str8Match(other->text, n->text))
         complain(l, n,
@@ -535,6 +533,12 @@ void Kind_CheckUnused(Lint *l) {
     for (SigNode *n = l->sigs; n; n = n->next)
         if (n->sig.kind == Sig_Field && !n->bound && !n->absent && !n->sig.error.size)
             complain(l, n, Str8F(l->arena, "'%.*s' has no '%.*s'", Str8Expand(n->sig.owner), Str8Expand(n->sig.name)));
+    /* a struct that is only named here (struct RuleCache *rules;) was met in a field */
+    for (SigNode *n = l->sigs; n; n = n->next)
+        if (n->sig.kind == Sig_Type && !n->bound && !n->absent && !n->sig.error.size)
+            complain(l, n,
+                     Str8F(l->arena, "there is no C type '%.*s'",
+                           Str8Expand(Kind_IsNumber(n) ? n->sig.type->name : n->sig.name)));
     for (SigNode *n = l->sigs; n; n = n->next)
         if (n->sig.kind == Sig_Const && !n->bound && !n->absent && !n->sig.error.size)
             complain(

@@ -341,6 +341,10 @@ internal b32 names_type(Lint *l, String8 name, CXType c) {
     ScratchRelease(t);
     for (NamedType *n = l->types; n && !same; n = n->next)
         same = Str8Match(n->name, name) && same_as_parameter(n->type, c);
+    for (SigNode *n = l->sigs; n && same; n = n->next)
+        if (n->sig.kind == Sig_Type && Str8HasPrefix(name, Str8Lit("struct ")) &&
+            Str8Match(n->sig.name, Str8Skip(name, 7)))
+            n->bound = b_true;
     return same;
 }
 
