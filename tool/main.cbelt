@@ -1,0 +1,5 @@
+// the program
+
+lint_file : Lint ptr -> CXIndex -> char const ptr -> char const ptr const ptr -> i32 -> b32
+system_includes : Arena 'r ptr -> String8List 'r ptr -> unit
+usage : unit -> i32
