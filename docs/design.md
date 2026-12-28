@@ -1,90 +1,94 @@
-# cbelt: design so far
+# cbelt: design
 
-Status: design agreed in conversation on 2026-12-27; the library, the linter, the checker's brands and what is `own`, regions and callbacks are built.
+Status, 2026-12-27: library, linter and checker are built, and tried on six files
+of gyt. What the rules are is in `rules.md`; here is why, and what isn't there.
 
-cbelt is a base library, a linter and (later) a type checker for a disciplined
-dialect of C. A project that uses it is still an ordinary C project: any
-compiler builds it, types live in `//@` comments, and without the tools
-`cbelt.h` is just a standard library.
+cbelt is a base library, a linter and an ML-style type checker for a disciplined
+dialect of C. A project that uses it is still an ordinary C project: any compiler
+with `counted_by` builds it with bounds checks, others without. Types live beside
+the code in `.cbelt` files, and without the tools `cbelt.h` is just a library.
 
 ## Decided
 
 - A file opts in with `#include <cbelt.h>`.
 - `#define CBELT_UNSAFE` ... `#undef CBELT_UNSAFE` marks code the tools let pass.
-- Normal indexing syntax stays: `s.v[i]`, no accessor function.
-- No refinement types for now.
-- Annotations may stand in `X.cbelt` beside `X.h` or `X.c` in place of comments in
-  the code. `COUNTED` and `CBELT_UNSAFE` stay in the code.
-- `CBELT_UNSAFE` skips bodies, never signatures.
+  It skips bodies, never signatures.
 - Signatures are complete: every function has one, `static` and unsafe ones, too.
   It is more to write, and it is what makes the rest worth something.
+- Annotations stand in `X.cbelt` beside `X.h` or `X.c`, to keep the C clean.
+  `//@` comments work, too. `COUNTED` and `CBELT_UNSAFE` stay in the code.
+- Normal indexing syntax stays: `s.v[i]`, no accessor function.
+- No refinement types: an index is checked when it runs.
+- A feature is added if it catches a mistake we have seen, and the signature can
+  still be read at a glance.
+- The tools are in C, with libclang (`tool/`). What needs no libclang is itself
+  safe cbelt C (`tool/sig.c`); the rest is unsafe, nearly all of it.
 - gyt's port in `.cache/` is an experiment: nothing goes from it into gyt.
-- The linter and the checker are in C, with libclang (`tool/`). What needs no
-  libclang is itself safe cbelt C (`tool/sig.c`).
-- A nix flake, like the other projects.
 
-## Proposed, not yet confirmed by Ailrk
+## Built this way, not yet confirmed by Ailrk
 
-- The macro holds a reason: `#define CBELT_UNSAFE "hot loop"` (lint wants one).
+- The macro holds a reason: `#define CBELT_UNSAFE "hot loop"`. Lint wants one.
 - Only a file that includes `cbelt.h` itself is opted in, not one that gets it
   through another header. Unsafe ends with the file it is written in.
   `-DCBELT_UNSAFE` is rejected.
-- Macros that may clash (`internal`, `global`, `Min`, `Assert`) go in an
-  optional header.
-- CI counts unsafe lines and fails if they rise without approval.
+- Names that may clash (`internal`, `Min`, `Assert`) are in `cbelt_short.h`.
+
+Proposed only: CI fails if unsafe lines rise without approval. Lint prints their
+number; nothing compares it.
+
+## How it is checked
+
+| | |
+|---|---|
+| `tool/sig.c` | reads signatures |
+| `tool/source.c` | finds them, and matches them with the C |
+| `tool/lint.c` | banned operations, unsafe ranges, signatures against C types |
+| `tool/kind.c` | kinds, types, fields, constants |
+| `tool/brand.c`, `solve.c` | brands: all that flows into a local, solved at the end |
+| `tool/region.c` | where a pointer may point |
+| `tool/own.c` | walks each way of a function: what is held, dead, locked |
+
+Each function is checked alone, against the signatures of what it calls. So a
+wrong signature on an unsafe function is believed, and what follows from it, too.
 
 ## Bounds
 
 Slices name the field that holds their length:
 
-    typedef struct { u64 count; u32 *v COUNTED(count); } U32Slice;
+    typedef struct { usize count; u32 *v COUNTED(count); } U32Slice;
 
 `COUNTED` wraps the `counted_by` attribute (nothing where it is missing). Build
-with `-fsanitize=bounds -fsanitize-trap=bounds`. Tried with a 4-element slice
-on clang 23.1.4 and gcc 16.2.0 at -O2:
+with `-fsanitize=bounds -fsanitize-trap=bounds`. Tried with clang 23.1.4 and gcc
+16.2.0 at -O2:
 
 - `s.v[i]` and `s->v[i]` out of range trap.
-- `u32 *p = s.v; p[i]` is NOT caught: the linter should warn when a bare
-  pointer is indexed.
-- clang needs `count` declared before `v`; gcc takes either order. `String8`
-  is `{str, size}`, so it would have to swap. In gyt and the lopan projects
-  the only positional `(String8){...}` literals found are the `Str8` and
-  `Str8Lit` macros; other forms of initialiser were not searched for.
-- In gyt no cost was measurable (see below).
+- `u32 *p = s.v; p[i]` is not caught when it runs, so lint bans indexing a bare
+  pointer.
+- clang needs `count` declared before `v`; gcc takes either order. So `String8` is
+  `{size, str}` here.
+- The count must be raised before the element is written. `v[count++] = x` is
+  fine; `v[count] = x; count++` traps. Each file ported had one of these or a
+  neighbour that did, and only running it shows them.
 
 ASan by itself does not see an overrun from one arena object into the next, so
 under ASan cbelt's arenas poison what is not pushed and leave gaps of 16 bytes.
-`ArenaPushPacked` leaves none, for arrays that grow in place (lopan's `Out`).
+`ArenaPushPacked` leaves none, for arrays that grow in place.
 
 ## Memory
 
-Arenas, scoped scratch, growable arrays, pools with generational handles.
-`malloc`/`free` only in unsafe code.
+Arenas, scoped scratch, slices and growable arrays made by macro (`CBELT_SLICE`,
+`CBELT_ARRAY`), room that is used again (`Room`), a buffer of known size (`Buf`).
+`malloc`/`free` only in unsafe code. Sizes that wrap and arenas that are full die.
 
-## Types, later
-
-ML-style: signatures written, locals inferred. In order: brands
-(`Hash commit`), abstract types (`NodeIx`, `StrIx`) and options; linear scopes
-and locks; regions and callback effects; datatype views and typestate.
-
-## Base layers to merge
-
-- `~/repo/gyt/src/base` and `~/repo/lopan/src/base_*`. The lopan projects
-  share lopan's copy.
-- lopan's arena has more: it commits memory in steps and gives it back
-  (`peak`, `committed`). Its string layer has more functions, too.
-- Both compute `sizeof(T) * (n)` unchecked in `PushArray` and test
-  `start + size > cap`, which can wrap. cbelt checks both; gyt and lopan still
-  have them.
-- Left out so far: hashing, sorting, interning, the OS layer, Windows and wasm,
-  the raw writers (`PutU64`, `PutLE`), growable arrays and pools.
+Not there: pools with generational handles, hashing, interning, the OS layer,
+Windows and wasm. gyt has its own of what it needs.
 
 ## Next
 
-1. (done) flake, justfile, `cbelt.h`, the page of rules
-2. (done) The linter: banned operations, unsafe ranges, signatures against C types
-3. Port `gyt_gc.c` (done, below), `base_lz.c` and a part of a long-running program
-4. The checker
+1. More of gyt, `gyt_repo.c` first: most other files call it. Then a part of a
+   long-running program, where arenas and locks live longer than one command.
+2. Signatures or wrappers for libc: safe code can't print yet.
+3. Datatype views and typestate, if a mistake we have seen asks for them.
 
 ## What porting gyt_gc.c showed (2026-12-27, in `.cache/gyt`)
 
@@ -106,14 +110,13 @@ of gyt's tests pass, with the sanitizers and against git.
   18% slower, bounds checks or not: most of it is the arena giving memory back
   after a release of over 4 MB, the rest is not explained.
 
-To do because of it: typed thread functions and a typed sort in the library
-would take away four of the six unsafe places. `Min` that evaluates once.
+Since then thread functions and sorting are typed, `Min` evaluates once, and 9
+unsafe lines are left.
 
 ## Brands (2026-12-27)
 
 Complete signatures mean that little is inferred, so the checker needn't keep to
-what ML can infer. What it keeps to instead: **a feature is added if it catches a
-mistake we have seen, and the signature can still be read at a glance.**
+what ML can infer. What it keeps to instead is that a signature stays readable.
 
 - Brands have subtyping, upwards in groups. That is no ML: there it would be a
   function in the source, and we don't want one in the C.
@@ -138,9 +141,9 @@ an end by themselves. In gyt, all 34 files as they are: nothing found, and
 nothing wrongly. Each of the 172 releases taken out, then written twice, one at
 a time: all noticed (`just cbelt-release` in `.cache/gyt`).
 
-Only scratch so far. A lock (`gc_lock`) is no value that can be held, a file is
-only owned if it isn't -1, and arenas are kept in structs: each needs something
-more. `never` is taken at its word, C's `_Noreturn` is not looked at.
+In gyt only scratch is `own`. A file is only owned if it isn't -1, and arenas are
+kept in structs: each needs something more. A lock is no value that can be held,
+and has words of its own (below). `never` is taken at its word, C's `_Noreturn` is not looked at.
 
 ## Regions (2026-12-27)
 
@@ -177,10 +180,37 @@ there counts as one that does.
 
 In gyt: 12 calls hand a function on. 10 are right as they are; the 2 in
 `gyt_proto.c` want the comment "never a scratch arena" as `where 'r != scratch`.
-`gyt_gc.c` has 9 unsafe lines left of 21: `qsort`, and `argv` twice.
-
 Not looked at: a function kept in a struct with its context, `{ fn, ctx }`. The
 two agree there on an 'a that only the struct knows. Nor data races.
+
+## Locks (2026-12-27)
+
+`locks`, `unlocks`, `locked` and `under` in signatures and fields. The walk of
+`tool/own.c` carries the set of locks held, as it does what is `own`.
+
+A lock is known by how it is written (`r->packs.lock`), not by where it points.
+That needs no analysis of aliases, and the reader sees what the checker sees. The
+price: by another name it is another lock, and correct code may have to be
+written with one name.
+
+In gyt each lock and unlock was taken out or doubled, one at a time: 88 of 88
+noticed (`just cbelt-locks`). Not seen: two locks taken in two orders, and data
+that is shared but has no `under`.
+
+## Tags (2026-12-27)
+
+A tree's entry holds a tree, a file or something else, and only its `kind` knows.
+`type TreeEntry (?'k : object)` says there is some brand, and `e->kind ==
+Entry_Dir` tells which. In ML this is a datatype or a GADT with a match; here the
+`if` that C has anyway does it.
+
+C can write to `e` after the test, and ML can't, so what was learnt is forgotten
+at a write to it, or a call that could write. That is why it is kept in the walk
+and not in the variable's type.
+
+A brand that only a result has (`eat_hash : ... -> Hash 'k`) is a claim nobody
+checks. It is for where bytes become values. They are easy to find, by reading
+the signatures, and there should be few.
 
 ## Six files of gyt (2026-12-27)
 
