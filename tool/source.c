@@ -35,13 +35,21 @@ b32 first_time(Arena *arena, Seen **seen, String8 text) {
 
 /* a header is met once per file that includes it, and told once */
 void report_at(Lint *l, String8 file, u32 line, u32 col, char const *rule, String8 what) {
-    ArenaTemp t = ScratchGet(&l->arena, 1);
-    String8 text = Str8F(t.arena, "%.*s:%u:%u: error: %.*s [%s]", Str8Expand(file), line, col, Str8Expand(what), rule);
-    if (first_time(l->all, &l->seen, text)) {
-        printf("%.*s\n", Str8Expand(text));
-        l->found++;
-    }
+    ArenaTemp t = ScratchGet(&l->all, 1);
+    String8 text = Str8F(t.arena, "%.*s:%u:%u:%s:%.*s", Str8Expand(file), line, col, rule, Str8Expand(what));
+    b32 is_new = first_time(l->all, &l->seen, text);
     ScratchRelease(t);
+    if (!is_new)
+        return;
+    Finding *f = PushStruct(l->all, Finding);
+    f->file = Str8Copy(l->all, file);
+    f->line = line;
+    f->col = col;
+    f->rule = Str8Copy(l->all, Str8C(rule));
+    f->what = Str8Copy(l->all, what);
+    f->next = l->findings;
+    l->findings = f;
+    l->found++;
 }
 
 /* ---- files ---- */
@@ -134,7 +142,7 @@ internal b32 goes_on(String8 before, String8 text) {
                            Str8Match(Str8Suffix(before, 2), Str8Lit("->")));
 }
 
-internal String8 read_file(Arena *arena, String8 path, b32 *there) {
+String8 read_file(Arena *arena, String8 path, b32 *there) {
     FILE *f = fopen(Str8CStr(arena, path), "rb");
     *there = f != 0;
     String8List parts = { 0 };

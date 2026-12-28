@@ -1,5 +1,7 @@
 /*
- * cbelt lint FILE.c... [-- CLANG-ARGS]
+ * cbelt lint [--pretty | --plain] FILE.c... [-- CLANG-ARGS]
+ *
+ * --pretty: colours, and the source; so in a terminal. --plain: a line each.
  *
  * Exit code: 0 nothing found, 1 something found, 2 it could not look.
  *
@@ -12,6 +14,7 @@
 #include "kind.h"
 #include "lint.h"
 #include "source.h"
+#include "tell.h"
 #include <cbelt.h>
 #include <cbelt_short.h>
 
@@ -88,7 +91,7 @@ internal void system_includes(Arena *arena, String8List *args) {
 }
 
 internal int usage(void) {
-    fprintf(stderr, "usage: cbelt lint FILE.c... [-- CLANG-ARGS]\n");
+    fprintf(stderr, "usage: cbelt lint [--pretty | --plain] FILE.c... [-- CLANG-ARGS]\n");
     return 2;
 }
 
@@ -96,10 +99,20 @@ int main(int argc, char **argv) {
     if (argc < 3 || strcmp(argv[1], "lint") != 0)
         return usage();
     Arena *all = ArenaAlloc(GB(4));
-    int files_end = 2;
+    TellStyle style = Tell_DefaultStyle();
+    int files_start = 2;
+    for (; files_start < argc; files_start++) {
+        if (strcmp(argv[files_start], "--pretty") == 0)
+            style = Tell_Pretty;
+        else if (strcmp(argv[files_start], "--plain") == 0)
+            style = Tell_Plain;
+        else
+            break;
+    }
+    int files_end = files_start;
     while (files_end < argc && strcmp(argv[files_end], "--") != 0)
         files_end++;
-    if (files_end == 2)
+    if (files_end == files_start)
         return usage();
 
     String8List list = { 0 };
@@ -121,9 +134,10 @@ int main(int argc, char **argv) {
     Lint total = { .all = all };
     b32 ok = b_true;
     Arena *arena = ArenaAlloc(GB(4));
-    for (int i = 2; i < files_end; i++) {
+    for (int i = files_start; i < files_end; i++) {
         Lint l = { .all = all,
                    .arena = arena,
+                   .findings = total.findings,
                    .seen = total.seen,
                    .counted = total.counted,
                    .found = total.found,
@@ -134,6 +148,6 @@ int main(int argc, char **argv) {
         ArenaClear(arena);
     }
     clang_disposeIndex(index);
-    printf("cbelt: %u found; unsafe: %u lines in %u places\n", total.found, total.unsafe_lines, total.unsafe_ranges);
+    Tell_All(&total, style);
     return !ok ? 2 : total.found ? 1 : 0;
 }

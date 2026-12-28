@@ -395,8 +395,8 @@ internal String8 type_shown(Arena *arena, Ty *t) {
 
 internal void tell(Solver *s, Flow *f) {
     Arena *arena = s->l->arena;
-    String8 have = type_shown(arena, f->from);
-    String8 want = type_shown(arena, f->to);
+    String8 have = Str8Cat3(arena, Str8Lit(MARK_HAVE), type_shown(arena, f->from), Str8Lit(MARK_END));
+    String8 want = Str8Cat3(arena, Str8Lit(MARK_WANT), type_shown(arena, f->to), Str8Lit(MARK_END));
     String8 text =
         f->wrong.size ? Str8F(arena, "%.*s %.*s and %.*s", Str8Expand(f->wrong), Str8Expand(have), Str8Expand(want))
         : f->what.size

@@ -1,0 +1,11 @@
+// how findings are shown
+Tell_DefaultStyle : unit -> TellStyle
+finding_cmp : 'a const ptr -> 'a const ptr -> i32
+print_what : String8 'a -> TellStyle -> unit
+source_line : Arena 'r ptr -> Finding ptr -> String8 'r
+word_length : String8 'a -> usize -> usize
+print_spaces : usize -> unit
+tell_pretty : Finding ptr -> unit
+tell_plain : Finding ptr -> unit
+print_rules : Finding ptr ptr -> u32 -> unit
+Tell_All : Lint ptr -> TellStyle -> unit

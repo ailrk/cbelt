@@ -65,6 +65,19 @@ struct Seen {
     String8 text;
 };
 
+/* something wrong, told at the end (tell.h). In what are MARK_WANT, MARK_HAVE
+ * and MARK_END around types, for who shows them in colour */
+typedef struct Finding Finding;
+struct Finding {
+    Finding *next;
+    String8 file;
+    u32 line, col;
+    String8 rule, what;
+};
+#define MARK_WANT "\x01"
+#define MARK_HAVE "\x02"
+#define MARK_END  "\x03"
+
 typedef struct {
     Arena *all;   /* over all files: what was said already */
     Arena *arena; /* this file's */
@@ -74,6 +87,7 @@ typedef struct {
     SigNode *sigs;
     NamedType *types;
     DefineNode *defines;
+    Finding *findings;
     Seen *seen, *counted;
     Seen *cbelt_files; /* read for this file */
     Seen *unsigned_functions;
@@ -103,6 +117,7 @@ b32 spelled_in_library(Lint *l, CXSourceLocation loc);
 b32 made_by_library(Lint *l, CXCursor fn);
 b32 is_unsafe(SourceFile *f, u32 line);
 void report(Lint *l, CXCursor c, char const *rule, String8 what);
+String8 read_file(Arena *arena, String8 path, b32 *there);
 void read_cbelt_file(Lint *l, SourceFile *f);
 void read_tokens(Lint *l, SourceFile *f);
 b32 is_int(CXType t);

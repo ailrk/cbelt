@@ -2,6 +2,8 @@
 # the linter on files with known mistakes: every one found, and nothing else
 # usage: tests/lint.sh PATH/TO/cbelt
 set -u
+red='' green='' off=''
+if [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then red=$'\e[1;31m' green=$'\e[1;32m' off=$'\e[0m'; fi
 cd "$(dirname "$0")/lint" || exit 2
 cbelt=$1 fail=0
 args="-std=c11 -I../../include"
@@ -23,10 +25,14 @@ got=$("$cbelt" lint bad.c -- $args | sed -nE 's/^(other\.h:[0-9]+):.*\[([a-z-]+)
 [ "$got" = "$(printf 'other.h:10 unsafe-open\nother.h:6 no-signature')" ] || { echo "other.h: got: $got"; fail=1; }
 # signatures in apart.cbelt: the wrong one, the one of nothing, and the one that is missing
 got=$("$cbelt" lint apart.c -- $args | sed -nE 's/^([a-z.]+:[0-9]+):.*\[([a-z-]+)\]$/\1 \2/p' | sort)
+# the plain form is what programs read
 want_apart=$(printf 'apart.c:11 no-signature\napart.cbelt:6 signature\napart.cbelt:8 signature\napart.cbelt:9 signature')
 [ "$got" = "$want_apart" ] || { echo "apart.c: got: $got"; fail=1; }
 # who only includes apart.h is not told of what only apart.c has
 "$cbelt" lint apart_user.c -- $args | grep -qE '^apart.cbelt:[78]:' && { echo "apart_user.c: told of apart.c's"; fail=1; }
+# in colour: the line it is about, and a mark under the word
+pretty=$("$cbelt" lint --pretty bad.c -- $args | sed 's/\x1b\[[0-9;]*m//g' | grep -A3 "'malloc'" | tail -2)
+[ "$pretty" = "$(printf '%s\n%s' "$(grep -n 'malloc(4)' bad.c | sed 's/: */ | /')" '   |           ^^^^^^')" ] || { echo "--pretty: got:"; echo "$pretty"; fail=1; }
 "$cbelt" lint good.c -- $args || { echo "good.c: something found"; fail=1; }
 "$cbelt" lint not_opted.c -- $args 2>&1 | grep -q 'not looked at' || { echo "not_opted.c: not said"; fail=1; }
 "$cbelt" lint missing.c -- $args >/dev/null 2>&1; [ $? = 2 ] || { echo "missing.c: exit code"; fail=1; }
@@ -41,5 +47,5 @@ for file in bad.c numbers.c; do
     want=$want$'\n'$want_brand
 done
 
-[ $fail = 0 ] && echo "lint: $(wc -l <<<"$want") mistakes found, nothing else"
+if [ $fail = 0 ]; then echo "${green}✓${off} lint: $(wc -l <<<"$want") mistakes found, nothing else"; else echo "${red}✗ lint: failed${off}"; fi
 exit $fail
