@@ -57,3 +57,5 @@ map_agrees : Arena 'r ptr -> u32 -> b32
 test_hash_maps : unit -> unit
 map_without_arena : unit -> unit
 arena_under_limit : unit -> unit
+process_has : char const ptr -> usize
+arena_of_round_size : unit -> unit

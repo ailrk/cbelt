@@ -571,17 +571,30 @@ static void test_hash_maps(void) {
     ArenaRelease(a);
 }
 #if defined(__linux__) && !defined(ASAN)
-/* the limit counts what may be written to, as a system that doesn't overcommit does */
-static void arena_under_limit(void) {
-    /* what the tests before have, and 200 MB */
-    unsigned long long has = 0;
+/* a line of /proc/self/status, in bytes */
+static usize process_has(char const *what) {
+    unsigned long long kb = 0;
     char line[200];
     FILE *f = fopen("/proc/self/status", "r");
     while (f && fgets(line, sizeof(line), f))
-        sscanf(line, "VmData: %llu", &has);
+        if (strncmp(line, what, strlen(what)) == 0)
+            sscanf(line + strlen(what), "%llu", &kb);
     if (f)
         fclose(f);
-    struct rlimit limit = { KB(has) + MB(200), KB(has) + MB(200) };
+    return KB((usize)kb);
+}
+/* an arena of 512 GB takes as many addresses, not twice that. None so big is there to be used again */
+static void arena_of_round_size(void) {
+    usize most = process_has("VmSize:") + GB(600);
+    struct rlimit limit = { most, most };
+    if (setrlimit(RLIMIT_AS, &limit))
+        abort();
+    ArenaRelease(ArenaAlloc(GB(512)));
+}
+/* the limit counts what may be written to, as a system that doesn't overcommit does */
+static void arena_under_limit(void) {
+    usize most = process_has("VmData:") + MB(200); /* what the tests before have, and 200 MB */
+    struct rlimit limit = { most, most };
     if (setrlimit(RLIMIT_DATA, &limit))
         abort();
     Arena *a = ArenaAlloc(GB(8)), *b = ArenaAlloc(GB(64));
@@ -801,6 +814,7 @@ static Alone const g_alone[] = {
     { "map_without_arena", map_without_arena, 0, 0 },
 #if defined(__linux__) && !defined(ASAN)
     { "arena_under_limit", arena_under_limit, 1, 0 },
+    { "arena_of_round_size", arena_of_round_size, 1, 0 },
 #endif
     { "string_past_end", string_past_end, 0, 1 },
 #ifdef ASAN
