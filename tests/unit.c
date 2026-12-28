@@ -270,6 +270,11 @@ internal void test_bytes(void) {
     Str8Run(run, 0, 7, 2);
     Check(Str8Match(run, Str8Lit("b-ababab-")));
     Check(Str8Load32(run, 5) == Str8Load32(Str8Lit("bab-"), 0) || run.str[5] != 'b');
+    CutCounted(small.numbers, small.few, 9);
+    CutCounted(small.numbers, small.few, 2);
+    Check(small.few == 2);
+    U32SliceMove(slice, 1, 0, 99);
+    Check(slice.v[1] == 0 && slice.v[99] == 98);
     u32 fixed[3] = { 3, 1, 2 };
     U32SliceSort(SliceOf(U32Slice, fixed), u32_order);
     Check(fixed[0] == 1 && fixed[2] == 3 && SliceOf(U32Slice, fixed).count == 3);
@@ -304,6 +309,9 @@ internal void run_past_end(void) {
 internal void room_too_small(void) {
     Room room = { 0 };
     RoomFor(&room, 10, 11);
+}
+internal void moved_past_end(void) {
+    U32SliceMove(U32SliceMake(ArenaAlloc(MB(1)), 4), 1, 0, 4);
 }
 internal void grown_on_shared(void) {
     Arena *shared = ArenaAlloc(MB(1));
@@ -342,6 +350,7 @@ internal void count_of_another(void) {
 int main(void) {
     Check(crashes(count_of_another));
     Check(crashes(grown_on_shared));
+    Check(crashes(moved_past_end));
     Check(crashes(room_too_small));
     Check(crashes(load_past_end));
     Check(crashes(put_past_end));

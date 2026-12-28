@@ -112,6 +112,7 @@ void ScratchThreadFree(void); /* before a worker thread exits */
  *     CBELT_SLICE(HashSlice, Hash);
  *     HashSlice ids = HashSliceMake(arena, n);      // zeroed
  *     for (usize i = 0; i < ids.count; i++) ... ids.v[i] ...
+ *     HashSliceMove(ids, 1, 0, n - 1);             // memmove, by elements
  *     HashSliceSort(ids, by_bytes);                 // CbeltOrder
  *     HashSlice some = HashSliceSub(ids, lo, hi);   // [lo, hi), cut to what there is
  * Index through the slice: `Hash *p = ids.v; p[i]` is not checked. */
@@ -131,6 +132,13 @@ void ScratchThreadFree(void); /* before a worker thread exits */
         hi = hi < s.count ? hi : s.count;                                                                              \
         lo = lo < hi ? lo : hi;                                                                                        \
         return (Name){ .count = hi - lo, .v = s.v ? s.v + lo : s.v };                                                  \
+    }                                                                                                                  \
+    /* n elements from `from` on go to `to` on; they may overlap */                                                    \
+    __attribute__((unused)) static inline void Name##Move(Name s, usize to, usize from, usize n) {                     \
+        if (n > s.count || to > s.count - n || from > s.count - n)                                                     \
+            CbeltDie("elements moved past the end");                                                                   \
+        if (n)                                                                                                         \
+            __builtin_memmove(s.v + to, s.v + from, n * sizeof(T));                                                    \
     }                                                                                                                  \
     __attribute__((unused)) static inline void Name##Sort(Name s, CbeltOrder *order) {                                 \
         CbeltSort(s.v, s.count, sizeof(T), order);                                                                     \
@@ -158,6 +166,15 @@ void ScratchThreadFree(void); /* before a worker thread exits */
             CbeltDie("this is not the count of that pointer");                                                         \
         (count_field) = CbeltFits(cbelt_slice.count, (__typeof__(count_field))cbelt_slice.count);                      \
         (pointer) = cbelt_slice.v;                                                                                     \
+    } while (0)
+/* the first n of a counted pair stay; if there are fewer, all do */
+#define CutCounted(pointer, count_field, n)                                                                            \
+    do {                                                                                                               \
+        usize cbelt_count = (n);                                                                                       \
+        if (!CbeltIsPair(pointer, count_field))                                                                        \
+            CbeltDie("this is not the count of that pointer");                                                         \
+        if (cbelt_count < (count_field))                                                                               \
+            (count_field) = (__typeof__(count_field))cbelt_count;                                                      \
     } while (0)
 /* is count_field the one that COUNTED names for the pointer? The compiler knows,
  * and there is nothing left of the question when it is optimized */
