@@ -83,10 +83,10 @@ Windows and wasm. gyt has its own of what it needs.
 
 ## Next
 
-1. More of lopan, `lopan_index.c` first: most of its arenas and node numbers meet
-   there. Then more of gyt.
-2. Signatures or wrappers for libc: safe code can't print yet.
-3. Datatype views and typestate, if a mistake we have seen asks for them.
+1. The library in the real gyt or lopan: it is what has found the most.
+2. The checker on new code while it is written, where mistakes are still being made.
+3. Signatures or wrappers for libc: safe code can't print yet.
+4. Datatype views and typestate, if a mistake we have seen asks for them.
 
 ## What porting gyt_gc.c showed (2026-12-27, in `.cache/gyt`)
 
@@ -299,3 +299,29 @@ That was with only what owns declared, and few functions' signatures.
 Where it is coarse: a struct has one `'r` for all its arenas. When one of them is
 released, all that is only known to be in `'r` is dead. What was made here, in an
 arena of its own, is not. Two regions in the struct's type tell them apart.
+
+## What it found first (2026-12-28)
+
+The question is what the tools report before anybody has read the code for mistakes.
+Of six problems so far, four came from the library: `Str8Lit`'s macro, arenas under
+AddressSanitizer (twice) and a bounds check. Two came from the checker, both without
+harm today. The overflow in lopan's `watch_dirs` was seen by reading.
+
+Since then, asked of all of lopan and gyt:
+
+- **Numbers.** `lopan_index.c` ported and `lopan.h` typed, then the functions of the
+  view: no node's number is used for another. `src` and `dst` were swapped for
+  `src_id` and `dst_id` at 128 places, one at a time: 89 noticed. Of the other 39, 22
+  only compare with NODE_NONE, which has no meaning of its own. With `lopan.h` alone
+  it was 42.
+- **`option`.** Each function that returns a pointer and has a `return 0` was marked,
+  by a script: 22 in lopan, 13 in gyt. No use without a test is wrong. Some 25 places
+  are right because of another variable (`c <= 0 ? a : b`, a count that is 0), which
+  cbelt can't see, and complains.
+- **`clears`.** `OutStr` may write out what the buffer holds and start again, and a
+  string from `OutString` is gone then. Nothing in lopan's header said so. The one
+  place that writes out so doesn't keep such a string.
+
+So the checker has yet to find something that hurts, in two finished and well tested
+projects. That is where it has the least to find.
+
