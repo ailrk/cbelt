@@ -18,20 +18,18 @@ the code in `.cbelt` files, and without the tools `cbelt.h` is just a library.
 - Annotations stand in `X.cbelt` beside `X.h` or `X.c`, to keep the C clean.
   `//@` comments work, too. `COUNTED` and `CBELT_UNSAFE` stay in the code.
 - Normal indexing syntax stays: `s.v[i]`, no accessor function.
+- `CBELT_UNSAFE` holds a reason: `#define CBELT_UNSAFE "hot loop"`. Lint wants one.
+  `-DCBELT_UNSAFE` is rejected.
+- Only a file that includes `cbelt.h` itself is held to the rules, not one that gets
+  it through another header. Unsafe ends with the file it is written in.
+- Names that may clash (`internal`, `Min`, `Assert`) are in a header of their own,
+  `cbelt_lib.h`.
 - No refinement types: an index is checked when it runs.
 - A feature is added if it catches a mistake we have seen, and the signature can
   still be read at a glance.
 - The tools are in C, with libclang (`tool/`). What needs no libclang is itself
   safe cbelt C (`tool/sig.c`); the rest is unsafe, nearly all of it.
 - gyt's port in `.cache/` is an experiment: nothing goes from it into gyt.
-
-## Built this way, not yet confirmed by Ailrk
-
-- The macro holds a reason: `#define CBELT_UNSAFE "hot loop"`. Lint wants one.
-- Only a file that includes `cbelt.h` itself is opted in, not one that gets it
-  through another header. Unsafe ends with the file it is written in.
-  `-DCBELT_UNSAFE` is rejected.
-- Names that may clash (`internal`, `Min`, `Assert`) are in `cbelt_short.h`.
 
 Proposed only: CI fails if unsafe lines rise without approval. Lint prints their
 number; nothing compares it.

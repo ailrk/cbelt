@@ -1,7 +1,7 @@
 /* The library itself is what safe code trusts, so all of it is unsafe. */
 #define _GNU_SOURCE /* MAP_ANONYMOUS, madvise */
 #include "cbelt.h"
-#include "cbelt_short.h"
+#include "cbelt_lib.h"
 
 #define CBELT_UNSAFE "cbelt's own base: raw memory underneath the safe interface"
 

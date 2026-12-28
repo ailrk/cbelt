@@ -1,7 +1,7 @@
 /* `expect: RULE`, as in tests/lint/bad.c */
 #include "ids.h"
 #include <cbelt.h>
-#include <cbelt_short.h>
+#include <cbelt_lib.h>
 
 //@ calls : Hash commit -> Hash tree -> u32
 u32 calls(Hash c, Hash t) {

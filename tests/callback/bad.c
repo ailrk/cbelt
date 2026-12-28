@@ -2,7 +2,7 @@
  * marked as in tests/lint/bad.c */
 #include "run.h"
 #include <cbelt.h>
-#include <cbelt_short.h>
+#include <cbelt_lib.h>
 
 // next line, expect: signature
 //@ no_such : Nobody ptr -> unit

@@ -1,6 +1,6 @@
 /* locks: marked as in tests/lint/bad.c */
 #include <cbelt.h>
-#include <cbelt_short.h>
+#include <cbelt_lib.h>
 
 typedef struct { u32 lock; u32 free; u32 count; } Inner;
 //@ Inner.count : u32 under lock

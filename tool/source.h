@@ -7,7 +7,7 @@
 
 #include "sig.h"
 #include <cbelt.h>
-#include <cbelt_short.h>
+#include <cbelt_lib.h>
 
 #define CBELT_UNSAFE "libclang's interface: raw pointers, callbacks with void *"
 

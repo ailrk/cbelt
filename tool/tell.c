@@ -2,7 +2,7 @@
 #define _GNU_SOURCE /* isatty */
 #include "tell.h"
 #include <cbelt.h>
-#include <cbelt_short.h>
+#include <cbelt_lib.h>
 
 #define CBELT_UNSAFE "prints, and sorts with qsort"
 

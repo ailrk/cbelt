@@ -1,7 +1,7 @@
 /* region.h */
 #include "region.h"
 #include <cbelt.h>
-#include <cbelt_short.h>
+#include <cbelt_lib.h>
 
 #define CBELT_UNSAFE "raw pointers, as in solve.c"
 

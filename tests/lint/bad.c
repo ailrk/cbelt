@@ -1,7 +1,7 @@
 /* Each line with a mistake says which: `expect: RULE`. Nothing else may be reported. */
 #include "other.h"
 #include <cbelt.h>
-#include <cbelt_short.h>
+#include <cbelt_lib.h>
 #include <setjmp.h>
 #include <stdarg.h>
 #include <stdio.h>

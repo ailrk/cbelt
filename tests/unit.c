@@ -1,5 +1,5 @@
 #include "cbelt.h"
-#include "cbelt_short.h"
+#include "cbelt_lib.h"
 
 /* a header may name them without cbelt.h */
 typedef struct Arena Arena;

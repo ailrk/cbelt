@@ -1,5 +1,5 @@
-#ifndef CBELT_SHORT_H
-#define CBELT_SHORT_H
+#ifndef CBELT_LIB_H
+#define CBELT_LIB_H
 
 /* The short names of the base layer, for programs. Not for the headers of
  * a library: they may clash with somebody else's. */
@@ -55,4 +55,4 @@
 #define SLLQueuePush(f, l, n)                                                                                          \
     ((f) == 0 ? ((f) = (l) = (n), (n)->next = 0) : ((l)->next = (n), (l) = (n), (n)->next = 0))
 
-#endif /* CBELT_SHORT_H */
+#endif /* CBELT_LIB_H */

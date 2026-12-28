@@ -1,6 +1,6 @@
 /* what is own is given up once on each way: `expect: RULE`, as in tests/lint/bad.c */
 #include <cbelt.h>
-#include <cbelt_short.h>
+#include <cbelt_lib.h>
 
 //@ use : Arena 'r ptr -> b32
 b32 use(Arena *arena);

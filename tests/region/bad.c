@@ -1,7 +1,7 @@
 /* nothing goes where it would outlive its scope: `expect: RULE`, as in tests/lint/bad.c */
 #include "where.h"
 #include <cbelt.h>
-#include <cbelt_short.h>
+#include <cbelt_lib.h>
 
 //@ fine : Arena 'r ptr -> Program ptr -> String8 'a -> String8 'r
 String8 fine(Arena *arena, Program *p, String8 given) {

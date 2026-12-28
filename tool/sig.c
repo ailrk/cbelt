@@ -1,6 +1,6 @@
 #include "sig.h"
 #include <cbelt.h>
-#include <cbelt_short.h>
+#include <cbelt_lib.h>
 
 #define SIG_MAX_DEPTH 64
 

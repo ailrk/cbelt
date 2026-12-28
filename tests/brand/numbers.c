@@ -1,7 +1,7 @@
 /* newtypes: `expect: RULE`, as in bad.c */
 #include "numbers.h"
 #include <cbelt.h>
-#include <cbelt_short.h>
+#include <cbelt_lib.h>
 
 //@ uses : Node ptr -> Edge ptr -> u32 -> Ix node
 u32 uses(Node *n, Edge *e, u32 raw) {

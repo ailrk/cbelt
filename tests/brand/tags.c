@@ -1,7 +1,7 @@
 /* a tag tells what is hidden: marked as in bad.c */
 #include "ids.h"
 #include <cbelt.h>
-#include <cbelt_short.h>
+#include <cbelt_lib.h>
 
 typedef struct { Is kind; Hash id; u32 n; } Entry;
 //@ type Entry (?'k : object)

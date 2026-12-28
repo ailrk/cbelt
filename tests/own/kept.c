@@ -1,7 +1,7 @@
 /* lopan 0.9.0 kept a file's text where the project keeps it, which clears that when a
  * source sends its index again: marked as in tests/lint/bad.c */
 #include <cbelt.h>
-#include <cbelt_short.h>
+#include <cbelt_lib.h>
 typedef struct { Arena *kept; } Project;
 //@ type Project ('p : region)
 //@ Project.kept : own Arena 'p ptr 'p

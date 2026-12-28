@@ -1,6 +1,6 @@
 /* arenas that end, alone and in structs: marked as in tests/lint/bad.c */
 #include <cbelt.h>
-#include <cbelt_short.h>
+#include <cbelt_lib.h>
 //@ look : String8 'a -> unit
 void look(String8 s);
 //@ fine : unit -> unit
