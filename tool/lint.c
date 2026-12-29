@@ -464,6 +464,17 @@ internal void look_not_zeroed(Lint *l, CXCursor c, enum CXCursorKind k) {
     ScratchRelease(t);
 }
 
+/* p->n = 0, of a pair in a struct of one's own: CutCounted(p->v, p->n, 0) does the same */
+internal b32 empties(Lint *l, CXCursor field, CXCursor value) {
+    field = clang_getCursorReferenced(strip(field));
+    Children in = children_of(strip(value));
+    if (clang_getCursorKind(strip(value)) == CXCursor_BinaryOperator && in.count == 2 &&
+        clang_getCursorBinaryOperatorKind(strip(value)) == CXBinaryOperator_Assign)
+        return empties(l, field, in.v[1]);
+    return is_zero(value) && is_int(clang_getCanonicalType(clang_getCursorType(field))) &&
+           !spelled_in_library(l, clang_getCursorLocation(field));
+}
+
 internal void check_operator(Lint *l, CXCursor c, enum CXCursorKind kind) {
     Children in = children_of(c);
     if (!in.count)
@@ -478,7 +489,8 @@ internal void check_operator(Lint *l, CXCursor c, enum CXCursorKind kind) {
         enum CXBinaryOperatorKind op = clang_getCursorBinaryOperatorKind(c);
         steps = op == CXBinaryOperator_Add || op == CXBinaryOperator_Sub || op == CXBinaryOperator_AddAssign ||
                 op == CXBinaryOperator_SubAssign;
-        changes = kind == CXCursor_CompoundAssignOperator || op == CXBinaryOperator_Assign;
+        changes = kind == CXCursor_CompoundAssignOperator ||
+                  (op == CXBinaryOperator_Assign && !(in.count == 2 && empties(l, in.v[0], in.v[1])));
     }
     /* p - q is a number, and harmless */
     if (steps && is_pointer(clang_getCursorType(c)))

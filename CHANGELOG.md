@@ -31,6 +31,7 @@ different versions has to be built again.
 - Arenas take memory from the system bit by bit, so they work where it doesn't overcommit.
 - Scratch has room for 1 GB in each arena, not 8. Another size: build `cbelt.c` with
   `-D'SCRATCH_RESERVE=GB(4)'`.
+- `cbelt lint` lets the count of a pair in your own struct be set to 0.
 - `COUNTED` is left out with GCC, and with Clang before 21.
 
 **Mended**

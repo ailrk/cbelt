@@ -14,6 +14,7 @@ check_cast : Lint 'r ptr -> CXCursor -> unit
 check_implicit : Lint 'r ptr -> CXCursor -> unit
 look_init : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
 check_init : Lint 'r ptr -> CXCursor -> unit
+empties : Lint 'r ptr -> CXCursor -> CXCursor -> b32
 check_operator : Lint 'r ptr -> CXCursor -> enum CXCursorKind -> unit
 check : CXCursor -> CXCursor -> CXClientData -> enum CXChildVisitResult
 Lint_Rules : Lint 'r ptr -> unit

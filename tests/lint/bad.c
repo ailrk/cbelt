@@ -132,6 +132,11 @@ void forging(U32Slice *s, u32 *p, usize **out) {
     Mixed mix = { .other = 1 };
     mix.other = 2;
     mix.n = 2;                 // expect: forged-slice
+    u32 none = mix.n = 0;      // it holds nothing then
+    mix.n = none = 0;
+    mix.n = none = 1;          // expect: forged-slice
+    s->count = 0;              // expect: forged-slice
+    mix.v = 0;                 // expect: forged-slice
     mix = (Mixed){ .n = 3 };   // expect: forged-slice
     Unused(grown); Unused(mix);
     union { u32 a; f32 b; } u; // expect: union
