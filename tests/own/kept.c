@@ -32,3 +32,58 @@ void in_one_go(View *v, String8 id) {
     Proj_Refresh(v->proj);
     look(t);                              // expect: region
 }
+
+/* one project, closed through the field that owns it, and what else pointed to it */
+//@ Proj_Open : u32 -> own Project 'p ptr 'p
+Project *Proj_Open(u32 n);
+//@ Proj_Close : own Project 'p ptr option -> unit
+void Proj_Close(Project *p);
+//@ count : Project 'p ptr -> u32
+u32 count(Project *p);
+typedef struct { Project *now, *before; u32 flags; } Session;
+//@ heap type Session ('p : region)
+//@ Session.now : own Project 'p ptr 'p option
+//@ Session.before : own Project 'p ptr 'p option
+//@ handed_in : clears Session 'p ptr -> Project 'p ptr 'p -> u32
+u32 handed_in(Session *s, Project *p) {
+    Project *q = Proj_Open(1);
+    Proj_Close(s->now);
+    s->now = q;
+    return count(p) + count(q);           // expect: region
+}
+//@ looked_at : clears Session 'p ptr -> u32
+u32 looked_at(Session *s) {
+    Project *p = s->now;
+    if (!p)
+        return 0;
+    Proj_Close(s->now);
+    s->now = Proj_Open(1);
+    return count(p);                      // expect: region
+}
+//@ the_other : clears Session 'p ptr -> u32
+u32 the_other(Session *s) {
+    Project *p = s->before;
+    Proj_Close(s->now);
+    s->now = 0;
+    return p ? count(p) + s->flags : 0;
+}
+//@ somewhere_else : clears Session 'p ptr -> Project 'q ptr -> u32
+u32 somewhere_else(Session *s, Project *p) {
+    Proj_Close(s->now);
+    s->now = 0;
+    return count(p);
+}
+/* a state of any type, as a table of functions wants it */
+//@ session_state : u32 -> own Session 's ptr 's
+void *session_state(u32 flags) {
+    Session *s = HeapNew(Session);
+    s->flags = flags;
+    return s;
+}
+/* 0: nothing is cleared */
+//@ told : clears Project 'p ptr option -> u32
+u32 told(Project *why);
+//@ told_nothing : unit -> u32
+u32 told_nothing(void) {
+    return told(0);
+}

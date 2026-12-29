@@ -45,6 +45,7 @@ typedef struct {
     OriginSet *origins;
     b32 is_arena; /* a pointer to one */
     b32 has_own;  /* to a struct with fields that are own */
+    String8 type; /* what it points to, or is */
 } View;
 
 enum {
@@ -571,10 +572,11 @@ internal void revive(Walk *w, CXCursor decl, OriginSet *from) {
 
 /* Something of somebody else's struct is given up, one of the things in its 'r. The
  * struct outlasts that (has_own), and so does what is in memory of its own made
- * here: that is not what is given up, though it may point into 'r, too */
-internal b32 outlasts_field(View *view, OriginSet *origins, OriginSet *gone) {
+ * here: that is not what is given up, though it may point into 'r, too. is_same: it may be
+ * the very thing that is given up */
+internal b32 outlasts_field(View *view, OriginSet *origins, OriginSet *gone, b32 is_same) {
     if (view->has_own)
-        return b_true;
+        return !is_same;
     for (OriginSet *o = origins; o; o = o->next)
         if (o->origin->kind == Origin_Scope && o->origin->fresh && !Region_Has(gone, o->origin))
             return b_true;
@@ -583,11 +585,11 @@ internal b32 outlasts_field(View *view, OriginSet *origins, OriginSet *gone) {
 
 /* is_said: the function has a signature. Without, where its parameters point is not
  * known, nor what of it ends */
-internal b32 dies(View *view, OriginSet *now, OriginSet *gone, b32 kept, b32 is_said) {
+internal b32 dies(View *view, OriginSet *now, OriginSet *gone, b32 kept, b32 is_said, b32 is_same) {
     OriginSet *origins = now ? now : view->origins;
     if (!is_said && view->has_own)
         return b_false; /* what it points to, and what was put in it, are not told apart */
-    b32 outlasts = !is_said || outlasts_field(view, origins, gone);
+    b32 outlasts = !is_said || outlasts_field(view, origins, gone, is_same);
     for (OriginSet *g = gone; g; g = g->next) {
         b32 ends = g->origin->kind == Origin_Scope || (g->origin->kind == Origin_Param && !outlasts);
         for (OriginSet *o = origins; ends && o; o = o->next)
@@ -609,16 +611,30 @@ internal b32 is_owner(Walk *w, CXCursor decl) {
     return b_false;
 }
 
+/* May the variable point to the very thing at s? It is of the same type, and wasn't taken from
+ * another field: p = st->p, and then st->p is given up */
+internal b32 may_be_at(Walk *w, View *view, Spot s) {
+    String8 type = s.field ? Kind_HeadOf(s.field->sig.type) : Kind_NameBehind(w->l, clang_getCursorType(s.decl));
+    if (!type.size || !Str8Match(view->type, type))
+        return b_false;
+    for (Loan *loan = w->loans; loan; loan = loan->next)
+        if (clang_equalCursors(clang_getCanonicalCursor(loan->decl), view->decl))
+            return !is_spot(loan->of) ||
+                   (clang_equalCursors(loan->of.decl, s.decl) && path_within(loan->of.path, s.path));
+    return b_true;
+}
+
 /* kept: also what was given to something there. Not so if only a field of a struct is
  * given up: what is in the others is as it was */
-internal void end_scopes(Walk *w, CXCursor decl, OriginSet *scopes, b32 kept, b32 is_cleared) {
+internal void end_scopes(Walk *w, Spot s, OriginSet *scopes, b32 kept, b32 is_cleared) {
     for (u32 i = 0; i < w->view_count; i++) {
-        b32 is_itself = clang_equalCursors(w->views[i].decl, clang_getCanonicalCursor(decl));
+        b32 is_itself = clang_equalCursors(w->views[i].decl, clang_getCanonicalCursor(s.decl));
         /* what is cleared is still an arena */
         is_itself |= is_cleared && w->views[i].is_arena;
         /* two that each own something have two things: next, when n is freed */
         is_itself |= is_owner(w, w->views[i].decl);
-        if (!is_itself && dies(&w->views[i], w->now.from[i], scopes, kept, w->sig != 0))
+        b32 is_same = !is_cleared && may_be_at(w, &w->views[i], s);
+        if (!is_itself && dies(&w->views[i], w->now.from[i], scopes, kept, w->sig != 0, is_same))
             w->now.view[i] = View_Dead;
     }
 }
@@ -877,10 +893,10 @@ internal void give_to_call(Walk *w, CXCursor c, Spot s, String8 to, b32 is_raw, 
     }
     if (!give(w, c, s, to, b_false, is_raw, none_is_fine))
         return;
-    end_scopes(w, s.decl, ends, !s.path.size, b_false);
+    end_scopes(w, s, ends, !s.path.size, b_false);
     for (u32 i = 0; i < w->owner_count; i++)
         if (is_at(&w->owners[i], s))
-            end_scopes(w, s.decl, w->owners[i].put, b_true, b_false);
+            end_scopes(w, s, w->owners[i].put, b_true, b_false);
 }
 
 /* what comes to be at a place, field by field */
@@ -1793,7 +1809,7 @@ internal void clear(Walk *w, CXCursor arg, String8 function) {
     }
     look_at_order(w, arg, s.decl, ends, s.name);
     look_at_callers(w, arg, ends, s.name);
-    end_scopes(w, s.decl, ends, b_true, b_true);
+    end_scopes(w, s, ends, b_true, b_true);
 }
 
 /* memset(t, 0, sizeof(*t)): nothing is in it */
@@ -1874,16 +1890,16 @@ internal void call(Walk *w, CXCursor c) {
     param = sig ? sig->sig.type->params : 0;
     for (int i = 0; i < count && param; i++, param = param->next) {
         CXCursor arg = clang_Cursor_getArgument(c, (unsigned)i);
-        if (param->clears)
+        b32 is_nothing = is_zero(arg) && param->kind == SigType_Option;
+        if (param->clears && !is_nothing)
             clear(w, arg, sig->sig.name);
         if (!param->own)
             continue;
         Spot from = spot_of(w, arg);
         String8 to = Str8F(arena, "'%.*s'", Str8Expand(sig->sig.name));
-        b32 is_none = is_zero(arg) && param->kind == SigType_Option;
         if (is_spot(from))
             give_to_call(w, arg, from, to, !Kind_HeadOf(param).size, param->kind == SigType_Option);
-        else if (!makes_owned(w, arg) && !is_none)
+        else if (!makes_owned(w, arg) && !is_nothing)
             say(w, arg, Str8F(arena, "%.*s takes what is its own, and it can't be seen who owns this", Str8Expand(to)));
     }
     SigType *result = sig ? sig->sig.type->inner : 0;
@@ -2292,7 +2308,7 @@ internal void jump(Walk *w, CXCursor c, b32 is_continue) {
 
 /* may the field at `path` of what c is be empty? */
 internal b32 is_option_in(Walk *w, CXCursor c, String8 path) {
-    CXType type = clang_getCursorType(c);
+    CXType type = clang_getCursorType(strip_casts(c)); /* the result may be a void * */
     OwnFields fields = { 0 };
     own_fields(w, Kind_NameBehind(w->l, type), (String8){ 0 }, &fields);
     for (u32 i = 0; i < fields.count; i++)
@@ -2419,6 +2435,7 @@ internal void take_views(Walk *w, Arena *arena) {
         OwnFields fields = { 0 };
         own_fields(w, Kind_NameBehind(w->l, type), (String8){ 0 }, &fields);
         view->has_own = fields.count != 0;
+        view->type = Kind_NameBehind(w->l, type);
         view->is_arena = is_pointer(type) && Str8Match(Kind_NameBehind(w->l, type), Str8Lit("Arena"));
     }
 }

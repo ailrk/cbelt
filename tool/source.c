@@ -223,9 +223,23 @@ internal b32 is_skipped(Skipped *s, u32 line) {
     return line > s->line0 && line < s->line1;
 }
 
+/* no line ends in it but with a backslash, as clang-format puts one before what is too long */
+internal b32 is_one_directive(String8 s) {
+    b32 goes_on = b_false;
+    for (usize i = 0; i < s.size; i++) {
+        u8 c = s.str[i];
+        if (c == '\n' && !goes_on)
+            return b_false;
+        if (c != '\r')
+            goes_on = c == '\\';
+    }
+    return b_true;
+}
+
 void read_tokens(Lint *l, SourceFile *f) {
     size_t size = 0;
-    if (!clang_getFileContents(l->tu, f->file, &size))
+    char const *file = clang_getFileContents(l->tu, f->file, &size);
+    if (!file)
         return;
     CXSourceRange all = clang_getRange(clang_getLocationForOffset(l->tu, f->file, 0),
                                        clang_getLocationForOffset(l->tu, f->file, (unsigned)size));
@@ -277,13 +291,14 @@ void read_tokens(Lint *l, SourceFile *f) {
             open->line1 = ~(u32)0;
             open->next = f->unsafe;
             f->unsafe = open;
-            u32 next_line = 0;
-            CXTokenKind kind = CXToken_Punctuation;
-            if (i + 3 < count) {
-                clang_getSpellingLocation(clang_getTokenLocation(l->tu, toks[i + 3]), 0, &next_line, 0, 0);
-                kind = clang_getTokenKind(toks[i + 3]);
+            b32 is_said = i + 3 < count && clang_getTokenKind(toks[i + 3]) == CXToken_Literal;
+            if (is_said) {
+                unsigned from = 0, to = 0;
+                clang_getSpellingLocation(clang_getTokenLocation(l->tu, toks[i + 2]), 0, 0, 0, &from);
+                clang_getSpellingLocation(clang_getTokenLocation(l->tu, toks[i + 3]), 0, 0, 0, &to);
+                is_said = is_one_directive((String8){ .str = (u8 *)file + from, .size = to - from });
             }
-            if (f->opted && (next_line != line || kind != CXToken_Literal))
+            if (f->opted && !is_said)
                 report_at(l, f->name, line, col, "unsafe-reason",
                           Str8Lit("say why: #define CBELT_UNSAFE \"the reason\""));
         } else if (Str8Match(word, Str8Lit("undef")) && open) {

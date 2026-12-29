@@ -18,6 +18,7 @@ read_file : Arena 'r ptr -> String8 'a -> b32 ptr -> String8 'r
 read_cbelt_file : Lint 'r ptr -> SourceFile ptr -> unit
 define_is_live : Lint 'r ptr -> SourceFile ptr -> u32 -> b32
 is_skipped : Skipped ptr -> u32 -> b32
+is_one_directive : String8 'a -> b32
 is_of_nothing : Lint 'r ptr -> SigNode ptr -> b32
 read_tokens : Lint 'r ptr -> SourceFile ptr -> unit
 is_int : CXType -> b32

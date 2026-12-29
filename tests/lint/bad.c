@@ -172,4 +172,11 @@ u32 after_unsafe(u32 *p) {
     x += raw_read(p);          // expect: unsafe-call
     return x + p[3] + in_unsafe(p); // expect: bare-index
 }
+#define CBELT_UNSAFE                                                                        \
+    "a reason so long that clang-format has put it on a line of its own, and it is one still"
+//@ long_reason : u32 ptr -> u32
+u32 long_reason(u32 *p) {
+    return p[1];
+}
+#undef CBELT_UNSAFE
 #define CBELT_UNSAFE // expect: unsafe-reason

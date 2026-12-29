@@ -317,7 +317,9 @@ is not understood.
 After a call all that points into `'r` is dead, and the arena or struct itself is
 still good. If it has several places, only those end that it owns: `clears Table 'v 'k
 'r ptr` leaves the values in `'v` alone, since no field that is `own` points there. The
-same goes for giving it up. A function that clears or releases something in a `'r` it was given must
+same goes for giving it up. After `Code_Close(st->p)` a `p` of the same type in the same `'r` is dead, too,
+as it may be the same one, but not one that came from another field (`p = st->before`).
+A function that clears or releases something in a `'r` it was given must
 say `clears` (or `own`) itself. A scratch arena can't be cleared, others use it, too;
 nor what is `static`.
 

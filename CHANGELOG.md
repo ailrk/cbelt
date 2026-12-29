@@ -3,6 +3,17 @@
 A struct whose layout changed is named: whatever passes one between files built with
 different versions has to be built again.
 
+## 0.2.1, not released yet
+
+**Mended** in `cbelt lint`
+
+- After `Code_Close(st->p)`, another pointer to the same project could be used, and nothing was
+  said. Code that was fine before may have a new mistake reported.
+- 0 for a parameter that is `clears ... option` was refused.
+- A struct from `HeapNew` whose own fields are all `option` counted as not filled if the function
+  returns a `void *`.
+- A reason that clang-format puts on the line after `#define CBELT_UNSAFE` counted as missing.
+
 ## 0.2.0
 
 **Renamed**
