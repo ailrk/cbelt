@@ -201,6 +201,8 @@ internal void refine_owner(Walk *w, CXCursor condition, b32 is_true);
 internal Num num_from_sig(Walk *w, SigType *t);
 internal Num num_from_type(Walk *w, Ty *t);
 internal b32 is_none_written(CXCursor c, Num n);
+internal SigType *behind_pointer(SigType *t);
+internal void look_at_none(Walk *w, CXCursor c, Num of, String8 wants);
 internal void look_at_list(Walk *w, CXCursor list);
 internal Ty *type_of_variable(Walk *w, CXCursor decl);
 
@@ -1672,6 +1674,27 @@ internal SigNode *field_said(Walk *w, CXCursor member) {
                           cx_string(w->l->arena, clang_getCursorSpelling(f)));
 }
 
+/* what an item is of the array that call pushes on: NodesPush, NodesPushInPlace */
+internal Num num_pushed(Walk *w, CXCursor call, String8 suffix) {
+    CXCursor fn = clang_getCursorReferenced(call);
+    if (!w->has_none || clang_getCursorKind(fn) != CXCursor_FunctionDecl || !made_by_library(w->l, fn))
+        return (Num){ 0 };
+    String8 name = cx_string(w->l->arena, clang_getCursorSpelling(fn));
+    if (name.size <= suffix.size || !Str8Match(Str8Suffix(name, suffix.size), suffix))
+        return (Num){ 0 };
+    SigNode *v = Kind_FindField(w->l, Str8Chop(name, suffix.size), Str8Lit("v"));
+    return v ? num_from_sig(w, behind_pointer(v->sig.type)) : (Num){ 0 };
+}
+
+/* NodesPush(arena, &nodes, n) */
+internal void look_at_push(Walk *w, CXCursor c) {
+    Num n = num_pushed(w, c, Str8Lit("Push"));
+    int count = clang_Cursor_getNumArguments(c);
+    if (n.type && !n.is_option && count > 0)
+        look_at_none(w, clang_Cursor_getArgument(c, (unsigned)count - 1), n,
+                     Str8Lit(", and the items of the array are no option"));
+}
+
 /* what kind of number is c? */
 internal Num num_of(Walk *w, CXCursor c) {
     Num no = { 0 };
@@ -1710,7 +1733,8 @@ internal Num num_of(Walk *w, CXCursor c) {
     }
     if (of == CXCursor_CallExpr) {
         SigNode *sig = called(w, base);
-        return sig ? num_from_sig(w, behind_pointer(sig->sig.type->inner)) : no;
+        return sig ? num_from_sig(w, behind_pointer(sig->sig.type->inner))
+                   : num_pushed(w, base, Str8Lit("PushInPlace"));
     }
     Ty *t = of == CXCursor_DeclRefExpr ? type_of_variable(w, clang_getCursorReferenced(base)) : 0;
     t = t ? Solve_Known(t) : 0;
@@ -2198,6 +2222,7 @@ internal b32 heap_array(Walk *w, CXCursor c) {
         return b_false;
     for (int i = 0; i < clang_Cursor_getNumArguments(c); i++)
         part(w, clang_Cursor_getArgument(c, (unsigned)i));
+    look_at_push(w, c);
     CXCursor arg = clang_Cursor_getArgument(c, 0);
     Spot s = spot_of(w, arg);
     if (!is_spot(s)) {
@@ -2241,6 +2266,7 @@ internal void call(Walk *w, CXCursor c) {
         look_at_arenas(w, arg);
     }
     look_at_null_args(w, c, sig);
+    look_at_push(w, c);
     forget_args(w, c, sig);
     param = sig ? sig->sig.type->params : 0;
     for (int i = 0; i < count && param; i++, param = param->next)

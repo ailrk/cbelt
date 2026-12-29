@@ -20,7 +20,6 @@
 <tr><td>two locks taken in opposite orders</td><td>ThreadSanitizer, if it happens</td></tr>
 <tr><td>a thread that waits for a signal nobody sends</td><td>nobody</td></tr>
 <tr><td>a file descriptor never closed, if its signature doesn't say <a href="questions.html#descriptors"><code>own</code></a></td><td>nobody</td></tr>
-<tr><td>a "none" pushed onto a growing array of numbers that can't be none</td><td>the bounds check, when it is used as an index</td></tr>
 <tr><td>a local struct that still owns something at the end, when other functions filled it</td><td>LeakSanitizer</td></tr>
 <tr><td>an arena that only grows</td><td>nobody</td></tr>
 <tr><td>a heap node that points into another one, after that is freed</td><td>AddressSanitizer</td></tr>

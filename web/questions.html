@@ -28,7 +28,7 @@ seat_take : Cinema 'r ptr -&gt; Seat -&gt; unit</pre>
 if (seat == SEAT_NONE)
     return 0;
 seat_take(c, seat);</pre>
-<p>A field or a parameter without <code>option</code> can't be given none either.</p>
+<p>A field, a parameter or an array's item without <code>option</code> can't be given none either.</p>
 
 <h3 id="descriptors">Can a file descriptor be owned?</h3>
 <p>Yes, the same way. With <code>none -1</code> cbelt knows when there is nothing to close:</p>

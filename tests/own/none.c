@@ -210,3 +210,44 @@ void closes_twice(char const *path) {
     close_own(fd);
     close_own(fd); // expect: own
 }
+/* an array of numbers: what is pushed on it */
+Slice(Ids, u32);
+//@ type Ids ('r : region)
+GrowingArray(IdArray, Ids, u32);
+GrowingArray(MaybeArray, Ids, u32);
+//@ type IdArray ('r : region)
+//@ IdArray.v : Ix node ptr 'r
+//@ type MaybeArray ('r : region)
+//@ MaybeArray.v : Ix node option ptr 'r
+//@ pushed : Arena 'a ptr 'a -> Index 'r ptr -> u32
+u32 pushed(Arena *arena, Index *ix) {
+    IdArray ids = { 0 };
+    MaybeArray maybe = { 0 };
+    u32 at = find(ix, 1);
+    IdArrayPush(arena, &ids, at);            // expect: option
+    IdArrayPush(arena, &ids, NODE_NONE);     // expect: option
+    MaybeArrayPush(arena, &maybe, NODE_NONE);
+    MaybeArrayPush(arena, &maybe, find(ix, 2));
+    u32 b = find(ix, 3);
+    if (b != NODE_NONE)
+        IdArrayPush(arena, &ids, b);
+    *IdArrayPushInPlace(arena, &ids) = find(ix, 4); // expect: option
+    *MaybeArrayPushInPlace(arena, &maybe) = find(ix, 4);
+    u32 sum = node_of(ix, ids.v[0])->n;
+    sum += node_of(ix, maybe.v[0])->n;       // expect: option
+    u32 c = maybe.v[1];
+    return c == NODE_NONE ? sum : sum + node_of(ix, c)->n;
+}
+HeapArray(HeapIds, Ids, u32);
+//@ type HeapIds ('r : region)
+//@ HeapIds.v : own Ix node ptr 'r option
+//@ pushed_heap : Index 'r ptr -> usize
+usize pushed_heap(Index *ix) {
+    HeapIds ids = { 0 };
+    u32 at = find(ix, 1);
+    HeapIdsPush(&ids, at);                   // expect: option
+    HeapIdsPush(&ids, at);
+    usize n = ids.count;
+    HeapIdsRelease(&ids);
+    return n;
+}

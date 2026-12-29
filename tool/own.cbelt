@@ -155,3 +155,5 @@ take_field_of : CXCursor -> CXClientData -> enum CXVisitorResult
 holds_of : Compared -> b32 -> b32 -> b32
 learn_none : Walk 'r ptr -> CXCursor -> Compared -> CXCursor -> unit
 look_at_number : Walk 'r ptr -> CXCursor -> enum CXCursorKind -> unit
+num_pushed : Walk 'r ptr -> CXCursor -> String8 'a -> Num
+look_at_push : Walk 'r ptr -> CXCursor -> unit

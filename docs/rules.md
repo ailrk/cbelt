@@ -321,15 +321,14 @@ is not understood.
     Fd_Open : char const ptr -> own Fd option
 
 `none` is followed by a number, decimal or `0x...`. Only a pointer, a function or a newtype
-with a none can be an `option`. Such a number is tested before it is an index, is counted
-with (`n + 1`, `n++`), is given to a parameter or put in a field or item that isn't an
-option, or is returned as a result that isn't. As a plain number (`u32`) it may go anywhere.
+with a none can be an `option`. Such a number is tested before it is used as an index or
+counted with (`n + 1`, `n++`), and before it goes where no option is wanted: to a parameter,
+a field, an item, a push on an array, a result. As a plain number (`u32`) it may go anywhere.
 
 A test compares it with none (`n != NODE_NONE`), or in a way that none wouldn't pass:
 `fd >= 0`, `n < count` if none is the greatest `u32`, `n == m` if `m` is there. If none is 0,
 `if (n)` will do. What is in an array is not known by its place: put `v[i]` in a variable
-and test that. That none is pushed onto a `GrowingArray` of numbers that aren't options is
-not seen.
+and test that.
 
 **What a function empties, it says.**
 
