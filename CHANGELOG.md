@@ -3,7 +3,7 @@
 A struct whose layout changed is named: whatever passes one between files built with
 different versions has to be built again.
 
-## 0.2.0, not released yet
+## 0.2.0
 
 **Renamed**
 
