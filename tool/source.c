@@ -382,7 +382,7 @@ internal b32 names_c_type(Lint *l, String8 name, CXType c) {
     return same;
 }
 
-internal b32 names_type(Lint *l, String8 name, CXType c) {
+b32 names_type(Lint *l, String8 name, CXType c) {
     for (SigNode *n = l->sigs; n; n = n->next) {
         if (n->sig.kind != Sig_Type || !n->sig.type || !Str8Match(n->sig.name, name))
             continue;

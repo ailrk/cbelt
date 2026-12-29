@@ -1294,10 +1294,14 @@ internal Ty *infer(Checker *ck, CXCursor c) {
         Ty *from = Solve_Known(t->inner);
         if (from->kind == Ty_Named && as->inner->kind == Ty_Named && Str8Match(from->name, as->inner->name))
             return t;
+        /* or of a comparison: *(u32 const *)a is still the Ix it is said to be */
+        b32 is_new = from->kind == Ty_Number && from->number->state == Number_New;
+        if (is_new && names_type(ck->l, from->number->is->name, clang_getPointeeType(clang_getCanonicalType(type))))
+            return t;
         as->region = t->region; /* seen as something else, it is where it was */
         /* what the library's macros make is zeroed: any number may be 0 */
-        b32 is_new = spelled_in_library(ck->l, clang_getCursorLocation(c)) && as->inner->kind == Ty_Number;
-        if (is_new && as->inner->number->state == Number_Plain)
+        b32 is_zeroed = spelled_in_library(ck->l, clang_getCursorLocation(c)) && as->inner->kind == Ty_Number;
+        if (is_zeroed && as->inner->number->state == Number_Plain)
             as->inner = Solve_OpenNumber(&ck->solver);
         return as;
     }

@@ -123,3 +123,13 @@ void made(Table *t, Arena *arena, u32 id) {
     t->nodes[t->names[t->name_count - 1]].count = 1; // expect: brand
     CutCountedInPlace(arena, t->names, t->name_count, 2);
 }
+
+/* what a comparison is given is a void * in C, and its signature says more */
+//@ by_name : Ix string const ptr -> Ix string const ptr -> Table const ptr -> int
+int by_name(void const *a, void const *b, void const *table) {
+    Table const *t = (Table const *)table;
+    u32 x = *(u32 const *)a;
+    u32 y = *(u32 const *)b;
+    t->nodes[*(u32 const *)a].count = 1; // expect: brand
+    return t->raws[x] < t->raws[y] ? -1 : x > y;
+}

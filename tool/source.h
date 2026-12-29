@@ -125,6 +125,8 @@ void read_tokens(Lint *l, SourceFile *f);
 b32 is_of_nothing(Lint *l, SigNode *n);
 b32 is_int(CXType t);
 b32 same_type(CXType a, CXType b);
+/* is c what `name` is in C? For a newtype, any of those it is made of */
+b32 names_type(Lint *l, String8 name, CXType c);
 b32 matches(Lint *l, SigType *t, CXType c, b32 top);
 String8 type_said(Arena *arena, CXType c, b32 pointee);
 /* empty: it isn't written in one way only */
