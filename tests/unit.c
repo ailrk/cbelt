@@ -327,7 +327,29 @@ static void test_bytes(void) {
     CutCounted(grows.v, grows.n, 0);
     PushCountedInPlace(mine, grows.v, grows.n);
     Check(grows.n == 1 && grows.v[0] == 0);
+    for (u32 i = 1; i < 1000; i++)
+        PushCountedInPlace(mine, grows.v, grows.n);
+    CutCounted(grows.v, grows.n, 500);
+    CutCountedInPlace(mine, grows.v, grows.n, 600); /* what was cut before goes back, too */
+    Check(grows.n == 500 && ArenaPos(mine) == 500 * sizeof(u32));
+    CutCountedInPlace(mine, grows.v, grows.n, 0);
+    Check(grows.n == 0 && ArenaPos(mine) == 0);
+    PushCountedInPlace(mine, grows.v, grows.n);
+    Check(grows.n == 1 && grows.v == stays);
     ArenaRelease(mine);
+    Arena *unused = ArenaAlloc(MB(1));
+    struct {
+        u32 n;
+        u32 *v COUNTED(n);
+    } none = { 0 };
+    CutCountedInPlace(unused, none.v, none.n, 0);
+    ArenaPushNoZero(unused, 8);
+    usize others = ArenaPos(unused);
+    CutCountedInPlace(unused, none.v, none.n, 0); /* there is nothing to cut */
+    U32Array empty = { 0 };
+    U32ArrayCutInPlace(unused, &empty, 0);
+    Check(none.n == 0 && ArenaPos(unused) == others);
+    ArenaRelease(unused);
     u8 bytes[8];
     Buf on = BufOn(Str8Of(bytes));
     BufU64(&on, 1234);
@@ -340,6 +362,13 @@ static void test_bytes(void) {
         *U32ArrayPushInPlace(only, &still) = i;
     *first = 7;
     Check(still.count == 5000 && still.v[0] == 7 && still.v[4999] == 4999);
+    U32ArrayCut(&still, 10);
+    Check(*U32ArrayPushInPlace(only, &still) == 0 && still.count == 11);
+    Check(&still.v[0] == first && still.v[9] == 9 && ArenaPos(only) == 11 * sizeof(u32));
+    U32ArrayCutInPlace(only, &still, 4);
+    Check(still.count == 4 && still.cap == 4 && ArenaPos(only) == 4 * sizeof(u32));
+    U32ArrayCut(&still, 0);
+    Check(U32ArrayPushInPlace(only, &still) == first && still.count == 1);
     ArenaRelease(only);
     ArenaRelease(a);
 }
@@ -356,6 +385,32 @@ static void grown_on_shared(void) {
     U32ArrayPushInPlace(shared, &a);
     ArenaPushNoZero(shared, 8);
     U32ArrayPushInPlace(shared, &a);
+}
+static void pushed_after_cut_on_shared(void) {
+    Arena *shared = ArenaAlloc(MB(1));
+    U32Array a = { 0 };
+    U32ArrayPushInPlace(shared, &a);
+    U32ArrayPushInPlace(shared, &a);
+    ArenaPushNoZero(shared, 8);
+    U32ArrayCut(&a, 1);
+    U32ArrayPushInPlace(shared, &a);
+}
+static void cut_on_shared(void) {
+    Arena *shared = ArenaAlloc(MB(1));
+    U32Array a = { 0 };
+    U32ArrayPushInPlace(shared, &a);
+    ArenaPushNoZero(shared, 8);
+    U32ArrayCutInPlace(shared, &a, 0);
+}
+static void pair_cut_on_shared(void) {
+    Arena *shared = ArenaAlloc(MB(1));
+    struct {
+        u32 n;
+        u32 *v COUNTED(n);
+    } p = { 0 };
+    ArenaPushNoZero(shared, 8);
+    MakeCounted(shared, p.v, p.n, 4);
+    CutCountedInPlace(shared, p.v, p.n, 2);
 }
 static void buffer_too_small(void) {
     Buf b = BufMake(ArenaAlloc(MB(1)), 3);
@@ -794,6 +849,9 @@ static Alone const g_alone[] = {
     { "as_many_paths_as_room", as_many_paths_as_room, 1, 0 },
     { "pair_grown_on_shared", pair_grown_on_shared, 0, 0 },
     { "grown_on_shared", grown_on_shared, 0, 0 },
+    { "pushed_after_cut_on_shared", pushed_after_cut_on_shared, 0, 0 },
+    { "cut_on_shared", cut_on_shared, 0, 0 },
+    { "pair_cut_on_shared", pair_cut_on_shared, 0, 0 },
     { "moved_past_end", moved_past_end, 0, 0 },
     { "put_past_end", put_past_end, 0, 0 },
     { "in_range", in_range, 1, 0 },

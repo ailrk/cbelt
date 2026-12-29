@@ -135,6 +135,7 @@ void nested(void) {
     StrArray both = { 0 };
     StrArrayPush(inner.arena, &both, names.v[0]);
     StrArrayPush(inner.arena, &both, s);
+    StrArrayCutInPlace(inner.arena, &both, 1);
     ScratchRelease(inner);
     look(names.v[0]);
     look(both.v[0]);                      // expect: region

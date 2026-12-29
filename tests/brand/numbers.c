@@ -121,4 +121,5 @@ void made(Table *t, Arena *arena, u32 id) {
     t->names[0] = id;
     PushCountedInPlace(arena, t->names, t->name_count);
     t->nodes[t->names[t->name_count - 1]].count = 1; // expect: brand
+    CutCountedInPlace(arena, t->names, t->name_count, 2);
 }

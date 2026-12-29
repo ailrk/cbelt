@@ -956,7 +956,8 @@ internal b32 is_array_of(Checker *ck, String8 function, CXType c) {
     String8 does = Str8Skip(function, array.size);
     return array.size && Str8HasPrefix(function, array) &&
            (Str8Match(does, Str8Lit("Push")) || Str8Match(does, Str8Lit("PushInPlace")) ||
-            Str8Match(does, Str8Lit("Release")) || Str8Match(does, Str8Lit("Cut")));
+            Str8Match(does, Str8Lit("Release")) || Str8Match(does, Str8Lit("Cut")) ||
+            Str8Match(does, Str8Lit("CutInPlace")));
 }
 
 /* of the types in fn the one with the most places: what Slice and the like made */

@@ -109,6 +109,7 @@ Words words(Arena *arena, String8 text) {
 <tr><td><code>WordArrayPush(arena, &amp;a, x)</code></td><td>adds an item. The array may move, and the old place stays readable</td></tr>
 <tr><td><code>WordArrayPushInPlace(arena, &amp;a)</code></td><td>adds a zeroed item and returns a pointer to it. Nothing ever moves, but the arena must be this array's alone</td></tr>
 <tr><td><code>WordArrayCut(&amp;a, n)</code></td><td>keeps the first <code>n</code></td></tr>
+<tr><td><code>WordArrayCutInPlace(arena, &amp;a, n)</code></td><td>the same after <code>PushInPlace</code>, and the arena gets the room back</td></tr>
 <tr><td><code>WordArrayView(a)</code></td><td>what is in it now, as a slice</td></tr>
 <tr><td><code>HeapArray(Ints, IntSlice, i32)</code></td><td>an array that grows on the heap</td></tr>
 <tr><td><code>IntsPush(&amp;a, x)</code></td><td>adds an item. Pointers into the array are dead after it</td></tr>
@@ -132,6 +133,7 @@ void prices_make(Arena *arena, Prices *p, u32 n) {
 <tr><td><code>SetCounted(p, count, slice)</code></td><td>sets both from a slice</td></tr>
 <tr><td><code>PushCountedInPlace(arena, p, count)</code></td><td>one more, zeroed, at <code>p[count - 1]</code>. The arena must be this array's alone</td></tr>
 <tr><td><code>CutCounted(p, count, n)</code></td><td>keeps the first <code>n</code></td></tr>
+<tr><td><code>CutCountedInPlace(arena, p, count, n)</code></td><td>the same after <code>PushCountedInPlace</code>, and the arena gets the room back</td></tr>
 </tbody></table></div>
 
 <p>Raise the count before you write: <code>p[count++] = x</code> works, and <code>p[count] = x; count++</code> stops the program.</p>

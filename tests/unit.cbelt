@@ -25,6 +25,9 @@ array_of_other_size : unit -> unit
 count_too_big : unit -> unit
 count_of_another : unit -> unit
 type Two ('r : region)
+pushed_after_cut_on_shared : unit -> unit
+cut_on_shared : unit -> unit
+pair_cut_on_shared : unit -> unit
 grown_on_shared : unit -> unit
 put_past_end : unit -> unit
 next_number : unit -> u32

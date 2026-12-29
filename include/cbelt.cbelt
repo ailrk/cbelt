@@ -85,6 +85,7 @@ BufDone : Buf 'r ptr -> String8 'r
 
 // behind the macros and what Slice makes: they give the right sizes
 unsafe CbeltGrow : Arena 'r ptr -> 'a ptr option -> usize -> usize -> 'a ptr 'r
+unsafe CbeltCutBack : Arena 'r ptr -> 'a ptr 'r option -> usize -> usize -> b32
 CbeltFits : usize -> usize -> usize
 unsafe CbeltCopyInto : 'a ptr -> usize -> String8 'b -> unit
 unsafe CbeltSort : 'a ptr -> usize -> usize -> ('a const ptr -> 'a const ptr -> int) -> unit

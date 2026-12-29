@@ -70,6 +70,7 @@ void arrays(Arena *arena, Hash c, Hash t) {
     HashArray only_commits = { 0 };
     HashArrayPush(arena, &only_commits, c);
     HashArrayPush(arena, &only_commits, t); // expect: brand
+    HashArrayCutInPlace(arena, &only_commits, 1);
     read_commit(only_commits.v[0]);
 }
 
