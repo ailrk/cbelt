@@ -202,6 +202,53 @@ void passed_on(Arena *arena) {
     ScratchRelease(t);
 }
 
+/* a type may say it once, for all that take one */
+//@ type Screen ('p : region) ('r : region) where 'r != scratch
+//@ Screen.arena : Arena 'r ptr 'r
+//@ Screen.title : String8 'p
+typedef struct { Arena *arena; String8 title; } Screen;
+//@ type Holder ('r : region)
+//@ Holder.screen : Screen static 'r ptr 'r
+typedef struct { Screen *screen; } Holder;
+//@ draw : Screen 'p 'r ptr -> unit
+void draw(Screen *s) {
+    ArenaTemp t = ScratchGet(0, 0);
+    name_of(s->arena, 1);
+    draw(s);
+    ScratchRelease(t);
+}
+//@ draw_option : Screen 'p 'r const ptr option -> unit
+void draw_option(Screen const *s) {
+    ArenaTemp t = ScratchGet(0, 0);
+    if (s)
+        name_of(s->arena, 1);
+    ScratchRelease(t);
+}
+//@ draw_held : Holder 'r ptr -> unit
+void draw_held(Holder *h) {
+    draw(h->screen);                      // expect: region
+}
+//@ draws : Arena 'r ptr 'r -> Arena static ptr static -> String8 'a -> unit
+void draws(Arena *arena, Arena *lasts, String8 title) {
+    Screen mine = { .arena = arena, .title = title };
+    draw(&mine);                          // expect: region
+    Screen good = { .arena = lasts, .title = title };
+    draw(&good);
+    ArenaTemp t = ScratchGet(&arena, 1);
+    Screen brief = { .arena = t.arena, .title = title };
+    draw(&brief);                         // expect: region
+    Screen titled = { .arena = lasts, .title = name_of(t.arena, 1) };
+    draw(&titled);
+    ScratchRelease(t);
+}
+// next line, expect: kind
+//@ type Program where 'r != scratch
+// next line, expect: kind
+//@ type Pair ('a : region) ('b : region) where 'a != 'b
+typedef struct { String8 a, b; } Pair;
+//@ Pair.a : String8 'a
+//@ Pair.b : String8 'b
+
 //@ on_stack : Item 'r ptr -> u32 ptr 'r
 u32 *on_stack(Item *item) {
     u32 here = 1;

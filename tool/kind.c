@@ -326,6 +326,35 @@ internal b32 has_var(VarKind *vars, String8 name, String8 kind) {
     return b_false;
 }
 
+/* `type View ('r : region) where 'r != scratch`: so is the 'r of each View that n is given */
+internal void take_where(Lint *l, SigNode *n, SigType *t) {
+    if (t->kind == SigType_Fn)
+        return;
+    u32 given = 0;
+    SigType *head = t;
+    for (; head->kind == SigType_Arg && head->inner->kind != SigType_Ptr; head = head->inner)
+        given++;
+    if (head->kind != SigType_Name) {
+        if (head->inner)
+            take_where(l, n, head->inner);
+        return;
+    }
+    SigNode *type = Kind_FindType(l, without_struct(head->name));
+    u32 at = given;
+    for (SigType *arg = t; type && arg->kind == SigType_Arg; arg = arg->inner) {
+        SigParam *param = Kind_ParamAt(type, --at);
+        for (SigWhere *w = type->sig.where; w && param; w = w->next) {
+            if (!Str8Match(w->left, param->name) || !Str8HasPrefix(arg->name, Str8Lit("'")))
+                continue;
+            SigWhere *is = PushStruct(l->arena, SigWhere);
+            is->kind = Where_NotScratch;
+            is->left = arg->name;
+            is->next = n->sig.where;
+            n->sig.where = is;
+        }
+    }
+}
+
 /* A result says where it lives. A region only the result has comes from
  * nowhere: it is a new scope if it is own, and else static. */
 internal void check_signature(Lint *l, SigNode *n) {
@@ -353,6 +382,8 @@ internal void check_signature(Lint *l, SigNode *n) {
         if (!left_known || !right_known)
             complain(l, n, Str8Lit("where speaks of a region the type doesn't have"));
     }
+    for (SigType *p = fn->params; p; p = p->next)
+        take_where(l, n, p);
 }
 
 /* ---- declarations ---- */
@@ -376,6 +407,13 @@ internal void check_type_decl(Lint *l, SigNode *n) {
     for (SigParam *p = n->sig.params; p; p = p->next)
         if (!Kind_IsRegion(p) && !find_named(l, Sig_Kind, Str8Lit(""), p->of))
             complain(l, n, Str8F(l->arena, "there is no kind '%.*s'", Str8Expand(p->of)));
+    for (SigWhere *w = n->sig.where; w; w = w->next) {
+        b32 is_its = b_false;
+        for (SigParam *p = n->sig.params; p; p = p->next)
+            is_its |= Kind_IsRegion(p) && Str8Match(p->name, w->left);
+        if (!is_its || w->kind != Where_NotScratch)
+            complain(l, n, Str8Lit("of a type, where only says that a region of its own is != scratch"));
+    }
     if (Kind_IsNumber(n))
         n->bound = !missing_c_type(l, n).size;
     else if (find_c_type(l, n->sig.name))

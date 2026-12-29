@@ -22,6 +22,7 @@ different versions has to be built again.
 - `ArenaFits(arena, T, n)`: is there room? For an `n` that comes from a file or another program.
 - `CutCountedInPlace` and `NameCutInPlace` give the room back to the arena.
 - The library works on Windows and on the web, and is tested on macOS, too.
+- `type View ('r : region) where 'r != scratch` says it for every signature that takes a `View`.
 - `cbelt lint`: a count, a flag or a second pointer may say that a pointer is there (option).
 
 **Changed**

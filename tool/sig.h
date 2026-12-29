@@ -9,6 +9,7 @@
  *   kind NAME = NAME (| NAME)*         a closed set of brands; a kind among them is a group
  *   type NAME ('a : KIND)*             what a C type takes; (+'r : region): it only makes things there;
  *                                      (?'k : KIND): some 'k, that a tag in the struct tells
+ *   type NAME ('r : region) where 'r != scratch    each signature that takes one says so, too
  *   heap type NAME ...                the same; when it is owned it is itself on the heap, and freed
  *   newtype NAME ('a : KIND)* = NAME (| NAME)*   a number with a meaning, a NAME in C
  *   STRUCT.NAME : TYPE under LOCK      only while STRUCT.LOCK is held

@@ -35,6 +35,7 @@ is_brand_of : Lint 'r ptr -> String8 'a -> String8 'b -> b32
 check_kind : Lint 'r ptr -> SigNode ptr -> unit
 pointer_in : SigType 'r ptr 'r -> SigType 'r ptr 'r option
 has_var : VarKind ptr -> String8 'a -> String8 'b -> b32
+take_where : Lint 'r ptr -> SigNode ptr -> SigType 'r ptr -> unit
 check_signature : Lint 'r ptr -> SigNode ptr -> unit
 Kind_LivesSomewhere : Lint 'r ptr -> CXType -> b32
 takes_region : SigNode ptr -> b32

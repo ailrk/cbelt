@@ -297,21 +297,6 @@ internal SigParam *parse_brands(Parser *p) {
     return first;
 }
 
-internal void parse_type_decl(Parser *p, Sig *sig, b32 is_newtype) {
-    sig->params = parse_params(p);
-    if (is_newtype) {
-        take(p, Tok_Equals, Str8Lit("'=' and the C type"));
-        sig->type = make(p, SigType_Name, take(p, Tok_Ident, Str8Lit("the C type")), 0);
-        for (SigType *last = sig->type; p->kind == Tok_Bar; last = last->next) {
-            advance(p);
-            last->next = make(p, SigType_Name, take(p, Tok_Ident, Str8Lit("another C type")), 0);
-        }
-    }
-    if (p->kind != Tok_End)
-        fail(p, Str8Lit("('k : KIND) or the end"));
-}
-
-/* 's != 'c, 's = scratch */
 internal SigWhere *parse_where(Parser *p) {
     SigWhere *first = 0;
     SigWhere *last = 0;
@@ -337,6 +322,24 @@ internal SigWhere *parse_where(Parser *p) {
     } while (p->kind == Tok_Comma && !p->error.size);
     return first;
 }
+
+internal void parse_type_decl(Parser *p, Sig *sig, b32 is_newtype) {
+    sig->params = parse_params(p);
+    if (is_newtype) {
+        take(p, Tok_Equals, Str8Lit("'=' and the C type"));
+        sig->type = make(p, SigType_Name, take(p, Tok_Ident, Str8Lit("the C type")), 0);
+        for (SigType *last = sig->type; p->kind == Tok_Bar; last = last->next) {
+            advance(p);
+            last->next = make(p, SigType_Name, take(p, Tok_Ident, Str8Lit("another C type")), 0);
+        }
+    }
+    if (!is_newtype && tok_is(p, Str8Lit("where")))
+        sig->where = parse_where(p);
+    if (p->kind != Tok_End)
+        fail(p, Str8Lit("('k : KIND), 'where' or the end"));
+}
+
+/* 's != 'c, 's = scratch */
 
 /* : TYPE where ... */
 internal void parse_typing(Parser *p, Sig *sig) {

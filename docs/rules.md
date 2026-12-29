@@ -367,7 +367,8 @@ A region is a place that ends as a whole. `String8 'r` points into `'r`, and
   the two are known to be apart: `'s != 'c`, or the arena is static. So the arena
   of a result is given to `ScratchGet`. The later of two scopes is given up first.
 - `where 'r != scratch`: such an arena must not be scratch. A caller's own `'r`
-  must say the same.
+  must say the same. If it is so of every `View`, the type says it once, and with it each
+  signature that takes one: `type View ('r : region) where 'r != scratch`.
 - `(+'r : region)`: a type that only makes things there. An arena that lasts
   longer than wanted will do, behind a pointer, too.
 
