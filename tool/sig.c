@@ -17,6 +17,7 @@ typedef enum {
     Tok_Equals,
     Tok_Bar,
     Tok_Plus,
+    Tok_Minus,
     Tok_Comma,
     Tok_Question,
     Tok_NotEqual,
@@ -59,6 +60,8 @@ internal TokKind one_byte(u8 c) {
         return Tok_Bar;
     case '+':
         return Tok_Plus;
+    case '-':
+        return Tok_Minus;
     case ',':
         return Tok_Comma;
     case '?':
@@ -323,6 +326,27 @@ internal SigWhere *parse_where(Parser *p) {
     return first;
 }
 
+/* none -1, none 0xffffffff */
+internal void parse_none(Parser *p, Sig *sig) {
+    advance(p);
+    b32 is_minus = p->kind == Tok_Minus;
+    if (is_minus)
+        advance(p);
+    String8 digits = take(p, Tok_Ident, Str8Lit("the number that means none, as -1"));
+    b32 is_hex = Str8HasPrefix(digits, Str8Lit("0x"));
+    String8 bare = is_hex ? Str8Skip(digits, 2) : digits;
+    b32 is_number = bare.size != 0;
+    for (usize i = 0; i < bare.size; i++) {
+        u8 c = bare.str[i];
+        is_number &= (c >= '0' && c <= '9') || (is_hex && ((c >= 'a' && c <= 'f') || (c >= 'A' && c <= 'F')));
+    }
+    if (!is_number && !p->error.size)
+        p->error = Str8F(p->arena, "expected the number that means none, as -1, found '%.*s'", Str8Expand(digits));
+    u64 is = Str8ToU64(bare, is_hex ? 16 : 10);
+    sig->none = is_minus ? Str8Cat2(p->arena, Str8Lit("-"), digits) : digits;
+    sig->none_is = is_minus ? 0 - is : is;
+}
+
 internal void parse_type_decl(Parser *p, Sig *sig, b32 is_newtype) {
     sig->params = parse_params(p);
     if (is_newtype) {
@@ -332,6 +356,8 @@ internal void parse_type_decl(Parser *p, Sig *sig, b32 is_newtype) {
             advance(p);
             last->next = make(p, SigType_Name, take(p, Tok_Ident, Str8Lit("another C type")), 0);
         }
+        if (tok_is(p, Str8Lit("none")))
+            parse_none(p, sig);
     }
     if (!is_newtype && tok_is(p, Str8Lit("where")))
         sig->where = parse_where(p);

@@ -472,3 +472,41 @@ heap type Node ('r : region)
     (parameter
       (type_variable)
       (identifier))))
+
+====================
+A number with a none, and a region that is never scratch
+====================
+
+newtype Ix ('t : thing) = u32 none 0xffffffff
+newtype Fd = int none -1
+type View ('r : region) where 'r != scratch
+none : u32 -> unit
+
+---
+
+(source_file
+  (newtype_declaration
+    (identifier)
+    (parameter
+      (type_variable)
+      (identifier))
+    (type_identifier)
+    (number))
+  (newtype_declaration
+    (identifier)
+    (type_identifier)
+    (number))
+  (type_declaration
+    (identifier)
+    (parameter
+      (type_variable)
+      (identifier))
+    (where_clause
+      (type_variable)
+      (operator)
+      (identifier)))
+  (signature
+    (identifier)
+    (function_type
+      (type_identifier)
+      (type_identifier))))

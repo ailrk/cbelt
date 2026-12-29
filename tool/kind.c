@@ -255,6 +255,25 @@ internal void check_arg(Lint *l, SigNode *n, VarKind **vars, SigParam *param, Si
         complain(l, n, Str8F(l->arena, "'%.*s' is no %.*s", Str8Expand(brand), Str8Expand(param->of)));
 }
 
+internal SigType *pointer_in(SigType *t);
+internal NamedType *find_c_type(Lint *l, String8 name);
+
+/* option is for what has a value that means none: a pointer has 0, and a newtype says it */
+internal void check_option(Lint *l, SigNode *n, SigType *t) {
+    if (pointer_in(t))
+        return;
+    while (t->kind == SigType_Const || t->kind == SigType_Arg)
+        t = t->inner;
+    SigNode *type = t->kind == SigType_Name ? Kind_FindType(l, without_struct(t->name)) : 0;
+    NamedType *c = t->kind == SigType_Name ? find_c_type(l, without_struct(t->name)) : 0;
+    b32 has_none = t->kind != SigType_Name || (type && type->sig.none.size) || (c && is_pointer(c->type));
+    if (!has_none)
+        complain(l, n,
+                 Str8F(l->arena,
+                       "'%.*s' has no value that means none: option is for a pointer, or a newtype with one: %s",
+                       Str8Expand(t->name), "newtype N = u32 none -1"));
+}
+
 internal void check_type(Lint *l, SigNode *n, VarKind **vars, SigType *t) {
     if (!t)
         return;
@@ -265,6 +284,8 @@ internal void check_type(Lint *l, SigNode *n, VarKind **vars, SigType *t) {
         return;
     }
     if (t->kind == SigType_Ptr || t->kind == SigType_Const || t->kind == SigType_Option) {
+        if (t->kind == SigType_Option)
+            check_option(l, n, t->inner);
         check_type(l, n, vars, t->inner);
         return;
     }
@@ -393,6 +414,10 @@ internal NamedType *find_c_type(Lint *l, String8 name) {
         if (Str8Match(without_struct(t->name), name))
             return t;
     return 0;
+}
+
+NamedType *Kind_CNumber(Lint *l, SigNode *type) {
+    return type->sig.type ? find_c_type(l, type->sig.type->name) : 0;
 }
 
 /* what a newtype is made of, and isn't there; empty if all is */

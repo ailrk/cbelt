@@ -81,6 +81,8 @@ type, or lint says so.
   as many arguments, each of its kind.
 - `newtype` gives a number a meaning. In the C it stays a `u32`.
   Where the C counts one thing in both, it says both: `newtype At ('t : thing) = int | u32`.
+  `newtype Ix ('t : thing) = u32 none 0xffffffff` names the number that is none of them,
+  for `Ix node option` (see "What may be 0").
 - `STRUCT.FIELD : TYPE` is a field's type; the `'r` in it is the struct's. Every
   field with a brand in it has one. What `Slice` and `GrowingArray` make
   needs only its `type`, with the parameters of what it holds.
@@ -135,7 +137,7 @@ pointer only if it is to `const`: something else might be written there.
 | `n == m`, `n < x` | fine; `n == id` is wrong |
 
 Words with a meaning: `heap`, `clears`, `by`, `locks`, `unlocks`, `locked`, `under`, `static`, `scratch`, `kind`, `type`, `newtype`, `unsafe`, `where`, `ptr`, `const`,
-`option`, `own`, `unit`, `never`, `struct`, `enum`, `region`, `any`.
+`option`, `none`, `own`, `unit`, `never`, `struct`, `enum`, `region`, `any`.
 
 ## Functions handed on
 
@@ -309,6 +311,26 @@ that nobody has the address of. It ends when either is written to, `n--` include
 ways meet it has to be so on each. That a function sets `*found` only if it returns something
 is not understood.
 
+**A number that may be none.**
+
+    newtype Ix ('t : thing) = u32 none 0xffffffff
+    newtype Fd = int none -1
+
+    Idx_Find : Index 'r ptr -> String8 'a -> Ix node option
+    Node.parent : Ix node option
+    Fd_Open : char const ptr -> own Fd option
+
+`none` is followed by a number, decimal or `0x...`. Only a pointer, a function or a newtype
+with a none can be an `option`. Such a number is tested before it is an index, is counted
+with (`n + 1`, `n++`), is given to a parameter or put in a field or item that isn't an
+option, or is returned as a result that isn't. As a plain number (`u32`) it may go anywhere.
+
+A test compares it with none (`n != NODE_NONE`), or in a way that none wouldn't pass:
+`fd >= 0`, `n < count` if none is the greatest `u32`, `n == m` if `m` is there. If none is 0,
+`if (n)` will do. What is in an array is not known by its place: put `v[i]` in a variable
+and test that. That none is pushed onto a `GrowingArray` of numbers that aren't options is
+not seen.
+
 **What a function empties, it says.**
 
     ArenaClear   : clears Arena 'r ptr -> unit
@@ -411,7 +433,7 @@ for what is in the arena and what points to the caller's variables.
 | `u32 *p = s.v; p[i]` past `count`, inside the arena | nothing in a normal build |
 | two slices of one array overlapping, data races, leaks onto a long-lived arena | nothing |
 | something `own` not given up, or twice, or used after | `cbelt lint` |
-| a pointer that may be 0 (`option`), used without a test | `cbelt lint` |
+| a pointer that may be 0, or a number that may be none (`option`), used without a test | `cbelt lint` |
 | a lock not given back, taken twice, or a guarded field without it | `cbelt lint` |
 | scratch used after its release, or kept where it outlives it | `cbelt lint` |
 | two threads writing to one thing without a lock | nothing |

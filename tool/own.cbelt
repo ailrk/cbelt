@@ -132,3 +132,26 @@ told_by : Walk 'r ptr -> CXCursor -> CXCursor
 note_links : Walk 'r ptr -> CXCursor -> CXCursor -> unit
 greater_of : CXCursor -> b32 -> CXCursor
 changes_in_place : CXCursor -> enum CXCursorKind -> b32
+refine_owner : Walk 'r ptr -> CXCursor -> b32 -> unit
+look_at_list : Walk 'r ptr -> CXCursor -> unit
+num_of : Walk 'r ptr -> CXCursor -> Num
+set_none : Walk 'r ptr -> CXCursor -> u8 -> unit
+compared_by : enum CXBinaryOperatorKind -> Compared
+refine_numbers : Walk 'r ptr -> CXCursor -> Compared -> CXCursor -> b32 -> unit
+say_absent : Walk 'r ptr -> CXCursor -> CXCursor -> u8 -> String8 'a -> String8 'b -> unit
+num_named : Walk 'r ptr -> String8 'a -> Num
+num_from_sig : Walk 'r ptr -> SigType 't ptr option -> Num
+num_from_type : Walk 'r ptr -> Ty ptr -> Num
+behind_pointer : SigType 't ptr 't option -> SigType 't ptr 't option
+type_of_variable : Walk 'r ptr -> CXCursor -> Ty ptr 'r option
+field_said : Walk 'r ptr -> CXCursor -> SigNode ptr 'r option
+is_written_number : CXCursor -> b32
+number_written : CXCursor -> u64 ptr -> b32
+none_of : Walk 'r ptr -> CXCursor -> Num -> u8
+is_none_written : CXCursor -> Num -> b32
+look_at_none : Walk 'r ptr -> CXCursor -> Num -> String8 'a -> unit
+look_at_none_put : Walk 'r ptr -> CXCursor -> CXCursor -> unit
+take_field_of : CXCursor -> CXClientData -> enum CXVisitorResult
+holds_of : Compared -> b32 -> b32 -> b32
+learn_none : Walk 'r ptr -> CXCursor -> Compared -> CXCursor -> unit
+look_at_number : Walk 'r ptr -> CXCursor -> enum CXCursorKind -> unit

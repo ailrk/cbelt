@@ -9,7 +9,7 @@
 </head>
 <body>
 <main>
-<nav><a href="index.html">cbelt</a> <a href="start.html">Start</a> <a href="library.html">Library</a> <a href="examples.html">Examples</a> <a href="types.html">Types</a> <a href="memory.html">Memory</a> <a href="regions.html">Regions</a> <a href="locks.html">Locks</a> <a href="ideas.html">Ideas</a> <a href="limits.html" aria-current="page">Limits</a></nav>
+<nav><a href="index.html">cbelt</a> <a href="start.html">Start</a> <a href="library.html">Library</a> <a href="examples.html">Examples</a> <a href="types.html">Types</a> <a href="memory.html">Memory</a> <a href="regions.html">Regions</a> <a href="locks.html">Locks</a> <a href="ideas.html">Ideas</a> <a href="questions.html">Questions</a> <a href="limits.html" aria-current="page">Limits</a></nav>
 <h1>What it doesn't catch</h1>
 <p class="lead">What can still go wrong in code that passes.</p>
 <h2>Not detected</h2>
@@ -19,7 +19,8 @@
 <tr><td>two threads writing to the same thing, with no <code>under</code> on it</td><td>ThreadSanitizer</td></tr>
 <tr><td>two locks taken in opposite orders</td><td>ThreadSanitizer, if it happens</td></tr>
 <tr><td>a thread that waits for a signal nobody sends</td><td>nobody</td></tr>
-<tr><td>a file descriptor never closed. A <code>FILE *</code> can be <code>own</code></td><td>nobody</td></tr>
+<tr><td>a file descriptor never closed, if its signature doesn't say <a href="questions.html#descriptors"><code>own</code></a></td><td>nobody</td></tr>
+<tr><td>a "none" pushed onto a growing array of numbers that can't be none</td><td>the bounds check, when it is used as an index</td></tr>
 <tr><td>a local struct that still owns something at the end, when other functions filled it</td><td>LeakSanitizer</td></tr>
 <tr><td>an arena that only grows</td><td>nobody</td></tr>
 <tr><td>a heap node that points into another one, after that is freed</td><td>AddressSanitizer</td></tr>
@@ -37,9 +38,9 @@
 <h2>Not supported in safe code</h2>
 <ul>
 <li>Things on the heap with more than one owner. Put them in an arena.</li>
-<li>Arrays that own their items one by one. Use an arena, or <a href="memory.html#pool">slots and handles</a>.</li>
+<li>Arrays that own their items one by one. See <a href="questions.html#owners">what to do instead</a>.</li>
 <li>A function that takes something only if it succeeds.</li>
-<li>A callback kept in a struct together with its context.</li>
+<li>A callback <a href="questions.html#closures">kept in a struct</a> together with its context.</li>
 <li><code>union</code>, <code>goto</code>, and casts between pointer types.</li>
 </ul>
 

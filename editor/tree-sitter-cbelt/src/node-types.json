@@ -429,8 +429,18 @@
           }
         ]
       },
-      "type": {
+      "none": {
         "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "number",
+            "named": true
+          }
+        ]
+      },
+      "type": {
+        "multiple": true,
         "required": true,
         "types": [
           {
@@ -819,6 +829,10 @@
         {
           "type": "parameter",
           "named": true
+        },
+        {
+          "type": "where_clause",
+          "named": true
         }
       ]
     }
@@ -937,6 +951,10 @@
   },
   {
     "type": "newtype",
+    "named": false
+  },
+  {
+    "type": "none",
     "named": false
   },
   {

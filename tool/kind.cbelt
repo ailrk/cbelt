@@ -51,3 +51,5 @@ Kind_IsOwn : SigNode ptr -> b32
 Kind_HeadOf : SigType 'r ptr -> String8 'r
 Kind_IsPtr : SigType 'r ptr -> b32
 Kind_IsHeapPush : String8 'a -> int -> b32
+check_option : Lint 'r ptr -> SigNode ptr -> SigType 'r ptr 'r -> unit
+Kind_CNumber : Lint 'r ptr -> SigNode ptr -> NamedType ptr 'r option

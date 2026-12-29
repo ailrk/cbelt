@@ -176,6 +176,15 @@
                 "type": "ALIAS",
                 "content": {
                   "type": "STRING",
+                  "value": "none"
+                },
+                "named": true,
+                "value": "field_identifier"
+              },
+              {
+                "type": "ALIAS",
+                "content": {
+                  "type": "STRING",
                   "value": "kind"
                 },
                 "named": true,
@@ -416,6 +425,18 @@
             "type": "SYMBOL",
             "name": "parameter"
           }
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SYMBOL",
+              "name": "where_clause"
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
         }
       ]
     },
@@ -457,6 +478,56 @@
             "named": true,
             "value": "type_identifier"
           }
+        },
+        {
+          "type": "REPEAT",
+          "content": {
+            "type": "SEQ",
+            "members": [
+              {
+                "type": "STRING",
+                "value": "|"
+              },
+              {
+                "type": "FIELD",
+                "name": "type",
+                "content": {
+                  "type": "ALIAS",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "identifier"
+                  },
+                  "named": true,
+                  "value": "type_identifier"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "STRING",
+                  "value": "none"
+                },
+                {
+                  "type": "FIELD",
+                  "name": "none",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "number"
+                  }
+                }
+              ]
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
         }
       ]
     },
@@ -998,7 +1069,7 @@
     },
     "number": {
       "type": "PATTERN",
-      "value": "[0-9]+"
+      "value": "-?[0-9][0-9a-zA-Z]*"
     },
     "_name": {
       "type": "CHOICE",
@@ -1030,6 +1101,15 @@
           "content": {
             "type": "STRING",
             "value": "newtype"
+          },
+          "named": true,
+          "value": "identifier"
+        },
+        {
+          "type": "ALIAS",
+          "content": {
+            "type": "STRING",
+            "value": "none"
           },
           "named": true,
           "value": "identifier"

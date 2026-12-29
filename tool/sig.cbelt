@@ -52,3 +52,5 @@ parse_own : Parser 'r ptr -> SigType 'r ptr 'r
 parse_clears : Parser 'r ptr -> SigType 'r ptr 'r
 parse_where : Parser 'r ptr -> SigWhere 'r ptr 'r option
 parse_lock : Parser 'r ptr -> SigLock -> SigType 'r ptr 'r
+parse_none : Parser 'r ptr -> Sig 'r ptr -> unit
+Sig.none : String8 'r

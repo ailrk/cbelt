@@ -9,7 +9,7 @@
 </head>
 <body>
 <main>
-<nav><a href="index.html">cbelt</a> <a href="start.html">Start</a> <a href="library.html">Library</a> <a href="examples.html">Examples</a> <a href="types.html" aria-current="page">Types</a> <a href="memory.html">Memory</a> <a href="regions.html">Regions</a> <a href="locks.html">Locks</a> <a href="ideas.html">Ideas</a> <a href="limits.html">Limits</a></nav>
+<nav><a href="index.html">cbelt</a> <a href="start.html">Start</a> <a href="library.html">Library</a> <a href="examples.html">Examples</a> <a href="types.html" aria-current="page">Types</a> <a href="memory.html">Memory</a> <a href="regions.html">Regions</a> <a href="locks.html">Locks</a> <a href="ideas.html">Ideas</a> <a href="questions.html">Questions</a> <a href="limits.html">Limits</a></nav>
 <h1>The types</h1>
 <p class="lead">What you can write in a signature. <a href="#words">All the words</a> are listed at the end.</p>
 <h2 id="phantom">Phantom types: <code>Id order</code></h2>
@@ -56,6 +56,7 @@ u32 size = ix-&gt;nodes[e-&gt;src].size;
 Item *it = find(all, 3);
 return it ? it-&gt;n : 0;</pre>
 <p>A function that can return 0 must say <code>option</code>.</p>
+<p>A number can be an <code>option</code>, too, if its <code>newtype</code> names <a href="questions.html#none">the value that means none</a>.</p>
 
 <h2 id="own">Things to give up: <code>own</code></h2>
 <pre data-from="types.cbelt">fopen : char const ptr -&gt; char const ptr -&gt; own FILE ptr 's option
@@ -79,6 +80,7 @@ fclose : own FILE ptr -&gt; int</pre>
 <tr><td><code>Ix node</code></td><td><a href="#numbers">a number that means something</a></td></tr>
 <tr><td><code>… by Ix node</code></td><td><a href="#numbers">a table indexed by that number</a></td></tr>
 <tr><td><code>T ptr option</code></td><td><a href="#option">may be 0</a></td></tr>
+<tr><td><code>newtype Fd = int none -1</code></td><td><a href="questions.html#none">a number, and the value that means none. An <code>Fd option</code> may be that</a></td></tr>
 <tr><td><code>String8 'r, T ptr 'r</code></td><td><a href="regions.html">points into the place 'r</a></td></tr>
 <tr><td><code>static</code></td><td><a href="regions.html">a place that never ends: literals, globals</a></td></tr>
 <tr><td><code>own T</code></td><td><a href="#own">has to be given up exactly once</a></td></tr>

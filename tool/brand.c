@@ -333,8 +333,13 @@ internal Ty *param_of_function(Checker *ck, SigType *t, Bindings *in) {
 internal Ty *type_from_sig(Checker *ck, SigType *t, Bindings *in) {
     switch (t->kind) {
     case SigType_Const:
-    case SigType_Option:
         return type_from_sig(ck, t->inner, in);
+    case SigType_Option: {
+        Ty *of = type_from_sig(ck, t->inner, in);
+        if (of->kind == Ty_Number && of->number->state == Number_New)
+            of->number->maybe = b_true;
+        return of;
+    }
     case SigType_Ptr: {
         Ty *p = pointer_to(ck, type_from_sig(ck, t->inner, in), t->inner->kind == SigType_Const);
         p->region = unsaid_region(ck, in, b_true);

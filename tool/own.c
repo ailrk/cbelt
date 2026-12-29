@@ -167,7 +167,8 @@ typedef struct {
     Declared *declared;
     Loan *loans; /* the last first */
     u32 depth;
-    b32 quiet; /* a loop's first rounds: not all is known yet */
+    b32 has_none; /* there is a newtype with one */
+    b32 quiet;    /* a loop's first rounds: not all is known yet */
     Loop *loop;
     State now;
 } Walk;
@@ -178,6 +179,15 @@ typedef struct {
     Arena *arena;
 } CursorList;
 
+/* a newtype with a none, and whether this one may be it. No type: it is no such number */
+typedef struct {
+    SigNode *type;
+    u64 none, mask; /* as many bits as it has in C */
+    b32 is_signed;
+    b32 is_option;
+    b32 is_said; /* by a signature, not by what is put there */
+} Num;
+
 internal void statement(Walk *w, CXCursor c);
 internal void expression(Walk *w, CXCursor c);
 internal void part(Walk *w, CXCursor c);
@@ -187,6 +197,12 @@ internal void refine(Walk *w, CXCursor condition, b32 is_true);
 internal void set_pointer(Walk *w, Spot s, u8 is);
 internal void follow_links(Walk *w, CXCursor decl);
 internal u8 null_of(Walk *w, CXCursor c);
+internal void refine_owner(Walk *w, CXCursor condition, b32 is_true);
+internal Num num_from_sig(Walk *w, SigType *t);
+internal Num num_from_type(Walk *w, Ty *t);
+internal b32 is_none_written(CXCursor c, Num n);
+internal void look_at_list(Walk *w, CXCursor list);
+internal Ty *type_of_variable(Walk *w, CXCursor decl);
 
 /* ---- the tree ---- */
 
@@ -912,6 +928,7 @@ internal Taken take_value(Walk *w, CXCursor value, b32 into_field, String8 to);
 
 /* { .arena = ArenaAlloc(n) } */
 internal Taken take_list(Walk *w, CXCursor list) {
+    look_at_list(w, list);
     Taken t = { .by_field = b_true };
     CursorList parts = parts_of(w, list);
     String8 type = Kind_NameOf(w->l, clang_getCursorType(list));
@@ -1148,8 +1165,12 @@ internal b32 put(Walk *w, CXCursor c, Spot to) {
     b32 looks = !into_field && type.kind == CXType_Pointer && clang_isConstQualifiedType(clang_getPointeeType(type));
     if (looks && !makes_owned(w, c))
         return b_false;
-    Taken t = take_value(w, c, into_field,
-                         into_field ? Str8F(w->l->arena, "'%.*s'", Str8Expand(to.name)) : Str8Lit("the variable"));
+    Ty *of = into_field ? 0 : type_of_variable(w, to.decl);
+    Num n = into_field && to.field ? num_from_sig(w, to.field->sig.type) : of ? num_from_type(w, of) : (Num){ 0 };
+    Taken t = { .whole = Own_Never };
+    if (!is_none_written(c, n) || !count_at(w, to))
+        t = take_value(w, c, into_field,
+                       into_field ? Str8F(w->l->arena, "'%.*s'", Str8Expand(to.name)) : Str8Lit("the variable"));
     b32 is_known = count_at(w, to) != 0;
     if (!t.whole && !t.by_field) {
         b32 is_lent = b_false;
@@ -1176,6 +1197,22 @@ internal b32 put(Walk *w, CXCursor c, Spot to) {
     return b_true;
 }
 
+/* how two numbers compare, one by one */
+typedef enum {
+    Is_Equal,
+    Is_Unequal,
+    Is_Less,
+    Is_Greater,
+    Is_AtMost,
+    Is_AtLeast,
+    Is_Other
+} Compared;
+
+internal Num num_of(Walk *w, CXCursor c);
+internal void set_none(Walk *w, CXCursor c, u8 is);
+internal Compared compared_by(enum CXBinaryOperatorKind op);
+internal void refine_numbers(Walk *w, CXCursor a, Compared how, CXCursor b, b32 is_true);
+
 /* where p is known to be there, or not to be: if (p), if (!r->arena) */
 internal void refine_pointer(Walk *w, CXCursor condition, b32 is_true) {
     b32 is_plain = clang_getCursorKind(condition) == CXCursor_DeclRefExpr ||
@@ -1200,6 +1237,22 @@ internal CXCursor greater_of(CXCursor c, b32 is_true) {
     return is_unsigned || is_zero(less) ? more : clang_getNullCursor();
 }
 
+/* what is owned there is held, or there is none */
+internal void refine_owner(Walk *w, CXCursor condition, b32 is_true) {
+    Spot s = spot_of(w, condition);
+    if (is_spot(s) && !s.path.size && !count_at(w, s))
+        s = loan_of(w, s.decl);
+    if (s.path.size)
+        owners_at(w, s);
+    for (u32 i = 0; is_spot(s) && i < w->owner_count; i++) {
+        Owner *o = &w->owners[i];
+        b32 is_it = is_at(o, s) && (o->path.size == s.path.size || !s.path.size);
+        u8 is = is_it ? own_now(w, o) : 0;
+        if (is == (Own_Held | Own_Never) && !(is_true && o->is_option && o->path.size > s.path.size))
+            set_now(w, o, is_true ? Own_Held : Own_Never);
+    }
+}
+
 internal void refine(Walk *w, CXCursor condition, b32 is_true) {
     condition = strip(condition);
     enum CXCursorKind k = clang_getCursorKind(condition);
@@ -1213,6 +1266,7 @@ internal void refine(Walk *w, CXCursor condition, b32 is_true) {
         enum CXBinaryOperatorKind op = clang_getCursorBinaryOperatorKind(condition);
         b32 both = (op == CXBinaryOperator_LAnd && is_true) || (op == CXBinaryOperator_LOr && !is_true);
         b32 is_equal = op == CXBinaryOperator_EQ;
+        refine_numbers(w, in.v[0], compared_by(op), in.v[1], is_true);
         if (both) {
             refine(w, in.v[0], is_true);
             refine(w, in.v[1], is_true);
@@ -1245,23 +1299,15 @@ internal void refine(Walk *w, CXCursor condition, b32 is_true) {
         return;
     }
     if (!is_pointer(clang_getCursorType(condition))) {
+        Num n = num_of(w, condition);
+        if (n.type && !n.none) /* none is 0 */
+            set_none(w, condition, is_true ? Ptr_There : Ptr_None);
         if (is_true)
             follow_links(w, variable_in(condition));
         return;
     }
     refine_pointer(w, condition, is_true);
-    Spot s = spot_of(w, condition);
-    if (is_spot(s) && !s.path.size && !count_at(w, s))
-        s = loan_of(w, s.decl);
-    if (s.path.size)
-        owners_at(w, s);
-    for (u32 i = 0; is_spot(s) && i < w->owner_count; i++) {
-        Owner *o = &w->owners[i];
-        b32 is_it = is_at(o, s) && (o->path.size == s.path.size || !s.path.size);
-        u8 is = is_it ? own_now(w, o) : 0;
-        if (is == (Own_Held | Own_Never) && !(is_true && o->is_option && o->path.size > s.path.size))
-            set_now(w, o, is_true ? Own_Held : Own_Never);
-    }
+    refine_owner(w, condition, is_true);
 }
 
 internal b32 is_all_option(Walk *w, Spot s) {
@@ -1543,7 +1589,21 @@ internal u8 null_of(Walk *w, CXCursor c) {
     return is & Ptr_AsBefore ? (u8)((is & ~Ptr_AsBefore) | p->before) : is;
 }
 
-/* told once: from there on it is taken to be there */
+/* told once: from there on it is taken to be there. from: c without what is around it */
+internal void say_absent(Walk *w, CXCursor c, CXCursor from, u8 is, String8 none, String8 wants) {
+    Spot s = spot_of(w, from);
+    String8 name =
+        is_spot(s) && s.name.size ? Str8F(w->l->arena, "'%.*s'", Str8Expand(s.name))
+        : clang_getCursorKind(from) == CXCursor_CallExpr
+            ? Str8F(w->l->arena, "what '%.*s' gives", Str8Expand(cx_string(w->l->arena, clang_getCursorSpelling(from))))
+            : Str8Lit("this");
+    say_rule(w, clang_getCursorLocation(c), "option",
+             Str8F(w->l->arena, "%.*s %s %.*s%.*s", Str8Expand(name), is == Ptr_None ? "is" : "may be",
+                   Str8Expand(none), Str8Expand(wants)));
+    if (is_spot(s) && is != Ptr_None)
+        set_pointer(w, s, Ptr_There);
+}
+
 internal void look_at_null(Walk *w, CXCursor c, String8 wants) {
     if (!is_pointer(clang_getCursorType(c)))
         return;
@@ -1553,17 +1613,310 @@ internal void look_at_null(Walk *w, CXCursor c, String8 wants) {
     CXCursor from = strip_casts(c);
     for (CXCursor in = offset_from(from); !clang_Cursor_isNull(in); in = offset_from(in))
         from = in;
-    Spot s = spot_of(w, from);
-    String8 name =
-        is_spot(s) && s.name.size ? Str8F(w->l->arena, "'%.*s'", Str8Expand(s.name))
-        : clang_getCursorKind(from) == CXCursor_CallExpr
-            ? Str8F(w->l->arena, "what '%.*s' gives", Str8Expand(cx_string(w->l->arena, clang_getCursorSpelling(from))))
-            : Str8Lit("this");
-    say_rule(
-        w, clang_getCursorLocation(c), "option",
-        Str8F(w->l->arena, "%.*s %s 0%.*s", Str8Expand(name), is == Ptr_None ? "is" : "may be", Str8Expand(wants)));
-    if (is_spot(s) && is != Ptr_None)
-        set_pointer(w, s, Ptr_There);
+    say_absent(w, c, from, is, Str8Lit("0"), wants);
+}
+
+/* ---- numbers that may be none: newtype Ix = u32 none -1 ---- */
+
+internal Num num_named(Walk *w, String8 name) {
+    SigNode *type = Kind_FindType(w->l, name);
+    if (!type || !type->sig.none.size)
+        return (Num){ 0 };
+    NamedType *in_c = Kind_CNumber(w->l, type);
+    CXType c = in_c ? clang_getCanonicalType(in_c->type) : (CXType){ 0 };
+    long long size = in_c ? clang_Type_getSizeOf(c) : 4; /* int has no typedef */
+    b32 is_signed = in_c ? c.kind >= CXType_Char_S && c.kind <= CXType_Int128 : b_true;
+    u64 mask = size >= 8 || size < 1 ? ~(u64)0 : ((u64)1 << (size * 8)) - 1;
+    return (Num){ .type = type, .none = type->sig.none_is & mask, .mask = mask, .is_signed = is_signed };
+}
+
+internal Num num_from_sig(Walk *w, SigType *t) {
+    b32 is_option = t && t->kind == SigType_Option;
+    while (t && (t->kind == SigType_Option || t->kind == SigType_Const || t->kind == SigType_Arg))
+        t = t->inner;
+    Num n = t && t->kind == SigType_Name ? num_named(w, t->name) : (Num){ 0 };
+    n.is_option = is_option;
+    n.is_said = b_true;
+    return n;
+}
+
+internal Num num_from_type(Walk *w, Ty *t) {
+    t = Solve_Known(t);
+    if (t->kind != Ty_Number)
+        return (Num){ 0 };
+    Number *is = Solve_Number(t);
+    Num n = is->state == Number_New ? num_named(w, is->is->name) : (Num){ 0 };
+    n.is_option = is->maybe;
+    n.is_said = !is->open;
+    return n;
+}
+
+/* what is in T ptr 'r option */
+internal SigType *behind_pointer(SigType *t) {
+    while (t && t->kind != SigType_Ptr)
+        t = t->kind == SigType_Option || t->kind == SigType_Const || t->kind == SigType_Arg ? t->inner : 0;
+    return t ? t->inner : 0;
+}
+
+internal Ty *type_of_variable(Walk *w, CXCursor decl) {
+    decl = clang_getCanonicalCursor(decl);
+    for (Variable *v = w->facts->variables; v; v = v->next)
+        if (clang_equalCursors(v->decl, decl))
+            return v->type;
+    return 0;
+}
+
+internal SigNode *field_said(Walk *w, CXCursor member) {
+    CXCursor f = clang_getCursorReferenced(member);
+    return Kind_FindField(w->l, Kind_NameOf(w->l, clang_getCursorType(clang_getCursorSemanticParent(f))),
+                          cx_string(w->l->arena, clang_getCursorSpelling(f)));
+}
+
+/* what kind of number is c? */
+internal Num num_of(Walk *w, CXCursor c) {
+    Num no = { 0 };
+    if (!w->has_none)
+        return no;
+    c = strip_casts(c);
+    enum CXCursorKind k = clang_getCursorKind(c);
+    Children in = children_of(c);
+    if (k == CXCursor_CallExpr) {
+        SigNode *sig = called(w, c);
+        return sig ? num_from_sig(w, sig->sig.type->inner) : no;
+    }
+    if (k == CXCursor_MemberRefExpr) {
+        SigNode *field = field_said(w, c);
+        return field ? num_from_sig(w, field->sig.type) : no;
+    }
+    if (k == CXCursor_DeclRefExpr) {
+        Ty *t = type_of_variable(w, clang_getCursorReferenced(c));
+        return t ? num_from_type(w, t) : no;
+    }
+    if (k == CXCursor_ConditionalOperator && in.count == 3) {
+        Num yes = num_of(w, in.v[1]);
+        return yes.type ? yes : num_of(w, in.v[2]);
+    }
+    if (k == CXCursor_BinaryOperator && in.count == 2 &&
+        clang_getCursorBinaryOperatorKind(c) == CXBinaryOperator_Assign)
+        return num_of(w, in.v[0]);
+    b32 is_star = k == CXCursor_UnaryOperator && clang_getCursorUnaryOperatorKind(c) == CXUnaryOperator_Deref;
+    if (!is_star && !(k == CXCursor_ArraySubscriptExpr && in.count == 2))
+        return no;
+    CXCursor base = strip_casts(in.v[0]);
+    enum CXCursorKind of = clang_getCursorKind(base);
+    if (of == CXCursor_MemberRefExpr) {
+        SigNode *field = field_said(w, base);
+        return field ? num_from_sig(w, behind_pointer(field->sig.type)) : no;
+    }
+    if (of == CXCursor_CallExpr) {
+        SigNode *sig = called(w, base);
+        return sig ? num_from_sig(w, behind_pointer(sig->sig.type->inner)) : no;
+    }
+    Ty *t = of == CXCursor_DeclRefExpr ? type_of_variable(w, clang_getCursorReferenced(base)) : 0;
+    t = t ? Solve_Known(t) : 0;
+    return t && t->kind == Ty_Ptr ? num_from_type(w, t->inner) : no;
+}
+
+/* a number that is written there: 7, -1, (u32)~0, an enum's */
+internal b32 is_written_number(CXCursor c) {
+    c = strip_casts(c);
+    enum CXCursorKind k = clang_getCursorKind(c);
+    Children in = children_of(c);
+    if (k == CXCursor_IntegerLiteral)
+        return b_true;
+    if (k == CXCursor_DeclRefExpr)
+        return clang_getCursorKind(clang_getCursorReferenced(c)) == CXCursor_EnumConstantDecl;
+    if (k == CXCursor_UnaryOperator && in.count == 1)
+        return clang_getCursorUnaryOperatorKind(c) != CXUnaryOperator_AddrOf && is_written_number(in.v[0]);
+    return k == CXCursor_BinaryOperator && in.count == 2 && is_written_number(in.v[0]) && is_written_number(in.v[1]);
+}
+
+internal b32 number_written(CXCursor c, u64 *is) {
+    if (!is_written_number(c))
+        return b_false;
+    CXEvalResult r = clang_Cursor_Evaluate(strip(c));
+    b32 is_int = r && clang_EvalResult_getKind(r) == CXEval_Int;
+    if (is_int)
+        *is = clang_EvalResult_isUnsignedInt(r) ? clang_EvalResult_getAsUnsigned(r)
+                                                : (u64)clang_EvalResult_getAsLongLong(r);
+    if (r)
+        clang_EvalResult_dispose(r);
+    return is_int;
+}
+
+/* may c, as one of n's, be none? Ptr_There, Ptr_None or both */
+internal u8 none_of(Walk *w, CXCursor c, Num n) {
+    u64 is = 0;
+    if (number_written(c, &is))
+        return (is & n.mask) == n.none ? Ptr_None : Ptr_There;
+    c = strip_casts(c);
+    enum CXCursorKind k = clang_getCursorKind(c);
+    Children in = children_of(c);
+    if (k == CXCursor_ConditionalOperator && in.count == 3) {
+        State before = w->now;
+        refine(w, in.v[0], b_true);
+        u8 yes = none_of(w, in.v[1], n);
+        w->now = before;
+        refine(w, in.v[0], b_false);
+        u8 no = none_of(w, in.v[2], n);
+        w->now = before;
+        return yes | no;
+    }
+    if (k == CXCursor_BinaryOperator && in.count == 2 &&
+        clang_getCursorBinaryOperatorKind(c) == CXBinaryOperator_Assign)
+        return none_of(w, in.v[1], n);
+    Num own = num_of(w, c);
+    if (!own.type)
+        return Ptr_There;
+    b32 is_place = k == CXCursor_DeclRefExpr || k == CXCursor_MemberRefExpr;
+    Pointer *p = is_place ? pointer_at(w, spot_of(w, c)) : 0;
+    if (p)
+        return pointer_is(w, &w->now, (u32)(p - w->pointers));
+    return own.is_option ? Ptr_There | Ptr_None : Ptr_There;
+}
+
+/* -1, where n's none is that */
+internal b32 is_none_written(CXCursor c, Num n) {
+    u64 is = 0;
+    return n.type && number_written(c, &is) && (is & n.mask) == n.none;
+}
+
+/* of: what it is to be, if c itself doesn't say */
+internal void look_at_none(Walk *w, CXCursor c, Num of, String8 wants) {
+    Num n = of.type ? of : num_of(w, c);
+    u8 is = n.type ? none_of(w, c, n) : Ptr_There;
+    if (is & Ptr_None)
+        say_absent(w, c, strip_casts(c), is, n.type->sig.none, wants);
+}
+
+/* `to` gets c: a field or an item that isn't an option must not be none */
+internal void look_at_none_put(Walk *w, CXCursor to, CXCursor c) {
+    CXCursor place = strip_casts(to);
+    Num n = num_of(w, place);
+    if (!n.type || clang_getCursorKind(place) == CXCursor_DeclRefExpr)
+        return;
+    if (n.is_said && !n.is_option)
+        look_at_none(w, c, n, Str8Lit(", and what it is put in is no option"));
+}
+
+/* { .src = a, .dst = NONE } */
+internal enum CXVisitorResult take_field_of(CXCursor field, CXClientData data) {
+    CursorList *out = data;
+    if (out->count < out->cap)
+        out->v[out->count++] = field;
+    return CXVisit_Continue;
+}
+
+internal void look_at_list(Walk *w, CXCursor list) {
+    CXType type = clang_getCanonicalType(clang_getCursorType(list));
+    if (!w->has_none || type.kind != CXType_Record)
+        return;
+    CursorList fields = { .v = PushArray(w->l->arena, CXCursor, 64), .cap = 64 };
+    clang_Type_visitFields(type, take_field_of, &fields);
+    CursorList parts = parts_of(w, list);
+    for (u32 i = 0; i < parts.count; i++) {
+        CXCursor value = parts.v[i];
+        Children in = children_of(value);
+        b32 is_named = clang_getCursorKind(value) == CXCursor_UnexposedExpr && in.count == 2 &&
+                       clang_getCursorKind(in.v[0]) == CXCursor_MemberRef;
+        if (!is_named && i >= fields.count)
+            continue;
+        CXCursor field = is_named ? clang_getCursorReferenced(in.v[0]) : fields.v[i];
+        String8 name = cx_string(w->l->arena, clang_getCursorSpelling(field));
+        SigNode *said = Kind_FindField(w->l, Kind_NameOf(w->l, clang_getCursorType(list)), name);
+        Num n = said ? num_from_sig(w, said->sig.type) : (Num){ 0 };
+        if (n.type && !n.is_option)
+            look_at_none(w, is_named ? in.v[1] : value, n,
+                         Str8F(w->l->arena, ", and '%.*s' is no option", Str8Expand(name)));
+    }
+}
+
+/* the place has it, or it is none: also of a descriptor that is own */
+internal void set_none(Walk *w, CXCursor c, u8 is) {
+    c = strip_casts(c);
+    Children in = children_of(c);
+    b32 is_put = clang_getCursorKind(c) == CXCursor_BinaryOperator && in.count == 2 &&
+                 clang_getCursorBinaryOperatorKind(c) == CXBinaryOperator_Assign;
+    if (is_put)
+        c = strip_casts(in.v[0]);
+    enum CXCursorKind k = clang_getCursorKind(c);
+    if (k != CXCursor_DeclRefExpr && k != CXCursor_MemberRefExpr)
+        return;
+    set_pointer(w, spot_of(w, c), is);
+    refine_owner(w, c, is == Ptr_There);
+}
+
+internal Compared compared_by(enum CXBinaryOperatorKind op) {
+    switch (op) {
+    case CXBinaryOperator_EQ:
+        return Is_Equal;
+    case CXBinaryOperator_NE:
+        return Is_Unequal;
+    case CXBinaryOperator_LT:
+        return Is_Less;
+    case CXBinaryOperator_GT:
+        return Is_Greater;
+    case CXBinaryOperator_LE:
+        return Is_AtMost;
+    case CXBinaryOperator_GE:
+        return Is_AtLeast;
+    default:
+        return Is_Other;
+    }
+}
+
+internal b32 holds_of(Compared how, b32 is_less, b32 is_equal) {
+    switch (how) {
+    case Is_Equal:
+        return is_equal;
+    case Is_Unequal:
+        return !is_equal;
+    case Is_Less:
+        return is_less;
+    case Is_Greater:
+        return !is_less && !is_equal;
+    case Is_AtMost:
+        return is_less || is_equal;
+    default:
+        return !is_less;
+    }
+}
+
+/* c `how` other, and that is so. What does it say of c? */
+internal void learn_none(Walk *w, CXCursor c, Compared how, CXCursor other) {
+    Num n = num_of(w, c);
+    if (!n.type)
+        return;
+    u64 v = 0;
+    if (number_written(other, &v)) {
+        u64 top = (n.mask >> 1) + 1; /* the sign's bit: with it turned, signed numbers are in order */
+        u64 turn = n.is_signed ? top : 0;
+        v &= n.mask;
+        b32 none_fits = holds_of(how, (n.none ^ turn) < (v ^ turn), n.none == v);
+        b32 only_none =
+            (how == Is_Equal && n.none == v) || (n.is_signed && n.none == n.mask && none_fits && /* fd < 0 */
+                                                 ((how == Is_Less && !v) || (how == Is_AtMost && v == n.none)));
+        if (!none_fits || only_none)
+            set_none(w, c, none_fits ? Ptr_None : Ptr_There);
+        return;
+    }
+    /* less than some number: not the last there is */
+    b32 is_last = !n.is_signed && n.none == n.mask && how == Is_Less;
+    b32 is_first = !n.is_signed && !n.none && how == Is_Greater;
+    u8 is = how == Is_Equal || how == Is_Unequal ? none_of(w, other, n) : Ptr_There | Ptr_None;
+    if (is_last || is_first || (how == Is_Equal && is == Ptr_There) || (how == Is_Unequal && is == Ptr_None))
+        set_none(w, c, Ptr_There);
+}
+
+internal void refine_numbers(Walk *w, CXCursor a, Compared how, CXCursor b, b32 is_true) {
+    Compared const otherwise[] = { Is_Unequal, Is_Equal, Is_AtLeast, Is_AtMost, Is_Greater, Is_Less };
+    Compared const turned[] = { Is_Equal, Is_Unequal, Is_Greater, Is_Less, Is_AtLeast, Is_AtMost };
+    if (!w->has_none || how == Is_Other)
+        return;
+    if (!is_true)
+        how = otherwise[how];
+    learn_none(w, a, how, b);
+    learn_none(w, b, turned[how], a);
 }
 
 /* p->x, *p, p[i] */
@@ -1582,10 +1935,15 @@ internal void look_at_null_args(Walk *w, CXCursor c, SigNode *sig) {
     Arena *arena = w->l->arena;
     SigType *param = sig ? sig->sig.type->params : 0;
     int count = clang_Cursor_getNumArguments(c);
-    for (int i = 0; i < count && param; i++, param = param->next)
+    for (int i = 0; i < count && param; i++, param = param->next) {
+        CXCursor arg = clang_Cursor_getArgument(c, (unsigned)i);
+        String8 wants = Str8F(arena, ", and argument %d of '%.*s' must not be", i + 1, Str8Expand(sig->sig.name));
+        Num n = num_from_sig(w, param);
         if (is_ptr_sig(param))
-            look_at_null(w, clang_Cursor_getArgument(c, (unsigned)i),
-                         Str8F(arena, ", and argument %d of '%.*s' must not be", i + 1, Str8Expand(sig->sig.name)));
+            look_at_null(w, arg, wants);
+        else if (n.type && !n.is_option)
+            look_at_none(w, arg, n, wants);
+    }
 }
 
 /* what a call was given a pointer to, it may have written to */
@@ -1599,7 +1957,8 @@ internal void forget_args(Walk *w, CXCursor c, SigNode *sig) {
             continue;
         Spot s = spot_of(w, arg);
         forget_pointers(w, s);
-        b32 is_address = clang_getCursorKind(arg) == CXCursor_UnaryOperator && is_pointer(clang_getPointeeType(type));
+        b32 is_address = clang_getCursorKind(arg) == CXCursor_UnaryOperator &&
+                         (is_pointer(clang_getPointeeType(type)) || num_of(w, children_of(arg).v[0]).type);
         if (!is_address)
             continue;
         SigType *out = without_option(param); /* T ptr option ptr: what is put there may be 0 */
@@ -1617,7 +1976,7 @@ internal void note_written(Walk *w, CXCursor to, u8 is) {
         return;
     forget_pointers(w, s);
     b32 is_behind = clang_getCursorKind(strip(to)) == CXCursor_UnaryOperator; /* *out = p: out is as it was */
-    if (is_pointer(clang_getCursorType(to)) && !is_behind)
+    if (is && !is_behind)
         set_pointer(w, s, is);
 }
 
@@ -1890,7 +2249,8 @@ internal void call(Walk *w, CXCursor c) {
     param = sig ? sig->sig.type->params : 0;
     for (int i = 0; i < count && param; i++, param = param->next) {
         CXCursor arg = clang_Cursor_getArgument(c, (unsigned)i);
-        b32 is_nothing = is_zero(arg) && param->kind == SigType_Option;
+        Num n = num_from_sig(w, param);
+        b32 is_nothing = param->kind == SigType_Option && (n.type ? is_none_written(arg, n) : is_zero(arg));
         if (param->clears && !is_nothing)
             clear(w, arg, sig->sig.name);
         if (!param->own)
@@ -2022,6 +2382,25 @@ internal b32 changes_in_place(CXCursor c, enum CXCursorKind k) {
            op == CXUnaryOperator_PreDec;
 }
 
+/* v[n], n + 1, n++, { n }: n must be a number */
+internal void look_at_number(Walk *w, CXCursor c, enum CXCursorKind k) {
+    if (!w->has_none)
+        return;
+    Children in = children_of(c);
+    if (k == CXCursor_InitListExpr)
+        look_at_list(w, c);
+    if (k == CXCursor_ArraySubscriptExpr && in.count == 2)
+        look_at_none(w, in.v[1], (Num){ 0 }, Str8Lit(", and is an index"));
+    enum CXBinaryOperatorKind op = k == CXCursor_BinaryOperator ? clang_getCursorBinaryOperatorKind(c) : 0;
+    b32 counts = op == CXBinaryOperator_Add || op == CXBinaryOperator_Sub;
+    if (in.count == 2 && counts && !is_written_number(c)) {
+        look_at_none(w, in.v[0], (Num){ 0 }, Str8Lit(", and is counted with"));
+        look_at_none(w, in.v[1], (Num){ 0 }, Str8Lit(", and is counted with"));
+    }
+    if (changes_in_place(c, k))
+        look_at_none(w, in.v[0], (Num){ 0 }, Str8Lit(", and is counted with"));
+}
+
 internal void expression(Walk *w, CXCursor c) {
     enum CXCursorKind k = clang_getCursorKind(c);
     CXCursor variable = k == CXCursor_MemberRefExpr ? value_in_variable(w, c) : clang_getNullCursor();
@@ -2030,9 +2409,11 @@ internal void expression(Walk *w, CXCursor c) {
     if (k == CXCursor_MemberRefExpr)
         look_at_guard(w, c);
     look_at_deref(w, c, k);
+    look_at_number(w, c, k);
     if (k == CXCursor_UnaryOperator && clang_getCursorUnaryOperatorKind(c) == CXUnaryOperator_AddrOf) {
         Spot out = spot_of(w, c); /* &p: whoever has that may put something in it (an atomic exchange) */
-        if (is_spot(out) && is_pointer(clang_getPointeeType(clang_getCanonicalType(clang_getCursorType(c)))))
+        if (is_spot(out) && (is_pointer(clang_getPointeeType(clang_getCanonicalType(clang_getCursorType(c)))) ||
+                             num_of(w, children_of(c).v[0]).type))
             set_pointer(w, out, Ptr_There);
         if (is_spot(out))
             expose(w, out.decl);
@@ -2071,7 +2452,11 @@ internal void expression(Walk *w, CXCursor c) {
     CursorList parts = parts_of(w, c);
     enum CXBinaryOperatorKind op = k == CXCursor_BinaryOperator ? clang_getCursorBinaryOperatorKind(c) : 0;
     if (parts.count == 2 && op == CXBinaryOperator_Assign) {
-        u8 is = is_pointer(clang_getCursorType(parts.v[0])) ? null_of(w, parts.v[1]) : 0;
+        Num n = num_of(w, parts.v[0]);
+        u8 is = is_pointer(clang_getCursorType(parts.v[0])) ? null_of(w, parts.v[1])
+                : n.type                                    ? none_of(w, parts.v[1], n)
+                                                            : 0;
+        look_at_none_put(w, parts.v[0], parts.v[1]);
         assign(w, parts);
         CXCursor to = variable_in(parts.v[0]);
         if (!clang_Cursor_isNull(to))
@@ -2122,7 +2507,9 @@ internal void declaration(Walk *w, CXCursor c) {
         if (clang_Cursor_isNull(value))
             continue;
         Spot to = { .decl = decl, .name = cx_string(w->l->arena, clang_getCursorSpelling(decl)) };
-        u8 is = is_pointer(clang_getCursorType(decl)) ? null_of(w, value) : 0;
+        Ty *type = type_of_variable(w, decl);
+        Num n = w->has_none && type ? num_from_type(w, type) : (Num){ 0 };
+        u8 is = is_pointer(clang_getCursorType(decl)) ? null_of(w, value) : n.type ? none_of(w, value, n) : 0;
         if (is_local(decl))
             note_loan(w, decl, value);
         OriginSet *points = origins_now(w, value);
@@ -2324,8 +2711,13 @@ internal void return_statement(Walk *w, CXCursor c) {
         CXCursor value = parts.v[0];
         if (w->sig && !w->sig->sig.error.size && is_ptr_sig(w->sig->sig.type->inner))
             look_at_null(w, value, Str8Lit(", and the result must not be: option, if it may"));
+        Num n = w->sig && !w->sig->sig.error.size ? num_from_sig(w, w->sig->sig.type->inner) : (Num){ 0 };
+        if (n.type && !n.is_option)
+            look_at_none(w, value, n, Str8Lit(", and the result must not be: option, if it may"));
         Taken t = { 0 };
-        if (gives)
+        if (gives && is_none_written(value, n))
+            t.whole = Own_Never;
+        else if (gives)
             t = take_value(w, value, b_true, Str8Lit("the result"));
         b32 is_seen = t.whole || t.by_field;
         if (!is_seen)
@@ -2448,6 +2840,8 @@ internal void check_ways(Lint *l, BrandFacts *facts, CXCursor fn) {
     w->function = fn;
     w->name = cx_string(l->arena, clang_getCursorSpelling(fn));
     w->sig = find_sig(l, w->name);
+    for (SigNode *n = l->sigs; n && !w->has_none; n = n->next)
+        w->has_none = n->sig.none.size != 0;
     w->now.reached = b_true;
     memset(w->now.of, Own_AsBefore, sizeof(w->now.of));
     memset(w->now.view, View_Good, sizeof(w->now.view));

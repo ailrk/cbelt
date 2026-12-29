@@ -65,7 +65,8 @@ typedef struct Ty Ty;
 
 typedef struct Number Number;
 struct Number {
-    b32 open; /* solved; else it is as written */
+    b32 open;  /* solved; else it is as written */
+    b32 maybe; /* it may be the one that means none: option */
     NumberState state;
     Ty *is;
     Number *same;
@@ -132,6 +133,8 @@ Ty *Solve_NewNamed(Solver *s, String8 name);
 Ty *Solve_NewNumber(Solver *s, NumberState state, Ty *is);
 Ty *Solve_OpenNumber(Solver *s);
 Ty *Solve_Known(Ty *t);
+/* what the number of a Ty_Number turned out to be */
+Number *Solve_Number(Ty *t);
 
 void Solve_Say(Solver *s, Ty *from, Ty *to, Relation relation, CXCursor at, String8 what);
 /* `from` is own, and goes into something that owns it now */

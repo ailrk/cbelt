@@ -38,7 +38,7 @@ void wrong_syntax(u32 a);
 //@     -> unit
 //@ twice : u32 -> unit
 void twice(u32 a);
-// next line, expect: signature
+// next line, expect: signature kind
 //@ twice : u32 option -> unit
 void twice(u32 a);
 //@ over_lines : u32

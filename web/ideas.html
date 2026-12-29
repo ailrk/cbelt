@@ -9,7 +9,7 @@
 </head>
 <body>
 <main>
-<nav><a href="index.html">cbelt</a> <a href="start.html">Start</a> <a href="library.html">Library</a> <a href="examples.html">Examples</a> <a href="types.html">Types</a> <a href="memory.html">Memory</a> <a href="regions.html">Regions</a> <a href="locks.html">Locks</a> <a href="ideas.html" aria-current="page">Ideas</a> <a href="limits.html">Limits</a></nav>
+<nav><a href="index.html">cbelt</a> <a href="start.html">Start</a> <a href="library.html">Library</a> <a href="examples.html">Examples</a> <a href="types.html">Types</a> <a href="memory.html">Memory</a> <a href="regions.html">Regions</a> <a href="locks.html">Locks</a> <a href="ideas.html" aria-current="page">Ideas</a> <a href="questions.html">Questions</a> <a href="limits.html">Limits</a></nav>
 <h1>The ideas behind it</h1>
 <p class="lead">For readers who know type systems.</p>
 <p>cbelt has two parts. A type system in the style of ML says which values belong together. A flow analysis knows what is owned, dead, locked or 0 on each line.</p>
@@ -24,7 +24,7 @@
 <tr><td><code>'r</code></td><td>region types</td><td>one arena or scope is one region</td></tr>
 <tr><td><code>own</code></td><td>linear types</td><td>reading doesn't count as a use</td></tr>
 <tr><td><code>clears</code>, <code>locks</code></td><td>typestate, capabilities</td><td>a fixed set of words</td></tr>
-<tr><td><code>option</code></td><td>occurrence typing</td><td>only tests for 0</td></tr>
+<tr><td><code>option</code></td><td>occurrence typing</td><td>only tests for one value: 0, or the one a <code>newtype</code> names</td></tr>
 <tr><td><code>?'t</code></td><td>existential types, GADTs</td><td>an <code>if</code> on the tag opens it</td></tr>
 </tbody></table></div>
 

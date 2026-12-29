@@ -6,7 +6,7 @@
 // that goes on with the one before must stand alone, too: continuation.
 
 // words with a meaning somewhere, which are names all the same before a `:`
-const WORDS = ['type', 'heap', 'newtype', 'kind', 'unsafe', 'where', 'ptr', 'const', 'option', 'own', 'clears', 'locks', 'unlocks', 'locked', 'under', 'by', 'struct', 'enum'];
+const WORDS = ['type', 'heap', 'newtype', 'none', 'kind', 'unsafe', 'where', 'ptr', 'const', 'option', 'own', 'clears', 'locks', 'unlocks', 'locked', 'under', 'by', 'struct', 'enum'];
 
 const named = ($, as) => [
   as.name === 'identifier' ? as : alias($.identifier, as),
@@ -57,6 +57,7 @@ module.exports = grammar({
       'type',
       field('name', choice($.identifier, $.tagged_name)),
       repeat($.parameter),
+      optional($.where_clause),
     ),
 
     newtype_declaration: $ => seq(
@@ -66,6 +67,7 @@ module.exports = grammar({
       '=',
       field('type', alias($.identifier, $.type_identifier)),
       repeat(seq('|', field('type', alias($.identifier, $.type_identifier)))),
+      optional(seq('none', field('none', $.number))),
     ),
 
     parameter: $ => seq('(', optional(choice('+', '?')), field('name', $.type_variable), ':', field('kind', $.identifier), ')'),
@@ -121,7 +123,7 @@ module.exports = grammar({
       repeat1(choice($.type_variable, $.identifier, $.number, $.operator, '(', ')', ',')),
     ),
     operator: _ => token(choice('!=', '==', '<=', '>=', '=', '<', '>', '&&', '||', '!', '+', '-', '*')),
-    number: _ => /[0-9]+/,
+    number: _ => /-?[0-9][0-9a-zA-Z]*/,
 
     _name: $ => choice(...named($, $.identifier)),
 

@@ -116,7 +116,7 @@ meet, and loops end by themselves because the sets are small.
   may look at says `clears`.
 
 Shared ownership and owners in arrays aren't followed. An arena is usually the better place
-for such things.
+for such things. web/questions.html says what to do in each case, and why.
 
 ## What may be 0
 

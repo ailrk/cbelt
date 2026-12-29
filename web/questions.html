@@ -1,0 +1,92 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Questions · cbelt</title>
+<meta name="description" content="Special cases in C, and what cbelt does about them.">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<main>
+<nav><a href="index.html">cbelt</a> <a href="start.html">Start</a> <a href="library.html">Library</a> <a href="examples.html">Examples</a> <a href="types.html">Types</a> <a href="memory.html">Memory</a> <a href="regions.html">Regions</a> <a href="locks.html">Locks</a> <a href="ideas.html">Ideas</a> <a href="questions.html" aria-current="page">Questions</a> <a href="limits.html">Limits</a></nav>
+<h1>Questions</h1>
+<p class="lead">Special cases in C, and what cbelt does about them.</p>
+<p>A feature is added when it catches mistakes seen in real programs, or when a signature can't say something important without it. Each one is also something to learn, so some answers here are "no".</p>
+
+<h2>Numbers and results</h2>
+
+<h3 id="none">What if a number can mean "none"?</h3>
+<p>C has no common way to say it. An index uses <code>0xffffffff</code>, a file descriptor <code>-1</code>, a slot number <code>0</code>. Name the value where the number gets its type, and write <code>option</code> where it may appear:</p>
+<pre data-from="questions.cbelt">newtype Seat = u32 none 0xffffffff
+seat_find : Cinema 'r const ptr -&gt; Seat -&gt; Seat option
+seat_take : Cinema 'r ptr -&gt; Seat -&gt; unit</pre>
+<p>cbelt then asks for a test, as it does for a pointer that may be 0:</p>
+<pre data-from="questions.c">u32 seat = seat_find(c, 0);
+<span class="bad">c-&gt;taken[seat] = 1;    // 'seat' may be 0xffffffff, and is an index</span>
+
+if (seat == SEAT_NONE)
+    return 0;
+seat_take(c, seat);</pre>
+<p>A field or a parameter without <code>option</code> can't be given none either.</p>
+
+<h3 id="descriptors">Can a file descriptor be owned?</h3>
+<p>Yes, the same way. With <code>none -1</code> cbelt knows when there is nothing to close:</p>
+<pre data-from="questions.cbelt">newtype Fd = int none -1
+file_open : char const ptr -&gt; own Fd option
+file_close : own Fd -&gt; unit</pre>
+<pre data-from="questions.c">int fd = file_open(path);
+if (fd &lt; 0)
+    return 0;
+<span class="bad">return file_size(fd);    // returns, and 'fd' (line 36) is not given up</span></pre>
+
+<h3 id="status">What about 0 for success and -1 for an error?</h3>
+<p>That is a yes or a no, and there is no value to protect. The usual mistake is to ignore the answer. Clang and GCC warn about that if the function has <code>__attribute__((warn_unused_result))</code>.</p>
+
+<h3 id="out">What if the value comes back through a pointer?</h3>
+<p><code>if (parse(text, &amp;n))</code> sets <code>n</code> only when it succeeds. cbelt doesn't check that you read <code>n</code> only then. Return an <code>option</code> if you can.</p>
+
+<h2>Memory</h2>
+
+<h3 id="owners">Can an array own its items?</h3>
+<p>Not one by one. cbelt would have to know whether <code>v[i]</code> and <code>v[j]</code> are the same item. There are three ways to do without:</p>
+<ol>
+<li><strong>The items end together.</strong> Put them in one arena.</li>
+<li><strong>They come and go, and have the same size.</strong> Use <a href="memory.html#pool">slots and handles</a>. That is safe code, and a handle can be kept anywhere, even after its item is gone.</li>
+<li><strong>Each has an arena of its own.</strong> Keep the array in a few functions marked as unsafe, and give the others a safe signature.</li>
+</ol>
+
+<h3 id="shared">What about graphs and shared nodes?</h3>
+<p>In an arena, nodes can point to each other as they like. On the heap, a node has one owner. For nodes that many others refer to and that end one at a time, use handles.</p>
+
+<h3 id="fields">Does cbelt notice when something is released through a field?</h3>
+<p>Yes. Another pointer to the same thing is dead after that:</p>
+<pre data-from="questions.c">Doc *before = e-&gt;doc;
+doc_close(e-&gt;doc);
+e-&gt;doc = doc_open(path);
+<span class="bad">return before-&gt;words;    // 'before' points into a scope that was given up</span></pre>
+<p>The same goes for a parameter of that type in the same region, because it may be the same thing. A pointer taken from another field stays good.</p>
+
+<h3 id="two">What if a struct points to things that end at different times?</h3>
+<p>Give its type two regions. Here an edit has its own arena, and the document was there before it:</p>
+<pre data-from="questions.cbelt">type Edit ('d : region) ('r : region)
+Edit.doc : Doc 'd ptr 'd
+Edit.arena : Arena 'r ptr 'r</pre>
+<p>With only one region, cbelt would ask for a proof that the document lives as long as the arena. The price is that every signature with an <code>Edit</code> names both.</p>
+
+<h3 id="part">Can a function empty only a part of a struct?</h3>
+<p>There is no word for it. <code>clears</code> is about everything the struct owns, so pointers into the other parts count as dead, too. If that is too strict, that function has to be unsafe.</p>
+
+<h3 id="scratch">Why doesn't scratch grow?</h3>
+<p>An arena is one piece of memory, so a pointer into it never moves and pushing is fast. Scratch has room for 1 GB in each arena, and takes memory only as it is used. For more, build <code>cbelt.c</code> with <code>-D'SCRATCH_RESERVE=GB(4)'</code>.</p>
+
+<h2>Functions</h2>
+
+<h3 id="closures">Can I keep a callback together with its context?</h3>
+<p>As two arguments, yes: cbelt checks that <a href="types.html#functions">the function and its context</a> fit together. In a struct it can't say that they do, so the code that calls such a pair is unsafe.</p>
+
+<h3 id="signatures">Why does every function need a signature?</h3>
+<p>Many could be worked out from the code. But then a mistake in a function would change its signature without a word, and the error would show up somewhere else. A written signature is also what a reader looks at first.</p>
+</main>
+</body>
+</html>

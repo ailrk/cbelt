@@ -11,7 +11,8 @@
  *                                      (?'k : KIND): some 'k, that a tag in the struct tells
  *   type NAME ('r : region) where 'r != scratch    each signature that takes one says so, too
  *   heap type NAME ...                the same; when it is owned it is itself on the heap, and freed
- *   newtype NAME ('a : KIND)* = NAME (| NAME)*   a number with a meaning, a NAME in C
+ *   newtype NAME ('a : KIND)* = NAME (| NAME)* [none NUMBER]   a number with a meaning, a NAME in C;
+ *                                      none: the value that is none of them, for `option`
  *   STRUCT.NAME : TYPE under LOCK      only while STRUCT.LOCK is held
  *   STRUCT.NAME : TYPE by type         a table, and the number it is indexed by
  *   OWNER.NAME : TYPE                  a struct's field, or a function's local variable
@@ -101,6 +102,8 @@ typedef struct {
     SigWhere *where;
     SigType *by;   /* Sig_Field: a table is indexed by this newtype */
     String8 under; /* Sig_Field: the lock beside it that must be held */
+    String8 none;  /* Sig_Type of a newtype: the number that means none, as written; empty: there is none */
+    u64 none_is;
     String8 error; /* empty: it is well formed */
 } Sig;
 

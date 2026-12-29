@@ -1,0 +1,29 @@
+newtype Seat = u32 none 0xffffffff
+type Cinema ('r : region)
+Cinema.taken : u8 ptr 'r by Seat
+Cinema.best : Seat option
+
+seat_find : Cinema 'r const ptr -> Seat -> Seat option
+seat_take : Cinema 'r ptr -> Seat -> unit
+book_bad : Cinema 'r ptr -> unit
+book : Cinema 'r ptr -> b32
+
+newtype Fd = int none -1
+file_open : char const ptr -> own Fd option
+file_close : own Fd -> unit
+file_size : Fd -> usize
+size_bad : char const ptr -> usize
+size_of : char const ptr -> usize
+
+type Doc ('r : region)
+Doc.arena : own Arena 'r ptr 'r
+type Editor ('r : region)
+Editor.doc : own Doc 'r ptr 'r
+doc_open : String8 'a -> own Doc 's ptr 's
+doc_close : own Doc 'r ptr -> unit
+editor_open : clears Editor 'r ptr -> String8 'a -> u32
+
+type Edit ('d : region) ('r : region)
+Edit.doc : Doc 'd ptr 'd
+Edit.arena : Arena 'r ptr 'r
+edit_make : Doc 'd ptr 'd -> Arena 'r ptr 'r -> Edit 'd 'r

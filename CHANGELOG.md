@@ -5,6 +5,16 @@ different versions has to be built again.
 
 ## 0.2.1, not released yet
 
+The library is that of 0.2.0.
+
+**New** in `cbelt lint`
+
+- `newtype Ix ('t : thing) = u32 none 0xffffffff` names the value that means none. An
+  `Ix node option` is then tested before it is used, as a pointer that may be 0 is. A file
+  descriptor can be `own Fd option`.
+- `option` on something that has no none, such as a `u32` or a `String8`, is a mistake. It was
+  taken and meant nothing.
+
 **Mended** in `cbelt lint`
 
 - After `Code_Close(st->p)`, another pointer to the same project could be used, and nothing was

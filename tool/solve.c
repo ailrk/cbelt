@@ -36,6 +36,7 @@ struct NumberRule {
     Number *from, *to;
     Relation relation;
     Flow *flow;
+    b32 behind; /* a pointer: not the value itself */
     b32 linked; /* its brands are said */
 };
 
@@ -173,6 +174,7 @@ internal void add_types(Solver *s, Ty *from, Ty *to, Relation relation, Flow *fl
         r->to = to->number;
         r->relation = relation;
         r->flow = flow;
+        r->behind = in_pointer;
         SLLQueuePush(s->number_rules, s->last_number_rule, r);
     } else if (!Str8Match(from->name, to->name)) {
         flow->other_type |= in_pointer;
@@ -210,6 +212,10 @@ internal Number *number_of(Number *n) {
     while (n->same)
         n = n->same;
     return n;
+}
+
+Number *Solve_Number(Ty *t) {
+    return number_of(t->number);
 }
 
 internal b32 same_newtype(Number *a, Number *b) {
@@ -257,6 +263,8 @@ internal b32 step_numbers(Solver *s, b32 last) {
         Number *to = number_of(r->to);
         if (r->relation == Relation_Goes)
             changed |= raise_number(s, to, from);
+        if (r->relation == Relation_Goes && r->behind && from->maybe && to->open && !to->maybe)
+            changed = to->maybe = b_true;
     }
     for (NumberOp *o = s->number_ops; o; o = o->next)
         changed |= step_op(s, o, last);
@@ -285,11 +293,14 @@ internal void join_numbers(Solver *s) {
         Number *to = number_of(r->to);
         if (r->relation != Relation_Same || from == to)
             continue;
+        if (from->open && to->open)
+            to->maybe |= from->maybe;
         if (from->open)
             from->same = to;
         else if (to->open)
             to->same = from;
-        else if (from->state != to->state || (from->state == Number_New && !same_newtype(from, to)))
+        else if (from->state != to->state || from->maybe != to->maybe ||
+                 (from->state == Number_New && !same_newtype(from, to)))
             r->flow->failed = b_true;
         else if (from->state == Number_New)
             add_brands(s, from->is, to->is, Relation_Same, r->flow);
@@ -302,6 +313,9 @@ internal void check_numbers(Solver *s) {
         Number *to = number_of(r->to);
         if (r->relation == Relation_Same || from == to)
             continue;
+        /* a value is tested where it is used (own.c); all that a pointer leads to can't be */
+        if (r->relation == Relation_Goes && r->behind && from->maybe && !to->maybe && to->state == Number_New)
+            r->flow->failed = b_true;
         if (same_newtype(from, to))
             add_brands(s, from->is, to->is, r->relation, r->flow);
         else if (r->relation == Relation_Goes)
@@ -531,7 +545,8 @@ internal String8 type_shown(Arena *arena, Ty *t) {
         return Str8Cat2(arena, type_shown(arena, t->inner), t->read_only ? Str8Lit(" const ptr") : Str8Lit(" ptr"));
     if (t->kind == Ty_Number) {
         Number *n = number_of(t->number);
-        return n->state == Number_New ? type_shown(arena, n->is) : Str8Lit("a plain number");
+        String8 is = n->state == Number_New ? type_shown(arena, n->is) : Str8Lit("a plain number");
+        return n->maybe ? Str8Cat2(arena, is, Str8Lit(" option")) : is;
     }
     if (t->kind == Ty_Abstract)
         return t->name;

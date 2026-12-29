@@ -41,3 +41,4 @@ Solve_NoScratch : Solver 'r ptr -> Region ptr -> CXCursor -> String8 'a -> unit
 Solve_OriginsIn : Solver 'r ptr -> Ty ptr -> OriginSet ptr ptr -> unit
 tell_region : Solver 'r ptr -> Flow ptr -> unit
 check_scratch : Solver 'r ptr -> unit
+Solve_Number : Ty ptr -> Number ptr

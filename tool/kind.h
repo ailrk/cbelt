@@ -34,6 +34,8 @@ b32 Kind_Ends(Lint *l, String8 type, String8 param);
 b32 Kind_FieldEnds(Lint *l, SigNode *field, String8 param);
 /* a number with a meaning: `newtype` */
 b32 Kind_IsNumber(SigNode *type);
+/* what the number is in C; 0: not known */
+NamedType *Kind_CNumber(Lint *l, SigNode *type);
 /* does a value of this type point somewhere? void * and functions aside */
 b32 Kind_LivesSomewhere(Lint *l, CXType c);
 /* is brand one of the kind's, itself or in a group of it? */
