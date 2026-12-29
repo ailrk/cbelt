@@ -47,6 +47,7 @@ ScratchRelease(t);</pre>
 <tr><td><code>ArenaPos(arena)</code></td><td>how many bytes are in use</td></tr>
 <tr><td><code>PushStruct(arena, T)</code></td><td>one <code>T</code>, zeroed</td></tr>
 <tr><td><code>PushArray(arena, T, n)</code></td><td><code>n</code> of them, zeroed</td></tr>
+<tr><td><code>ArenaFits(arena, T, n)</code></td><td>is there room for <code>n</code> of them? A push without room ends the program, so ask first if <code>n</code> comes from a file</td></tr>
 <tr><td><code>PushArrayNoZero(arena, T, n)</code></td><td>the same with old contents. Not for types with pointers in them</td></tr>
 <tr><td><code>ScratchGet(conflicts, n)</code></td><td>scratch memory, in the <code>arena</code> of what it returns. Pass the arenas you return results on, as in <code>ScratchGet(&amp;arena, 1)</code></td></tr>
 <tr><td><code>ScratchRelease(t)</code></td><td>frees what was pushed since</td></tr>

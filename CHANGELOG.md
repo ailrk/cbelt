@@ -1,0 +1,44 @@
+# Changes
+
+A struct whose layout changed is named: whatever passes one between files built with
+different versions has to be built again.
+
+## 0.2.0, not released yet
+
+**Renamed**
+
+| Before | Now |
+|---|---|
+| `CBELT_SLICE` | `Slice` |
+| `CBELT_ARRAY` | `GrowingArray` |
+| `CBELT_HEAP_ARRAY` | `HeapArray` |
+| `HeapFree` | `HeapRelease` |
+
+**New**
+
+- `HashMap` and `Str8HashMap`, from a number or a text to a number.
+- `MakeTables`: several arrays with one count, made together. `cbelt lint` refuses to make one
+  of them alone.
+- `ArenaFits(arena, T, n)`: is there room? For an `n` that comes from a file or another program.
+- `CutCountedInPlace` and `NameCutInPlace` give the room back to the arena.
+- The library works on Windows and on the web, and is tested on macOS, too.
+- `cbelt lint`: a count, a flag or a second pointer may say that a pointer is there (option).
+
+**Changed**
+
+- `Arena` has another layout: `backed` and `ready` are new.
+- Arenas take memory from the system bit by bit, so they work where it doesn't overcommit.
+- Scratch has room for 1 GB in each arena, not 8. Another size: build `cbelt.c` with
+  `-D'SCRATCH_RESERVE=GB(4)'`.
+- `COUNTED` is left out with GCC, and with Clang before 21.
+
+**Mended**
+
+- `NamePushInPlace` after `NameCut` ended the program.
+- A comparison's `*(u32 const *)a` lost the number type its signature gives.
+
+`Str8Hash` gives the same numbers as in 0.1.0.
+
+## 0.1.0
+
+The first one.

@@ -373,6 +373,22 @@ static void test_bytes(void) {
     ArenaRelease(a);
 }
 
+static void test_fits(void) {
+    Arena *a = ArenaAlloc(KB(1));
+    Check(ArenaFits(a, u8, KB(1)) && !ArenaFits(a, u8, KB(1) + 1));
+    Check(ArenaFits(a, u64, 128) && !ArenaFits(a, u64, 129));
+    Check(!ArenaFits(a, u64, ~(usize)0) && !ArenaFits(a, u64, ((usize)1 << 61) + 1)); /* 8 bytes, if it wrapped */
+    ArenaPushPackedNoZero(a, 1, 1);
+    Check(ArenaFits(a, u64, 127) && !ArenaFits(a, u64, 128) && !ArenaFits(a, u8, KB(1) - 7));
+    PushArray(a, u64, 127);
+    Check(ArenaPos(a) == KB(1) && ArenaFits(a, u8, 0) && !ArenaFits(a, u8, 1));
+    ArenaRelease(a);
+    Arena *big = ArenaAlloc(GB(2)); /* more than what is backed yet */
+    usize left = big->cap / 2;
+    Check(ArenaFits(big, u8, left) && PushArray(big, u8, left)[left - 1] == 0);
+    ArenaRelease(big);
+}
+
 static void put_past_end(void) {
     Str8Put(Str8MakeNoZero(ArenaAlloc(MB(1)), 4), 2, Str8Lit("abc"));
 }
@@ -912,6 +928,7 @@ int main(int argc, char **argv) {
     test_once();
     test_bytes();
     test_arena();
+    test_fits();
     test_slice();
     test_tables();
     test_hash_maps();

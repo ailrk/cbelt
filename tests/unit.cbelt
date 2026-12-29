@@ -15,6 +15,7 @@ size_wraps : unit -> unit
 arena_full : unit -> unit
 scratch_conflicts : unit -> unit
 test_arena : unit -> unit
+test_fits : unit -> unit
 test_slice : unit -> unit
 test_string : unit -> unit
 type Small ('r : region)
